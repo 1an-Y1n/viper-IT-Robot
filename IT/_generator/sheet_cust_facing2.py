@@ -1,1586 +1,1623 @@
-"""The CUST_FACING sheet of the LE IT test template: CF-034 to CF-061.
+# -*- coding: utf-8 -*-
+"""The CUST_FACING sheet of the LE IT test template: CF-008 to CF-016.
 
-CF-054 appears twice in the template, with two different content blocks: the
-WBFFT capture and the hardware installation. Both of them are two test cases
-of one suite.
+The "Comcast CLI" items of the sheet: the clish command tree a customer uses.
+Every item configures the DUT and then checks the result in two places, in the
+HAL (the Broadcom CLI, cliwrapper_client) and in the nonvol store
+(/mnt/sc_nonvol/ampapp_data.json).
+
+The values that the assertions pin are the ones of the reference session of
+the template, the LOG FILE column of the spreadsheet: that session was run on
+the bench, so the wording of the clish and the values of the HAL and of the
+nonvol store are known and not guessed.
+
+Two things the bench showed and that the suites have to respect:
+
+* The AMP compares the DS profiles of the two ports when the SOUTH profile is
+  written ("failed RfiUtil::compareDsProfile: try configuring NorthPort
+  DsProfile first"), so the south profile is only accepted when the north port
+  holds the same frequencies, powers, step-down entries and OOB entries. The
+  north profile is written without a comparison.
+* A frequency exclusion blocks the commit when the local configuration has no
+  subband, so the spectrum items have to make sure that there are three
+  subbands before they commit.
+
+Every item that writes a configuration puts back what it wrote: the nonvol
+values of the bench unit are its factory values.
 """
 
 from writer import C, S
 
-GNMI_TESTS = "GNMI Tests"
-GRPC_TESTS = "GRPC Tests"
-DS_TRACKER = "DS Tracker (Ch13)"
-SSH = "SSH (Ch14)"
-MSC = "MSC (sc_msc_cli)"
+SHEET = "CUST_FACING"
+COMCAST_CLI = "Comcast CLI"
+
+# --------------------------------------------------------------------------
+# The values of the template
+# --------------------------------------------------------------------------
+# The DS profile (CF-009, CF-010).
+DS_NAME = {"north": "profile-northtest", "south": "profile-southtest"}
+DS_START_FREQ = "109000001"
+DS_END_FREQ = "1217000001"
+DS_START_POWER = "33.1"
+DS_END_POWER = "50.1"
+DS_STEP_FREQ = "1001000001"
+DS_STEP_SIZE = "3.0"
+DS_STEP_ADD_FREQ = "1002000002"
+DS_STEP_ADD_SIZE = "3.2"
+# The OOB entry of the DS profile (CF-009, CF-010).
+OOB_CENTER_FREQ = "100000001"
+OOB_BANDWIDTH = "2000000"
+OOB_POWER = "7.2"
+# The RLSP of the US profile (CF-011, CF-012).
+RLSP = {"north": "8.10", "south": "8.20"}
+# The spectrum allocation (CF-013).
+SPEC_DS_START = "108000000"
+SPEC_DS_END = "1218000000"
+SPEC_US_LEGACY_START = "5000000"
+SPEC_US_LEGACY_END = "85000000"
+SPEC_US_EXT_START = "108000000"
+SPEC_US_EXT_END = "396000000"
+# The frequency exclusion (CF-014).
+FE_START = "150000000"
+FE_END = "200000000"
+FE_DS_TYPE = "PASS_OTHER"
+FE_US_TYPE = "INTERFERENCE"
+
+# The DUT keeps the powers as single precision floats: 33.1 dBmV comes back as
+# 33.099998474121094 out of the nonvol store and as 33.099998 out of the HAL,
+# so the powers are compared with a tolerance and not as a string.
+TOLERANCE = "0.001"
 
 
-def _gnmi_get_case(item_id, title, path, log, tags=None):
-    """Read one gNMI path and check that the answer is there."""
-    return C(
-        title,
-        doc=[
-            "Step 1. GET %s" % path,
-            "Step 2. The answer has to hold the value of the path",
-        ],
-        tags=tags or ["GNMI"],
-        log=log,
-        vars=[("path", path)],
-        body=[
-            "${response}=    IT COMMON - Gnmi Get And Return    ${path}",
-            "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
-            "Log    ${value}",
-            "Should Not Be Equal    ${value}    ${EMPTY}",
-        ],
-    )
+# --------------------------------------------------------------------------
+# The helpers of the module
+# --------------------------------------------------------------------------
+def _indent(lines, spaces=4):
+    """Indent a block of body lines."""
+    pad = " " * spaces
+    return [pad + line if line else line for line in lines]
 
 
-def _gnmi_set_case(item_id, title, path, updates, log, tags=None):
-    """SET a gNMI path and read it back."""
-    body = [
-        "${before}=    IT COMMON - Gnmi Get And Return    ${path}",
-        "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-        "Log    ${set}",
-        "Should Contain    ${set}    UPDATE",
-        "${after}=    IT COMMON - Gnmi Get And Return    ${path}",
-        "${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    ${path}",
-        "Log    ${value}",
+def _try(body, restore):
+    """A TRY block with the housekeeping of the case in its FINALLY."""
+    return ["TRY"] + _indent(body) + ["FINALLY"] + _indent(restore) + ["END"]
+
+def _close(name, expected):
+    """Two lines that compare a number with a tolerance."""
+    return [
+        "${ok_%s}=    Evaluate    abs(float($%s) - %s) < %s    modules=builtins"
+        % (name, name, expected, TOLERANCE),
+        "Should Be True    ${ok_%s}    msg=%s is not %s"
+        % (name, "${%s}" % name, expected),
     ]
-    return C(
-        title,
-        doc=[
-            "Step 1. GET %s, the value that is in place now" % path,
-            "Step 2. SET the new value",
-            "Step 3. GET it again and check that it took",
-        ],
-        tags=tags or ["GNMI", "WRITE"],
-        log=log,
-        vars=[("path", path), ("updates", updates)],
-        body=body,
-    )
+
+
+def _hal(prefix, query):
+    """Read the configuration of the HAL and parse the JSON block of the answer."""
+    return [
+        "${%s_hal}=    IT COMMON - Run Dut Command And Return"
+        "    cliwrapper_client -s /tmp/brcmhal.sock -c %s    timeout=60"
+        % (prefix, query),
+        "Log    ${%s_hal}" % prefix,
+        "${%s_begin}=    Evaluate    $%s_hal.index('{')    modules=builtins"
+        % (prefix, prefix),
+        "${%s_end}=    Evaluate    $%s_hal.rindex('}')    modules=builtins"
+        % (prefix, prefix),
+        "${%s_block}=    Evaluate    $%s_hal[$%s_begin + 1:$%s_end]"
+        "    modules=builtins" % (prefix, prefix, prefix, prefix),
+        "${%s_json}=    Evaluate    json.loads($%s_block)    modules=json"
+        % (prefix, prefix),
+    ]
+
+
+def _view_show(view, command, prefix):
+    """Enter a clish view, read its configuration and leave the view again."""
+    return [
+        "${%s_enter}=    IT COMMON - Fdx Enter View    %s    %s"
+        % (prefix, command, view),
+        "${%s_show}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    show configuration" % (prefix, view),
+        "Log    ${%s_show}" % prefix,
+        "${%s_exit}=    IT COMMON - Fdx Exit View    %s" % (prefix, view),
+    ]
+
+
+def _profile_read(prefix, text):
+    """Read the fields of a DS profile out of the answer of the clish."""
+    return [
+        "${%s_name}=    IT COMMON - Get Clish Field    ${%s}    name"
+        % (prefix, text),
+        "${%s_start_power}=    IT COMMON - Get Clish Field    ${%s}    start-power"
+        % (prefix, text),
+        "${%s_end_power}=    IT COMMON - Get Clish Field    ${%s}    end-power"
+        % (prefix, text),
+        "${%s_start_freq}=    IT COMMON - Get Clish Field    ${%s}    start-freq"
+        % (prefix, text),
+        "${%s_end_freq}=    IT COMMON - Get Clish Field    ${%s}    end-freq"
+        % (prefix, text),
+    ]
+
+
+def _step_entries(prefix, text):
+    """Read the step-down entries of a DS profile."""
+    return [
+        "${%s_steps}=    Create List" % prefix,
+        "${%s_step_count}=    IT COMMON - Get Count After Label    ${%s}    Total step"
+        % (prefix, text),
+        "FOR    ${index}    IN RANGE    ${%s_step_count}" % prefix,
+        "    ${size}=    IT COMMON - Get Clish Field    ${%s}"
+        "    step-index:${index} size-db" % text,
+        "    ${freq}=    IT COMMON - Get Clish Field    ${%s}"
+        "    step-index:${index} start-freq" % text,
+        "    ${entry}=    Create List    ${freq}    ${size}",
+        "    Append To List    ${%s_steps}    ${entry}" % prefix,
+        "END",
+    ]
+
+
+def _oob_entries(prefix, text):
+    """Read the OOB entries of a DS profile."""
+    return [
+        "${%s_oob}=    Create List" % prefix,
+        "${%s_oob_count}=    IT COMMON - Get Count After Label    ${%s}    Total oob"
+        % (prefix, text),
+        "FOR    ${index}    IN RANGE    ${%s_oob_count}" % prefix,
+        "    ${center}=    IT COMMON - Get Clish Field    ${%s}"
+        "    oob-index:${index} center-freq" % text,
+        "    ${bandwidth}=    IT COMMON - Get Clish Field    ${%s}"
+        "    oob-index:${index} bandwidth" % text,
+        "    ${power}=    IT COMMON - Get Clish Field    ${%s}"
+        "    oob-index:${index} power" % text,
+        "    ${entry}=    Create List    ${center}    ${bandwidth}    ${power}",
+        "    Append To List    ${%s_oob}    ${entry}" % prefix,
+        "END",
+    ]
+
+
+def _profile_restore(view, prefix):
+    """Put the DS profile of one port back the way it was."""
+    return [
+        "${%s_restore_name}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    name ${%s_name}" % (prefix, view, prefix),
+        "${%s_restore_start_freq}=    IT COMMON - Run Fdx View Command And Return"
+        "    %s    start-freq ${%s_start_freq}" % (prefix, view, prefix),
+        "${%s_restore_end_freq}=    IT COMMON - Run Fdx View Command And Return"
+        "    %s    end-freq ${%s_end_freq}" % (prefix, view, prefix),
+        "${%s_restore_start_power}=    IT COMMON - Run Fdx View Command And Return"
+        "    %s    start-power ${%s_start_power}" % (prefix, view, prefix),
+        "${%s_restore_end_power}=    IT COMMON - Run Fdx View Command And Return"
+        "    %s    end-power ${%s_end_power}" % (prefix, view, prefix),
+        "FOR    ${entry}    IN    @{%s_steps}" % prefix,
+        "    ${removed}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    step-down remove 0" % view,
+        "    ${added}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    step-down add ${entry}[0] ${entry}[1]" % view,
+        "END",
+        "FOR    ${entry}    IN    @{%s_oob}" % prefix,
+        "    ${removed}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    oob remove 0" % view,
+        "    ${added}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    oob add ${entry}[0] ${entry}[1] ${entry}[2]" % view,
+        "END",
+        "${%s_restore_commit}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    commit" % (prefix, view),
+    ]
+
+
+def _psd_checks(prefix, psd, name):
+    """The assertions of the PSD descriptor of a DS profile."""
+    return [
+        "${%s_description}=    IT COMMON - Get Dict Field    ${%s}    description"
+        % (prefix, psd),
+        "Should Be Equal    ${%s_description}    %s" % (prefix, name),
+        "${%s_range}=    IT COMMON - Get Dict Field    ${%s}"
+        "    frequency_range_descriptor" % (prefix, psd),
+        "${%s_start_freq}=    IT COMMON - Get Dict Field    ${%s_range}"
+        "    start_frequency_hz" % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_start_freq}    %s"
+        % (prefix, DS_START_FREQ),
+        "${%s_end_freq}=    IT COMMON - Get Dict Field    ${%s_range}"
+        "    end_frequency_hz" % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_end_freq}    %s"
+        % (prefix, DS_END_FREQ),
+        "${%s_start_power}=    IT COMMON - Get Dict Field    ${%s_range}"
+        "    start_downstream_psd_dbmv_per_6mhz" % (prefix, prefix),
+    ] + _close("%s_start_power" % prefix, DS_START_POWER) + [
+        "${%s_end_power}=    IT COMMON - Get Dict Field    ${%s_range}"
+        "    end_downstream_psd_dbmv_per_6mhz" % (prefix, prefix),
+    ] + _close("%s_end_power" % prefix, DS_END_POWER) + [
+        "${%s_steps}=    IT COMMON - Get Dict Field    ${%s}    step_down_descriptors"
+        % (prefix, psd),
+        "${%s_step0}=    Get From List    ${%s_steps}    0" % (prefix, prefix),
+        "${%s_step_freq}=    IT COMMON - Get Dict Field    ${%s_step0}"
+        "    start_frequency_hz" % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_step_freq}    %s"
+        % (prefix, DS_STEP_ADD_FREQ),
+        "${%s_step_size}=    IT COMMON - Get Dict Field    ${%s_step0}"
+        "    step_down_size_db" % (prefix, prefix),
+    ] + _close("%s_step_size" % prefix, DS_STEP_ADD_SIZE) + [
+        "${%s_oob}=    IT COMMON - Get Dict Field    ${%s}    oob_descriptors"
+        % (prefix, psd),
+        "${%s_oob_length}=    Get Length    ${%s_oob}" % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_oob_length}    0" % prefix,
+    ]
+
+
+def _set_profile_values(view, prefix, name, with_name):
+    """The commands that write the profile of one port (the commit is separate)."""
+    lines = []
+    if with_name:
+        lines += [
+            "${%s_set_name}=    IT COMMON - Run Fdx View Command And Return    %s"
+            "    name %s" % (prefix, view, name),
+            "Should Contain    ${%s_set_name}    is set from" % prefix,
+            "Should Contain    ${%s_set_name}    %s" % (prefix, name),
+        ]
+    lines += [
+        "${%s_set_start_freq}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    start-freq %s" % (prefix, view, DS_START_FREQ),
+        "Should Contain    ${%s_set_start_freq}    %s" % (prefix, DS_START_FREQ),
+        "${%s_set_end_freq}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    end-freq %s" % (prefix, view, DS_END_FREQ),
+        "Should Contain    ${%s_set_end_freq}    %s" % (prefix, DS_END_FREQ),
+        "${%s_set_start_power}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    start-power %s" % (prefix, view, DS_START_POWER),
+        "Should Contain    ${%s_set_start_power}    33.10" % prefix,
+        "${%s_set_end_power}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    end-power %s" % (prefix, view, DS_END_POWER),
+        "Should Contain    ${%s_set_end_power}    50.10" % prefix,
+        "${%s_set_step_freq}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    step-down 0 start-freq %s" % (prefix, view, DS_STEP_FREQ),
+        "Should Contain    ${%s_set_step_freq}    %s" % (prefix, DS_STEP_FREQ),
+        "${%s_set_step_size}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    step-down 0 size-db %s" % (prefix, view, DS_STEP_SIZE),
+        "Should Contain    ${%s_set_step_size}    3.00" % prefix,
+    ]
+    return lines
+
+
+def _profile_readback(view, prefix):
+    """The readback of the profile values out of the clish."""
+    return [
+        "${%s_after}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    show configuration" % (prefix, view),
+        "Log    ${%s_after}" % prefix,
+        "IT COMMON - Clish Number Should Equal    ${%s_after}    start-freq    %s"
+        % (prefix, DS_START_FREQ),
+        "IT COMMON - Clish Number Should Equal    ${%s_after}    end-freq    %s"
+        % (prefix, DS_END_FREQ),
+        "IT COMMON - Clish Number Should Equal    ${%s_after}    start-power    %s"
+        % (prefix, DS_START_POWER),
+        "IT COMMON - Clish Number Should Equal    ${%s_after}    end-power    %s"
+        % (prefix, DS_END_POWER),
+        "IT COMMON - Clish Number Should Equal    ${%s_after}    step-index:0 start-freq    %s"
+        % (prefix, DS_STEP_FREQ),
+        "IT COMMON - Clish Number Should Equal    ${%s_after}    step-index:0 size-db    %s"
+        % (prefix, DS_STEP_SIZE),
+    ]
+
+
+def _replace_step_and_add_oob(view, prefix):
+    """Replace the step-down entry of a port and add the OOB entry of the template."""
+    return [
+        "${%s_rm_step}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    step-down remove 0" % (prefix, view),
+        "Should Contain    ${%s_rm_step}    successfully deleted step-down index 0"
+        % prefix,
+        "${%s_add_step}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    step-down add %s %s" % (prefix, view, DS_STEP_ADD_FREQ, DS_STEP_ADD_SIZE),
+        "Should Contain    ${%s_add_step}    successfully added step-db 3.20 dBmV"
+        "    and step-frequency %s Hz" % (prefix, DS_STEP_ADD_FREQ),
+        "${%s_add_oob}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    oob add %s %s %s"
+        % (prefix, view, OOB_CENTER_FREQ, OOB_BANDWIDTH, OOB_POWER),
+        "Should Contain    ${%s_add_oob}    successfully added OOB entry" % prefix,
+        "Should Contain    ${%s_add_oob}    center-frequency %s Hz"
+        % (prefix, OOB_CENTER_FREQ),
+        "Should Contain    ${%s_add_oob}    bandwidth %s Hz" % (prefix, OOB_BANDWIDTH),
+        "Should Contain    ${%s_add_oob}    power %s dBmV" % (prefix, OOB_POWER),
+    ]
+
+
+def _commit(view, prefix):
+    """Commit the profile of one port and check that the AMP took it."""
+    return [
+        "${%s_commit}=    IT COMMON - Run Fdx View Command And Return    %s    commit"
+        % (prefix, view),
+        "Should Contain    ${%s_commit}    applied local configuration" % prefix,
+    ]
 
 
 S(
-    "CF-034",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Read the capabilities of the gNMI server",
-    doc="Basic sanity check that the gNMI is working (User Guide 9.1).",
+    "CF-008",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Show the version of the device and of every AMP module",
+    doc="Display the device information and the version of every AMP module "
+        "(User Guide 3.1).",
     cases=[
         C(
-            "Read the capabilities of the gNMI server",
+            "Show the version of the device",
             doc=[
-                "Step 1. Run gnmic capabilities",
-                "Step 2. The answer has to list the models of the server",
+                "Step 1. Run show version",
+                "Step 2. Read the six fields of the device information",
+                "Step 3. Check that the firmware version is a version and that the number of components is a number",
             ],
-            tags=["GNMI"],
-            log="1_capabilities.log",
+            tags=["CLI"],
+            log="1_version.log",
             body=[
-                "${raw}=    IT COMMON - Gnmi Capabilities And Return",
-                "Log    ${raw}",
-                "Should Contain    ${raw}    gNMI version",
-                "Should Contain    ${raw}    supported models",
-                "Should Contain    ${raw}    supported encodings",
+                "${out}=    IT COMMON - Run Fdx Command And Return    show version",
+                "Log    ${out}",
+                "${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type",
+                "Should Not Be Empty    ${device_type}",
+                "${hardware}=    IT COMMON - Get Cli Field    ${out}    Hardware Version",
+                "Should Not Be Empty    ${hardware}",
+                "${part}=    IT COMMON - Get Cli Field    ${out}    Part Number / Revision",
+                "Should Not Be Empty    ${part}",
+                "${software}=    IT COMMON - Get Cli Field    ${out}    Software Version",
+                "Should Not Be Empty    ${software}",
+                "Should Match Regexp    ${software}    ^[0-9]+[.][0-9]+[.][0-9]+",
+                "${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components",
+                "Should Not Be Empty    ${components}",
+                "${is_number}=    Evaluate    $components.isdigit()    modules=builtins",
+                "Should Be True    ${is_number}"
+                "    msg=Number Of Components is ${components}, a number was expected.",
+                "${uptime}=    IT COMMON - Get Cli Field    ${out}    System Uptime",
+                "Should Not Be Empty    ${uptime}",
+            ],
+        ),
+        C(
+            "Show the version of every AMP module",
+            doc=[
+                "Step 1. Run show version details",
+                "Step 2. Check that the device information is in the answer as well",
+                "Step 3. Check that every component of the device has a name, a model number and a serial number",
+                "Step 4. Check that the applications and the libraries are listed",
+            ],
+            tags=["CLI"],
+            log="2_version_details.log",
+            body=[
+                "${out}=    IT COMMON - Run Fdx Command And Return    show version details",
+                "Log    ${out}",
+                "Should Contain    ${out}    Device Details:",
+                "Should Contain    ${out}    Component Details:",
+                "${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type",
+                "Should Not Be Empty    ${device_type}",
+                "${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components",
+                "Should Not Be Empty    ${components}",
+                "${names}=    Evaluate    $out.count('Component Name')    modules=builtins",
+                "Should Be Equal As Integers    ${names}    ${components}",
+                "${models}=    Evaluate    $out.count('Model Number')    modules=builtins",
+                "Should Be Equal As Integers    ${models}    ${components}",
+                "${serials}=    Evaluate    $out.count('Serial Number')    modules=builtins",
+                "Should Be Equal As Integers    ${serials}    ${components}",
+                "Should Contain    ${out}    Applications:",
+                "Should Contain    ${out}    Libraries:",
             ],
         ),
     ],
 )
 
+
+def _oob_readback(view, prefix, count):
+    """The readback of the OOB entry of a port out of the clish."""
+    return [
+        "${%s_with_oob}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    show configuration" % (prefix, view),
+        "Log    ${%s_with_oob}" % prefix,
+        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    Total oob    %s"
+        % (prefix, count),
+        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    oob-index:0 center-freq    %s"
+        % (prefix, OOB_CENTER_FREQ),
+        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    oob-index:0 bandwidth    %s"
+        % (prefix, OOB_BANDWIDTH),
+        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    oob-index:0 power    %s"
+        % (prefix, OOB_POWER),
+        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    step-index:0 start-freq    %s"
+        % (prefix, DS_STEP_ADD_FREQ),
+        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    step-index:0 size-db    %s"
+        % (prefix, DS_STEP_ADD_SIZE),
+    ]
+
+
+def _oob_removed(view, prefix):
+    """Remove the OOB entry of a port again."""
+    return [
+        "${%s_rm_oob}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    oob remove 0" % (prefix, view),
+        "Should Contain    ${%s_rm_oob}    successfully deleted OOB index 0" % prefix,
+    ]
+
+
+def _final_readback(view, prefix, step_count):
+    """The readback of the profile after the OOB entry was removed again."""
+    return [
+        "${%s_final}=    IT COMMON - Run Fdx View Command And Return    %s"
+        "    show configuration" % (prefix, view),
+        "Log    ${%s_final}" % prefix,
+        "IT COMMON - Clish Number Should Equal    ${%s_final}    Total oob    0" % prefix,
+        "IT COMMON - Clish Number Should Equal    ${%s_final}    Total step    %s"
+        % (prefix, step_count),
+        "IT COMMON - Clish Number Should Equal    ${%s_final}    step-index:0 start-freq    %s"
+        % (prefix, DS_STEP_ADD_FREQ),
+        "IT COMMON - Clish Number Should Equal    ${%s_final}    step-index:0 size-db    %s"
+        % (prefix, DS_STEP_ADD_SIZE),
+    ]
+
+
+def _psd_from_hal(prefix, name):
+    """The PSD descriptor of a port out of the answer of the HAL."""
+    return [
+        "${%s_psd}=    IT COMMON - Get Dict Field    ${%s_json}"
+        "    receive_downstream_psd_descriptor" % (prefix, prefix),
+    ] + _psd_checks("%s_hal" % prefix, "%s_psd" % prefix, name)
+
+
+def _psd_from_store(prefix, name):
+    """The PSD descriptor of a port out of the nonvol store."""
+    return [
+        "${%s_file}=    IT COMMON - Wait For Dut Json File"
+        "    /mnt/sc_nonvol/ampapp_data.json" % prefix,
+        "${%s_cfg}=    IT COMMON - Get Dict Field    ${%s_file}"
+        "    %s_port_configuration" % (prefix, prefix, prefix),
+        "${%s_psd}=    IT COMMON - Get Dict Field    ${%s_cfg}"
+        "    receive_downstream_psd_descriptor" % (prefix, prefix),
+    ] + _psd_checks("%s_store" % prefix, "%s_psd" % prefix, name)
+
+
 S(
-    "CF-035",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Walk the whole data tree",
-    doc="Retrieve the entire data tree over gNMI (User Guide 9.1).",
+    "CF-009",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Configure the ds-profile of the north port",
+    doc="Configure the north port ds-profile (name, start and end frequency "
+        "and power, step-down, OOB) and commit it, then check the values in "
+        "the HAL and in ampapp_data.json (User Guide 3.2). The profile of the "
+        "north port is put back at the end of the case.",
     cases=[
         C(
-            "Walk the whole data tree",
+            "Configure the ds-profile of the north port",
             doc=[
-                "Step 1. GET the whole tree",
-                "Step 2. The answer has to hold the top level containers",
+                "Step 1. Enter the ds-profile view of the north port and read the profile",
+                "Step 2. Set the name, the start and end frequency and power and the step-down entry",
+                "Step 3. Commit the profile and read it back",
+                "Step 4. Replace the step-down entry and add the OOB entry of the template, then commit",
+                "Step 5. Remove the OOB entry with oob remove 0 and commit the removal",
+                "Step 6. Check the profile in the HAL and in ampapp_data.json",
+                "Step 7. Put the DS profile of the north port back",
+                "Step 8. Leave the view",
             ],
-            tags=["GNMI"],
-            log="1_walk.log",
-            body=[
-                "${raw}=    IT COMMON - Gnmi Get Raw    ${EMPTY}    timeout=120",
-                "Log    ${raw}",
-                "Should Contain    ${raw}    amp-identification",
-                "Should Contain    ${raw}    pab-result",
-                "Should Contain    ${raw}    system-status",
-            ],
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="1_ds_profile.log",
+            body=(
+                [
+                    "${enter}=    IT COMMON - Fdx Enter View    configure ds-profile north"
+                    "    ds-profile-north",
+                    "${before}=    IT COMMON - Run Fdx View Command And Return"
+                    "    ds-profile-north    show configuration",
+                    "Log    ${before}",
+                ]
+                + _profile_read("orig", "before")
+                + _step_entries("orig", "before")
+                + _oob_entries("orig", "before")
+                + [
+                    "Should Be Equal As Integers    ${orig_oob_count}    0"
+                    "    msg=The OOB list of the north port is not empty. The template"
+                    " adds an OOB entry and removes it with \"oob remove 0\", and that"
+                    " only removes the entry that was added when the list is empty.",
+                ]
+                + _try(
+                    _set_profile_values(
+                        "ds-profile-north", "north", DS_NAME["north"], True)
+                    + _profile_readback("ds-profile-north", "north")
+                    + [
+                        "${north_name}=    IT COMMON - Get Clish Field    ${north_after}"
+                        "    name",
+                        "Should Be Equal    ${north_name}    profile-northtest",
+                    ]
+                    + _commit("ds-profile-north", "north")
+                    + _replace_step_and_add_oob("ds-profile-north", "north")
+                    + _commit("ds-profile-north", "north")
+                    + _oob_readback("ds-profile-north", "north", 1)
+                    + _oob_removed("ds-profile-north", "north")
+                    + _commit("ds-profile-north", "north")
+                    + _final_readback("ds-profile-north", "north", "${orig_step_count}")
+                    + _hal("north", "north")
+                    + _psd_from_hal("north", DS_NAME["north"])
+                    + _psd_from_store("north", DS_NAME["north"]),
+                    _profile_restore("ds-profile-north", "orig"),
+                )
+                + [
+                    "${exit}=    IT COMMON - Fdx Exit View    ds-profile-north",
+                ]
+            ),
         ),
     ],
 )
 
+
 S(
-    "CF-036",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Read and set the amp-identification over gNMI",
-    doc="Retrieve the amp-identification and set its nine fields over gNMI "
-        "(User Guide 9.11).",
-    vars=[("path", "amp-identification")],
+    "CF-010",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Configure the ds-profile of the south port",
+    doc="Configure the south port ds-profile (name, start and end frequency "
+        "and power, step-down, OOB) and commit it, then check the values in "
+        "the HAL and in ampapp_data.json (User Guide 3.2). The AMP compares "
+        "the two DS profiles when the south profile is written, so the north "
+        "port is brought into the same state first and both profiles are put "
+        "back at the end of the case.",
     cases=[
         C(
-            "GET the amp-identification",
+            "Configure the ds-profile of the south port",
             doc=[
-                "Step 1. GET amp-identification",
-                "Step 2. The answer has to hold the identity of the device",
+                "Step 1. Enter the ds-profile views of the two ports and read both profiles",
+                "Step 2. Bring the north port into the state of the template, the AMP refuses the south profile when the two differ",
+                "Step 3. Set the name, the start and end frequency and power and the step-down entry of the south port",
+                "Step 4. Commit the profile of the south port and read it back",
+                "Step 5. Replace the step-down entry and add the OOB entry of the template on both ports, then commit them",
+                "Step 6. Remove the OOB entry of the south port with oob remove 0 and commit the removal",
+                "Step 7. Check the profile of the south port in the HAL and in ampapp_data.json",
+                "Step 8. Put the DS profiles of both ports back",
+                "Step 9. Leave the views",
             ],
-            tags=["GNMI"],
-            log="1_get.log",
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    amp-identification",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    amp-identification",
-                "Log    ${value}",
-                "${serial}=    IT COMMON - Get Dict Field    ${value}    serial-number",
-                "Should Be Equal    ${serial}    ${DUT_IT_SERIAL}",
-                "${vendor}=    IT COMMON - Get Dict Field    ${value}    vendor-name",
-                "Should Be Equal    ${vendor}    SERCOMM",
-                "${mac}=    IT COMMON - Get Dict Field    ${value}    device-mac-address",
-                "Log    ${mac}",
-            ],
-        ),
-        C(
-            "SET the nine fields of the amp-identification",
-            doc=[
-                "Step 1. SET the description and the geo position",
-                "Step 2. GET the answer back and check the nine fields",
-            ],
-            tags=["GNMI", "WRITE"],
-            log="2_set.log",
-            vars=[
-                (
-                    "updates",
-                    [
-                        "/amp-identification/device-location/description:::string:::Location",
-                        "/amp-identification/device-location/geo/latitude/direction:::string:::NORTH",
-                        "/amp-identification/device-location/geo/latitude/degrees:::uint:::37",
-                        "/amp-identification/device-location/geo/latitude/minutes:::uint:::47",
-                        "/amp-identification/device-location/geo/latitude/seconds:::uint:::30",
-                        "/amp-identification/device-location/geo/longitude/direction:::string:::WEST",
-                        "/amp-identification/device-location/geo/longitude/degrees:::uint:::122",
-                        "/amp-identification/device-location/geo/longitude/minutes:::uint:::25",
-                        "/amp-identification/device-location/geo/longitude/seconds:::uint:::10",
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="1_ds_profile.log",
+            body=(
+                [
+                    "${north_enter}=    IT COMMON - Fdx Enter View    configure ds-profile north"
+                    "    ds-profile-north",
+                    "${north_before}=    IT COMMON - Run Fdx View Command And Return"
+                    "    ds-profile-north    show configuration",
+                    "Log    ${north_before}",
+                ]
+                + _profile_read("north", "north_before")
+                + _step_entries("north", "north_before")
+                + _oob_entries("north", "north_before")
+                + [
+                    "${south_enter}=    IT COMMON - Fdx Enter View    configure ds-profile south"
+                    "    ds-profile-south",
+                    "${south_before}=    IT COMMON - Run Fdx View Command And Return"
+                    "    ds-profile-south    show configuration",
+                    "Log    ${south_before}",
+                ]
+                + _profile_read("south", "south_before")
+                + _step_entries("south", "south_before")
+                + _oob_entries("south", "south_before")
+                + [
+                    "Should Be Equal    ${north_oob}    ${south_oob}"
+                    "    msg=The OOB lists of the two ports differ. The AMP compares the"
+                    " two DS profiles when it writes the south profile.",
+                    "Should Be Equal As Integers    ${south_oob_count}    0"
+                    "    msg=The OOB list of the south port is not empty. The template"
+                    " adds an OOB entry and removes it with \"oob remove 0\", and that"
+                    " only removes the entry that was added when the list is empty.",
+                ]
+                + _try(
+                    _set_profile_values("ds-profile-north", "mirror", None, False)
+                    + _commit("ds-profile-north", "mirror")
+                    + _set_profile_values(
+                        "ds-profile-south", "south", DS_NAME["south"], True)
+                    + _profile_readback("ds-profile-south", "south")
+                    + [
+                        "${south_name}=    IT COMMON - Get Clish Field    ${south_after}"
+                        "    name",
+                        "Should Be Equal    ${south_name}    profile-southtest",
+                    ]
+                    + _commit("ds-profile-south", "south")
+                    + _replace_step_and_add_oob("ds-profile-north", "mirror")
+                    + _commit("ds-profile-north", "mirror")
+                    + _replace_step_and_add_oob("ds-profile-south", "south")
+                    + _commit("ds-profile-south", "south")
+                    + _oob_readback("ds-profile-south", "south", 1)
+                    + _oob_removed("ds-profile-north", "mirror")
+                    + _commit("ds-profile-north", "mirror")
+                    + _oob_removed("ds-profile-south", "south")
+                    + _commit("ds-profile-south", "south")
+                    + _final_readback("ds-profile-south", "south", "${south_step_count}")
+                    + _hal("south", "south")
+                    + _psd_from_hal("south", DS_NAME["south"])
+                    + _psd_from_store("south", DS_NAME["south"]),
+                    _profile_restore("ds-profile-south", "south")
+                    + [
+                        "${north_restore_enter}=    IT COMMON - Fdx Enter View"
+                        "    configure ds-profile north    ds-profile-north",
+                    ]
+                    + _profile_restore("ds-profile-north", "north")
+                    + [
+                        "${north_restore_exit}=    IT COMMON - Fdx Exit View"
+                        "    ds-profile-north",
                     ],
-                ),
-            ],
-            body=[
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "${response}=    IT COMMON - Gnmi Get And Return    amp-identification",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    amp-identification",
-                "${location}=    IT COMMON - Get Dict Field    ${value}    device-location",
-                "${description}=    IT COMMON - Get Dict Field    ${location}    description",
-                "Should Be Equal    ${description}    Location",
-                "${geo}=    IT COMMON - Get Dict Field    ${location}    geo",
-                "${latitude}=    IT COMMON - Get Dict Field    ${geo}    latitude",
-                "${degrees}=    IT COMMON - Get Dict Field    ${latitude}    degrees",
-                "Should Be Equal As Integers    ${degrees}    37",
-                "${longitude}=    IT COMMON - Get Dict Field    ${geo}    longitude",
-                "${west}=    IT COMMON - Get Dict Field    ${longitude}    direction",
-                "Should Be Equal    ${west}    WEST",
-            ],
+                )
+                + [
+                    "${south_exit}=    IT COMMON - Fdx Exit View    ds-profile-south",
+                ]
+            ),
         ),
     ],
 )
 
+
+def _rlsp_checks(prefix, source, value):
+    """The checks of the RLSP of a port out of the HAL or out of the nonvol store."""
+    return [
+        "${%s_rlsp}=    IT COMMON - Get Dict Field    ${%s}"
+        "    target_receive_power_dbmv_per_6_4_mhz" % (prefix, source),
+    ] + _close("%s_rlsp" % prefix, value)
+
+
+def _spectrum_checks(prefix, alloc, exclusions):
+    """The checks of the spectrum allocation out of the HAL or out of the nonvol store."""
+    return [
+        "${%s_ds_start}=    IT COMMON - Get Dict Field    ${%s}    downstream_begin_hz"
+        % (prefix, alloc),
+        "Should Be Equal As Integers    ${%s_ds_start}    %s" % (prefix, SPEC_DS_START),
+        "${%s_ds_end}=    IT COMMON - Get Dict Field    ${%s}    downstream_end_hz"
+        % (prefix, alloc),
+        "Should Be Equal As Integers    ${%s_ds_end}    %s" % (prefix, SPEC_DS_END),
+        "${%s_us_legacy_start}=    IT COMMON - Get Dict Field    ${%s}"
+        "    legacy_upstream_begin_hz" % (prefix, alloc),
+        "Should Be Equal As Integers    ${%s_us_legacy_start}    %s"
+        % (prefix, SPEC_US_LEGACY_START),
+        "${%s_us_legacy_end}=    IT COMMON - Get Dict Field    ${%s}"
+        "    legacy_upstream_end_hz" % (prefix, alloc),
+        "Should Be Equal As Integers    ${%s_us_legacy_end}    %s"
+        % (prefix, SPEC_US_LEGACY_END),
+        "${%s_us_ext_start}=    IT COMMON - Get Dict Field    ${%s}"
+        "    extended_upstream_begin_hz" % (prefix, alloc),
+        "Should Be Equal As Integers    ${%s_us_ext_start}    %s"
+        % (prefix, SPEC_US_EXT_START),
+        "${%s_us_ext_end}=    IT COMMON - Get Dict Field    ${%s}"
+        "    extended_upstream_end_hz" % (prefix, alloc),
+        "Should Be Equal As Integers    ${%s_us_ext_end}    %s"
+        % (prefix, SPEC_US_EXT_END),
+        "${%s_modes}=    IT COMMON - Get Dict Field    ${%s}    subband_modes"
+        % (prefix, alloc),
+        "${%s_modes_length}=    Get Length    ${%s_modes}" % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_modes_length}    3" % prefix,
+        "FOR    ${index}    IN RANGE    3",
+        "    ${mode}=    Get From List    ${%s_modes}    ${index}" % prefix,
+        "    Should Be Equal    ${mode}    DownstreamOnly",
+        "END",
+        "${%s_exclusions}=    IT COMMON - Get Dict Field    ${%s}"
+        "    frequency_exclusion_descriptors" % (prefix, alloc),
+        "${%s_exclusions_length}=    Get Length    ${%s_exclusions}" % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_exclusions_length}    %s"
+        % (prefix, exclusions),
+    ]
+
+
 S(
-    "CF-037",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set and read the ds-profile of both ports over gNMI",
-    doc="Use a gNMI request to SET and GET the ds-profile of the "
-        "north-port-configuration (User Guide 9.3). The two ports have to carry "
-        "the same configuration.",
+    "CF-011",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Configure the us-profile of the north port",
+    doc="Configure the north port us-profile (rlsp) and commit it, then check "
+        "the value in the HAL and in ampapp_data.json (User Guide 3.3). The "
+        "rlsp of the north port is put back at the end of the case.",
     cases=[
         C(
-            "GET the ds-profile of both ports",
+            "Configure the us-profile of the north port",
             doc=[
-                "Step 1. GET the ds-profile of the two ports",
-                "Step 2. Both answers have to hold a data-set-name",
+                "Step 1. Enter the us-profile view of the north port and read the rlsp",
+                "Step 2. Set the rlsp of the template and commit it",
+                "Step 3. Read the rlsp back",
+                "Step 4. Check the rlsp in the HAL and in ampapp_data.json",
+                "Step 5. Put the rlsp of the north port back",
+                "Step 6. Leave the view",
             ],
-            tags=["GNMI"],
-            log="1_get.log",
-            body=[
-                "${north}=    IT COMMON - Gnmi Get And Return    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]",
-                "${north_value}=    IT COMMON - Gnmi Get Leaf Value    ${north}    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]",
-                "${south}=    IT COMMON - Gnmi Get And Return    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]",
-                "${south_value}=    IT COMMON - Gnmi Get Leaf Value    ${south}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]",
-                "Log    ${north_value}",
-                "Log    ${south_value}",
-            ],
-        ),
-        C(
-            "SET the ds-profile of both ports in one atomic request",
-            doc=[
-                "Step 1. SET the ds-profile of the north and of the south port",
-                "Step 2. GET both ports again and compare the values",
-            ],
-            tags=["GNMI", "WRITE"],
-            log="2_set.log",
-            vars=[
-                (
-                    "updates",
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="1_us_profile.log",
+            body=(
+                [
+                    "${enter}=    IT COMMON - Fdx Enter View    configure us-profile north"
+                    "    us-profile-north",
+                    "${before}=    IT COMMON - Run Fdx View Command And Return"
+                    "    us-profile-north    show configuration",
+                    "Log    ${before}",
+                    "${orig_rlsp}=    IT COMMON - Get Clish Field    ${before}    rlsp",
+                ]
+                + _try(
                     [
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/data-set-name:::string:::TEST_PROFILE",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-min-freq-dbmv:::float:::26.00",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-max-freq-dbmv:::float:::45.00",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/min-frequency-hertz:::uint:::108000000",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/max-frequency-hertz:::uint:::1217000000",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/data-set-name:::string:::TEST_PROFILE",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-min-freq-dbmv:::float:::26.00",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-max-freq-dbmv:::float:::45.00",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/min-frequency-hertz:::uint:::108000000",
-                        "/ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/max-frequency-hertz:::uint:::1217000000",
-                        "/ds-profile/step[step-index=0]/step-db:::float:::0",
-                        "/ds-profile/step[step-index=0]/step-frequency-hz:::uint:::1002000000",
-                    ],
-                ),
-            ],
-            body=[
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "${north}=    IT COMMON - Gnmi Get And Return    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]",
-                "${north_value}=    IT COMMON - Gnmi Get Leaf Value    ${north}    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]",
-                "${south}=    IT COMMON - Gnmi Get And Return    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]",
-                "${south_value}=    IT COMMON - Gnmi Get Leaf Value    ${south}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]",
-                "${north_name}=    IT COMMON - Get Dict Field    ${north_value}    data-set-name",
-                "${south_name}=    IT COMMON - Get Dict Field    ${south_value}    data-set-name",
-                "Should Be Equal    ${north_name}    TEST_PROFILE",
-                "Should Be Equal    ${south_name}    TEST_PROFILE",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/ampapp_data.json",
-                "Should Contain    ${json}    north_port_configuration",
-                "Should Contain    ${json}    south_port_configuration",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-038",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Read the ds-profile of the south port over gNMI",
-    doc="Read the ds-profile of the south port over gNMI and compare it with "
-        "the north port (User Guide 9.3).",
-    cases=[
-        C(
-            "GET the ds-profile of the south port and compare it with the north port",
-            doc=[
-                "Step 1. GET the ds-profile of the south port",
-                "Step 2. GET the ds-profile of the north port",
-                "Step 3. The two have to carry the same values",
-            ],
-            tags=["GNMI"],
-            log="1_get.log",
-            body=[
-                "${south}=    IT COMMON - Gnmi Get And Return    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]",
-                "${south_value}=    IT COMMON - Gnmi Get Leaf Value    ${south}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]",
-                "${north}=    IT COMMON - Gnmi Get And Return    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]",
-                "${north_value}=    IT COMMON - Gnmi Get Leaf Value    ${north}    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]",
-                "${south_name}=    IT COMMON - Get Dict Field    ${south_value}    data-set-name",
-                "${north_name}=    IT COMMON - Get Dict Field    ${north_value}    data-set-name",
-                "Should Be Equal    ${south_name}    ${north_name}",
-                "${south_min}=    IT COMMON - Get Dict Field    ${south_value}    min-frequency-hertz",
-                "${north_min}=    IT COMMON - Get Dict Field    ${north_value}    min-frequency-hertz",
-                "Should Be Equal    ${south_min}    ${north_min}",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/ampapp_data.json",
-                "Should Contain    ${json}    south_port_configuration",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-039",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the rlsp of the north port over gNMI",
-    doc="Read the us-profile of the north port and set its rlsp-dbmv over gNMI "
-        "(User Guide 9.3.2).",
-    cases=[
-        C(
-            "SET the rlsp of the north port",
-            doc=[
-                "Step 1. GET the us-profile of the north port",
-                "Step 2. SET the rlsp-dbmv",
-                "Step 3. GET it again and check that it took",
-                "Step 4. Check the value in ampapp_data.json",
-            ],
-            tags=["GNMI", "FILE", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
+                        "${set}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-north    rlsp %s" % RLSP["north"],
+                        "Should Contain    ${set}    is set from",
+                        "Should Contain    ${set}    %s" % RLSP["north"],
+                        "${commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-north    commit",
+                        "Should Contain    ${commit}    applied local configuration",
+                        "${after}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-north    show configuration",
+                        "Log    ${after}",
+                        "IT COMMON - Clish Number Should Equal    ${after}    rlsp    %s"
+                        % RLSP["north"],
+                    ]
+                    + _hal("north", "north")
+                    + _rlsp_checks("hal", "north_json", RLSP["north"])
+                    + [
+                        "${file}=    IT COMMON - Wait For Dut Json File"
+                        "    /mnt/sc_nonvol/ampapp_data.json",
+                        "${north_cfg}=    IT COMMON - Get Dict Field    ${file}"
+                        "    north_port_configuration",
+                    ]
+                    + _rlsp_checks("store", "north_cfg", RLSP["north"]),
                     [
-                        "/us-profile/us-port-configuration[port=AMP_PORT_NORTH]/rlsp-dbmv:::float:::10",
+                        "${restore}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-north    rlsp ${orig_rlsp}",
+                        "${restore_commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-north    commit",
+                        "Should Contain    ${restore_commit}    applied local configuration",
                     ],
-                ),
-            ],
-            body=[
-                "${before}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "${after}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]",
-                "${rlsp}=    IT COMMON - Get Dict Field    ${value}    rlsp-dbmv",
-                "Should Be Equal As Integers    ${rlsp}    10",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/ampapp_data.json",
-                "Should Contain    ${json}    north_port_configuration",
-            ],
+                )
+                + [
+                    "${exit}=    IT COMMON - Fdx Exit View    us-profile-north",
+                ]
+            ),
         ),
     ],
 )
 
+
 S(
-    "CF-040",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the rlsp of the south port over gNMI",
-    doc="Read the us-profile of the south port and set its rlsp-dbmv over gNMI "
-        "(User Guide 9.3.2).",
+    "CF-012",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Configure the us-profile of the south port",
+    doc="Configure the south port us-profile (rlsp) and commit it, then check "
+        "the value in the HAL and in ampapp_data.json (User Guide 3.3). The "
+        "rlsp of the south port is put back at the end of the case.",
     cases=[
         C(
-            "SET the rlsp of the south port",
+            "Configure the us-profile of the south port",
             doc=[
-                "Step 1. GET the us-profile of the south port",
-                "Step 2. SET the rlsp-dbmv",
-                "Step 3. GET it again and check that it took",
-                "Step 4. Check the value in ampapp_data.json",
+                "Step 1. Enter the us-profile view of the south port and read the rlsp",
+                "Step 2. Set the rlsp of the template and commit it",
+                "Step 3. Read the rlsp back",
+                "Step 4. Check the rlsp in the HAL and in ampapp_data.json",
+                "Step 5. Put the rlsp of the south port back",
+                "Step 6. Leave the view",
             ],
-            tags=["GNMI", "FILE", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="1_us_profile.log",
+            body=(
+                [
+                    "${enter}=    IT COMMON - Fdx Enter View    configure us-profile south"
+                    "    us-profile-south",
+                    "${before}=    IT COMMON - Run Fdx View Command And Return"
+                    "    us-profile-south    show configuration",
+                    "Log    ${before}",
+                    "${orig_rlsp}=    IT COMMON - Get Clish Field    ${before}    rlsp",
+                ]
+                + _try(
                     [
-                        "/us-profile/us-port-configuration[port=AMP_PORT_SOUTH]/rlsp-dbmv:::float:::10",
+                        "${set}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-south    rlsp %s" % RLSP["south"],
+                        "Should Contain    ${set}    is set from",
+                        "Should Contain    ${set}    %s" % RLSP["south"],
+                        "${commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-south    commit",
+                        "Should Contain    ${commit}    applied local configuration",
+                        "${after}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-south    show configuration",
+                        "Log    ${after}",
+                        "IT COMMON - Clish Number Should Equal    ${after}    rlsp    %s"
+                        % RLSP["south"],
+                    ]
+                    + _hal("south", "south")
+                    + _rlsp_checks("hal", "south_json", RLSP["south"])
+                    + [
+                        "${file}=    IT COMMON - Wait For Dut Json File"
+                        "    /mnt/sc_nonvol/ampapp_data.json",
+                        "${south_cfg}=    IT COMMON - Get Dict Field    ${file}"
+                        "    south_port_configuration",
+                    ]
+                    + _rlsp_checks("store", "south_cfg", RLSP["south"]),
+                    [
+                        "${restore}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-south    rlsp ${orig_rlsp}",
+                        "${restore_commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    us-profile-south    commit",
+                        "Should Contain    ${restore_commit}    applied local configuration",
                     ],
-                ),
-            ],
-            body=[
-                "${before}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "${after}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]",
-                "${rlsp}=    IT COMMON - Get Dict Field    ${value}    rlsp-dbmv",
-                "Should Be Equal As Integers    ${rlsp}    10",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/ampapp_data.json",
-                "Should Contain    ${json}    south_port_configuration",
-            ],
+                )
+                + [
+                    "${exit}=    IT COMMON - Fdx Exit View    us-profile-south",
+                ]
+            ),
         ),
     ],
 )
 
+
 S(
-    "CF-041",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the spectrum allocation over gNMI",
-    doc="Set the spectrum allocation to the Midsplit 1.2GHz with the frequency "
-        "exclusions over gNMI (User Guide 9.4).",
+    "CF-013",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Configure the spectrum allocation",
+    doc="Configure the spectrum allocation (the downstream, the legacy "
+        "upstream and the extended upstream frequency range, the subband "
+        "modes) and commit it, then check the values in the HAL and in "
+        "ampapp_data.json (User Guide 3.4). The allocation is put back at the "
+        "end of the case.",
     cases=[
         C(
-            "GET and SET the spectrum allocation over gNMI",
+            "Configure the spectrum allocation and commit it",
             doc=[
-                "Step 1. GET /spectrum-allocation",
-                "Step 2. SET the allocation",
-                "Step 3. GET it again and check the values",
-                "Step 4. Check the values in ampapp_data.json",
+                "Step 1. Enter the spectrum view and read the allocation",
+                "Step 2. Make sure that the local configuration holds the three subbands of the template",
+                "Step 3. Set the six frequency ranges and the mode of the three subbands",
+                "Step 4. Add a fourth subband and remove it again, as the template asks",
+                "Step 5. Commit the allocation and read it back",
+                "Step 6. Check the allocation in the HAL and in ampapp_data.json",
+                "Step 7. Put the spectrum allocation back",
+                "Step 8. Leave the view",
             ],
-            tags=["GNMI", "FILE", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="1_spectrum.log",
+            body=(
+                [
+                    "${enter}=    IT COMMON - Fdx Enter View    configure spectrum"
+                    "    spectrum",
+                    "${before}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                    "    show configuration",
+                    "Log    ${before}",
+                    "${orig_ds_start}=    IT COMMON - Get Clish Field    ${before}"
+                    "    ds-start-freq",
+                    "${orig_ds_end}=    IT COMMON - Get Clish Field    ${before}    ds-end-freq",
+                    "${orig_us_legacy_start}=    IT COMMON - Get Clish Field    ${before}"
+                    "    us-legacy-start-freq",
+                    "${orig_us_legacy_end}=    IT COMMON - Get Clish Field    ${before}"
+                    "    us-legacy-end-freq",
+                    "${orig_us_ext_start}=    IT COMMON - Get Clish Field    ${before}"
+                    "    us-extended-start-freq",
+                    "${orig_us_ext_end}=    IT COMMON - Get Clish Field    ${before}"
+                    "    us-extended-end-freq",
+                    "${orig_subbands}=    IT COMMON - Get Count After Label    ${before}"
+                    "    Total subbands",
+                    "${orig_modes}=    Create List",
+                    "FOR    ${index}    IN RANGE    ${orig_subbands}",
+                    "    ${mode}=    IT COMMON - Get Clish Field    ${before}"
+                    "    subBand:${index} mode",
+                    "    Append To List    ${orig_modes}    ${mode}",
+                    "END",
+                    "${orig_exclusions}=    IT COMMON - Get Count After Label    ${before}"
+                    "    Total frequency exclusions",
+                    "Should Be True    $orig_subbands <= 3"
+                    "    msg=The DUT holds ${orig_subbands} subbands; refusing to remove one.",
+                ]
+                + _try(
                     [
-                        "/spectrum-allocation/ds-begin-hz:::uint:::108000000",
-                        "/spectrum-allocation/ds-end-hz:::uint:::1218000000",
-                        "/spectrum-allocation/us-legacy-begin-hz:::uint:::5000000",
-                        "/spectrum-allocation/us-legacy-end-hz:::uint:::85000000",
-                        "/spectrum-allocation/us-extended-begin-hz:::uint:::108000000",
-                        "/spectrum-allocation/us-extended-end-hz:::uint:::684000000",
-                        "/spectrum-allocation/subband-modes[subband-index=0]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL",
-                        "/spectrum-allocation/subband-modes[subband-index=1]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL",
-                        "/spectrum-allocation/subband-modes[subband-index=2]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL",
-                        "/spectrum-allocation/frequency-exclusions[index=0]/start-hz:::uint:::383000000",
-                        "/spectrum-allocation/frequency-exclusions[index=0]/end-hz:::uint:::396000000",
-                        "/spectrum-allocation/frequency-exclusions[index=0]/ds-fe-type:::string:::DS_FE_PASS_OTHER",
-                        "/spectrum-allocation/frequency-exclusions[index=0]/us-fe-type:::string:::US_FE_EXCLUDED",
+                        "FOR    ${index}    IN RANGE    ${orig_subbands}    3",
+                        "    ${added}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    subband add bidi",
+                        "    Should Contain    ${added}    successfully added mode bidi",
+                        "END",
+                        "${staged}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    show configuration",
+                        "IT COMMON - Clish Number Should Equal    ${staged}"
+                        "    Total subbands    3",
+                        "${ds_start}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    ds-start-freq %s" % SPEC_DS_START,
+                        "Should Contain    ${ds_start}    is set from",
+                        "${ds_end}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    ds-end-freq %s" % SPEC_DS_END,
+                        "Should Contain    ${ds_end}    is set from",
+                        "${us_legacy_start}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    us-legacy-start-freq %s" % SPEC_US_LEGACY_START,
+                        "Should Contain    ${us_legacy_start}    is set from",
+                        "${us_legacy_end}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    us-legacy-end-freq %s" % SPEC_US_LEGACY_END,
+                        "Should Contain    ${us_legacy_end}    is set from",
+                        "${us_ext_start}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    us-extended-start-freq %s" % SPEC_US_EXT_START,
+                        "Should Contain    ${us_ext_start}    is set from",
+                        "${us_ext_end}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    us-extended-end-freq %s" % SPEC_US_EXT_END,
+                        "Should Contain    ${us_ext_end}    is set from",
+                        "${sub0}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                        "    subband 0 ds",
+                        "Should Contain    ${sub0}    is set from",
+                        "${sub1}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                        "    subband 1 ds",
+                        "Should Contain    ${sub1}    is set from",
+                        "${sub2}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                        "    subband 2 ds",
+                        "Should Contain    ${sub2}    is set from",
+                        "${add}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                        "    subband add bidi",
+                        "Should Contain    ${add}    successfully added mode bidi",
+                        "${remove}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                        "    subband remove 3",
+                        "Should Contain    ${remove}    successfully deleted index 3",
+                        "${commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    commit    timeout=120",
+                        "Should Contain    ${commit}    applied local configuration",
+                        "${after}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                        "    show configuration",
+                        "Log    ${after}",
+                        "IT COMMON - Clish Number Should Equal    ${after}    ds-start-freq    %s"
+                        % SPEC_DS_START,
+                        "IT COMMON - Clish Number Should Equal    ${after}    ds-end-freq    %s"
+                        % SPEC_DS_END,
+                        "IT COMMON - Clish Number Should Equal    ${after}"
+                        "    us-legacy-start-freq    %s" % SPEC_US_LEGACY_START,
+                        "IT COMMON - Clish Number Should Equal    ${after}"
+                        "    us-legacy-end-freq    %s" % SPEC_US_LEGACY_END,
+                        "IT COMMON - Clish Number Should Equal    ${after}"
+                        "    us-extended-start-freq    %s" % SPEC_US_EXT_START,
+                        "IT COMMON - Clish Number Should Equal    ${after}"
+                        "    us-extended-end-freq    %s" % SPEC_US_EXT_END,
+                        "IT COMMON - Clish Number Should Equal    ${after}    Total subbands    3",
+                        "FOR    ${index}    IN RANGE    3",
+                        "    ${mode}=    IT COMMON - Get Clish Field    ${after}"
+                        "    subBand:${index} mode",
+                        "    Should Be Equal    ${mode}    \"ds\"",
+                        "END",
+                    ]
+                    + _hal("spectrum", "spectrum")
+                    + _spectrum_checks("hal", "spectrum_json", "${orig_exclusions}")
+                    + [
+                        "${file}=    IT COMMON - Wait For Dut Json File"
+                        "    /mnt/sc_nonvol/ampapp_data.json",
+                        "${alloc}=    IT COMMON - Get Dict Field    ${file}"
+                        "    spectrum_allocation",
+                    ]
+                    + _spectrum_checks("store", "alloc", "${orig_exclusions}"),
+                    [
+                        "${restore_ds_start}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    ds-start-freq ${orig_ds_start}",
+                        "${restore_ds_end}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    ds-end-freq ${orig_ds_end}",
+                        "${restore_us_legacy_start}=    IT COMMON - Run Fdx View Command"
+                        " And Return    spectrum    us-legacy-start-freq"
+                        " ${orig_us_legacy_start}",
+                        "${restore_us_legacy_end}=    IT COMMON - Run Fdx View Command"
+                        " And Return    spectrum    us-legacy-end-freq ${orig_us_legacy_end}",
+                        "${restore_us_ext_start}=    IT COMMON - Run Fdx View Command"
+                        " And Return    spectrum    us-extended-start-freq"
+                        " ${orig_us_ext_start}",
+                        "${restore_us_ext_end}=    IT COMMON - Run Fdx View Command And"
+                        " Return    spectrum    us-extended-end-freq ${orig_us_ext_end}",
+                        "${restored}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    show configuration",
+                        "${count_now}=    IT COMMON - Get Count After Label    ${restored}"
+                        "    Total subbands",
+                        "${remove_from}=    Evaluate    $count_now - 1    modules=builtins",
+                        "${remove_to}=    Evaluate    $orig_subbands - 1    modules=builtins",
+                        "FOR    ${index}    IN RANGE    ${remove_from}    ${remove_to}    -1",
+                        "    ${removed}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    subband remove ${index}",
+                        "    Should Contain    ${removed}    successfully deleted index ${index}",
+                        "END",
+                        "FOR    ${index}    IN RANGE    ${orig_subbands}",
+                        "    ${mode}=    Get From List    ${orig_modes}    ${index}",
+                        "    ${mode}=    Evaluate    $mode.strip('\"')    modules=builtins",
+                        "    ${set_mode}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    subband ${index} ${mode}",
+                        "    Should Contain    ${set_mode}    is set from",
+                        "END",
+                        "${restore_commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    commit    timeout=120",
+                        "Should Contain    ${restore_commit}    applied local configuration",
                     ],
-                ),
-            ],
-            body=[
-                "${before}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "${after}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /spectrum-allocation",
-                "${ds_begin}=    IT COMMON - Get Dict Field    ${value}    ds-begin-hz",
-                "Should Be Equal As Integers    ${ds_begin}    108000000",
-                "${ds_end}=    IT COMMON - Get Dict Field    ${value}    ds-end-hz",
-                "Should Be Equal As Integers    ${ds_end}    1218000000",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/ampapp_data.json",
-                "Should Contain    ${json}    spectrum",
-            ],
+                )
+                + [
+                    "${exit}=    IT COMMON - Fdx Exit View    spectrum",
+                ]
+            ),
         ),
     ],
 )
 
+
+def _rf_value(prefix, show, label, name, index):
+    """Read one value out of the answer of show rf-components."""
+    return [
+        "${%s_%s_rest}=    IT COMMON - Get Text After Label    ${%s}    %s"
+        % (prefix, name, show, label),
+        "${%s_%s_parts}=    Evaluate    $%s_%s_rest.split()    modules=builtins"
+        % (prefix, name, prefix, name),
+        "${%s_%s}=    Get From List    ${%s_%s_parts}    %d"
+        % (prefix, name, prefix, name, index),
+    ]
+
+
+def _close_var(name, expected):
+    """Two lines that compare a number with another number of the case."""
+    return [
+        "${ok_%s}=    Evaluate    abs(float($%s) - float($%s)) < %s    modules=builtins"
+        % (name, name, expected, TOLERANCE),
+        "Should Be True    ${ok_%s}    msg=%s is not ${%s}"
+        % (name, "${%s}" % name, expected),
+    ]
+
+
+def _config_read(prefix):
+    """Read the whole configuration of the DUT: the clish views, the nonvol store and the HAL."""
+    lines = []
+    for key, view, command in [
+        ("ds_north", "ds-profile-north", "configure ds-profile north"),
+        ("ds_south", "ds-profile-south", "configure ds-profile south"),
+        ("us_north", "us-profile-north", "configure us-profile north"),
+        ("us_south", "us-profile-south", "configure us-profile south"),
+        ("spectrum", "spectrum", "configure spectrum"),
+    ]:
+        lines += [
+            "${%s_%s_enter}=    IT COMMON - Fdx Enter View    %s    %s"
+            % (prefix, key, command, view),
+            "${%s_%s}=    IT COMMON - Run Fdx View Command And Return    %s"
+            "    show configuration" % (prefix, key, view),
+            "${%s_%s_exit}=    IT COMMON - Fdx Exit View    %s" % (prefix, key, view),
+        ]
+    lines += [
+        "${%s_file}=    IT COMMON - Wait For Dut Json File"
+        "    /mnt/sc_nonvol/ampapp_data.json" % prefix,
+    ]
+    for key, section in [
+        ("north", "north_port_configuration"),
+        ("south", "south_port_configuration"),
+        ("spectrum", "spectrum_allocation"),
+    ]:
+        lines += [
+            "${%s_%s_cfg}=    IT COMMON - Get Dict Field    ${%s_file}    %s"
+            % (prefix, key, prefix, section),
+            "${%s_%s_text}=    Evaluate    json.dumps($%s_%s_cfg, sort_keys=True)"
+            "    modules=json" % (prefix, key, prefix, key),
+        ]
+    for key in ["north", "south", "spectrum"]:
+        lines += _hal("%s_hal_%s" % (prefix, key), key)
+        lines += [
+            "${%s_hal_%s_text}=    Evaluate    json.dumps($%s_hal_%s_json, sort_keys=True)"
+            "    modules=json" % (prefix, key, prefix, key),
+        ]
+    return lines
+
+
+def _config_compare():
+    """Compare the configuration of after the reboot with the one of before it."""
+    lines = []
+    for key in ["ds_north", "ds_south", "us_north", "us_south", "spectrum"]:
+        lines.append(
+            "Should Be Equal    ${after_%s}    ${before_%s}"
+            "    msg=The clish configuration of %s changed over the reboot."
+            % (key, key, key))
+    for key in ["north", "south", "spectrum"]:
+        lines.append(
+            "Should Be Equal    ${after_%s_text}    ${before_%s_text}"
+            "    msg=The configuration of %s in ampapp_data.json changed over the"
+            " reboot." % (key, key, key))
+        lines.append(
+            "Should Be Equal    ${after_hal_%s_text}    ${before_hal_%s_text}"
+            "    msg=The configuration of %s in the HAL changed over the reboot."
+            % (key, key, key))
+    return lines
+
+
+def _exclusion_checks(prefix, source, count):
+    """The checks of the frequency exclusions out of the HAL or out of the nonvol store."""
+    return [
+        "${%s_exclusions}=    IT COMMON - Get Dict Field    ${%s}"
+        "    frequency_exclusion_descriptors" % (prefix, source),
+        "${%s_exclusions_length}=    Get Length    ${%s_exclusions}" % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_exclusions_length}    %s" % (prefix, count),
+    ]
+
+
+def _exclusion_values(prefix, source):
+    """The values of the frequency exclusion of the template."""
+    return [
+        "${%s_exclusion}=    Get From List    ${%s_exclusions}    0" % (prefix, prefix),
+        "${%s_start}=    IT COMMON - Get Dict Field    ${%s_exclusion}    start_frequency_hz"
+        % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_start}    %s" % (prefix, FE_START),
+        "${%s_end}=    IT COMMON - Get Dict Field    ${%s_exclusion}    end_frequency_hz"
+        % (prefix, prefix),
+        "Should Be Equal As Integers    ${%s_end}    %s" % (prefix, FE_END),
+        "${%s_ds_type}=    IT COMMON - Get Dict Field    ${%s_exclusion}"
+        "    downstream_exclusion_type" % (prefix, prefix),
+        "Should Be Equal    ${%s_ds_type}    PassOtherDownstream" % prefix,
+        "${%s_us_type}=    IT COMMON - Get Dict Field    ${%s_exclusion}"
+        "    upstream_exclusion_type" % (prefix, prefix),
+        "Should Be Equal    ${%s_us_type}    UpstreamInterference" % prefix,
+    ]
+
+
 S(
-    "CF-042",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Show the rf-components over gNMI and over the clish",
-    doc="Display all the available rf-components (User Guide 9.2).",
+    "CF-014",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Add and remove a frequency exclusion",
+    doc="Add a frequency exclusion and commit it, then remove it again and "
+        "commit the removal, and check the values in the HAL and in "
+        "ampapp_data.json (User Guide 3.4). The frequency exclusions the DUT "
+        "holds are put back at the end of the case.",
+    vars=[("exclusions", "${NONE}")],
     cases=[
         C(
-            "GET the rf-components over gNMI",
+            "Add a frequency exclusion and commit it",
             doc=[
-                "Step 1. GET /rf-components",
-                "Step 2. The answer has to hold the components of the User Guide 9.2.1 table",
+                "Step 1. Enter the spectrum view and read the frequency exclusions",
+                "Step 2. Remove the exclusions the DUT holds, the index of an exclusion does not move",
+                "Step 3. Add the frequency exclusion of the template and commit it",
+                "Step 4. Check the exclusion in the clish, in the HAL and in ampapp_data.json",
+                "Step 5. Leave the view",
             ],
-            tags=["GNMI"],
-            log="1_get.log",
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    /rf-components",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    /rf-components",
-                "Log    ${value}",
-                "IT COMMON - Gnmi Leaf Should Exist    ${value}    ds-output-port-atten",
-                "IT COMMON - Gnmi Leaf Should Exist    ${value}    us-fdx-attenuation-db",
-                "IT COMMON - Gnmi Leaf Should Exist    ${value}    north-port-switch-path",
-            ],
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="1_add.log",
+            body=(
+                [
+                    "${enter}=    IT COMMON - Fdx Enter View    configure spectrum"
+                    "    spectrum",
+                    "${before}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                    "    show configuration",
+                    "Log    ${before}",
+                    "${count}=    IT COMMON - Get Count After Label    ${before}"
+                    "    Total frequency exclusions",
+                    "${orig_exclusions}=    Create List",
+                    "FOR    ${index}    IN RANGE    ${count}",
+                    "    ${start}=    IT COMMON - Get Clish Field    ${before}"
+                    "    Freq-Exclusion:${index} start-hz",
+                    "    ${end}=    IT COMMON - Get Clish Field    ${before}"
+                    "    Freq-Exclusion:${index} end-hz",
+                    "    ${ds_type}=    IT COMMON - Get Clish Field    ${before}"
+                    "    Freq-Exclusion:${index} ds-fe-type",
+                    "    ${us_type}=    IT COMMON - Get Clish Field    ${before}"
+                    "    Freq-Exclusion:${index} us-fe-type",
+                    "    ${entry}=    Create List    ${start}    ${end}    ${ds_type}"
+                    "    ${us_type}",
+                    "    Append To List    ${orig_exclusions}    ${entry}",
+                    "END",
+                    "${snapshot}=    Evaluate    json.dumps($orig_exclusions)    modules=json",
+                    "Set Suite Variable    ${exclusions}    ${snapshot}",
+                    "FOR    ${index}    IN RANGE    ${count}",
+                    "    ${removed}=    IT COMMON - Run Fdx View Command And Return"
+                    "    spectrum    remove freq-exclusion ${index}",
+                    "    Should Contain    ${removed}    successfully deleted frequency"
+                    " exclusion",
+                    "END",
+                    "${empty}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                    "    show configuration",
+                    "IT COMMON - Clish Number Should Equal    ${empty}"
+                    "    Total frequency exclusions    0",
+                    "${added}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                    "    add freq-exclusion %s %s %s %s"
+                    % (FE_START, FE_END, FE_DS_TYPE, FE_US_TYPE),
+                    "Should Contain    ${added}    successfully added frequency exclusion",
+                    "${commit}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                    "    commit    timeout=120",
+                    "Should Contain    ${commit}    applied local configuration",
+                    "${after}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                    "    show configuration",
+                    "Log    ${after}",
+                    "IT COMMON - Clish Number Should Equal    ${after}"
+                    "    Total frequency exclusions    1",
+                    "IT COMMON - Clish Number Should Equal    ${after}"
+                    "    Freq-Exclusion:0 start-hz    %s" % FE_START,
+                    "IT COMMON - Clish Number Should Equal    ${after}"
+                    "    Freq-Exclusion:0 end-hz    %s" % FE_END,
+                    "${ds_type}=    IT COMMON - Get Clish Field    ${after}"
+                    "    Freq-Exclusion:0 ds-fe-type",
+                    "Should Be Equal    ${ds_type}    %s" % FE_DS_TYPE,
+                    "${us_type}=    IT COMMON - Get Clish Field    ${after}"
+                    "    Freq-Exclusion:0 us-fe-type",
+                    "Should Be Equal    ${us_type}    %s" % FE_US_TYPE,
+                ]
+                + _hal("spectrum", "spectrum")
+                + _exclusion_checks("hal", "spectrum_json", 1)
+                + _exclusion_values("hal", "spectrum_json")
+                + [
+                    "${file}=    IT COMMON - Wait For Dut Json File"
+                    "    /mnt/sc_nonvol/ampapp_data.json",
+                    "${alloc}=    IT COMMON - Get Dict Field    ${file}"
+                    "    spectrum_allocation",
+                ]
+                + _exclusion_checks("store", "alloc", 1)
+                + _exclusion_values("store", "alloc")
+                + [
+                    "${exit}=    IT COMMON - Fdx Exit View    spectrum",
+                ]
+            ),
         ),
         C(
-            "GET the rf-components that have no table of their own",
+            "Remove the frequency exclusion and commit it",
             doc=[
-                "Step 1. GET the five components of the User Guide 9.2.1 note",
+                "Step 1. Enter the spectrum view and check that the exclusion of the template is there",
+                "Step 2. Remove the frequency exclusion with remove freq-exclusion 0 and commit the removal",
+                "Step 3. Check that the exclusion is gone in the clish, in the HAL and in ampapp_data.json",
+                "Step 4. Put the frequency exclusions the DUT held back",
+                "Step 5. Leave the view",
             ],
-            tags=["GNMI"],
-            log="2_uncovered.log",
-            vars=[
-                (
-                    "paths",
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="2_remove.log",
+            body=(
+                [
+                    "${enter}=    IT COMMON - Fdx Enter View    configure spectrum"
+                    "    spectrum",
+                    "${before}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+                    "    show configuration",
+                    "Log    ${before}",
+                    "IT COMMON - Clish Number Should Equal    ${before}"
+                    "    Total frequency exclusions    1",
+                    "IT COMMON - Clish Number Should Equal    ${before}"
+                    "    Freq-Exclusion:0 start-hz    %s" % FE_START,
+                ]
+                + _try(
                     [
-                        "/rf-components/north-afe-equalization-db[index=0]/equalization-db",
-                        "/rf-components/north-afe-equalization-db[index=1]/equalization-db",
-                        "/rf-components/us-fdx-input-attenuation-db[port=AMP_PORT_MAIN]/attenuation-db",
-                        "/rf-components/north-us-pa-bias",
-                        "/rf-components/south-ds-pa-bias",
+                        "${removed}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    remove freq-exclusion 0",
+                        "Should Contain    ${removed}    successfully deleted frequency"
+                        " exclusion",
+                        "${commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    commit    timeout=120",
+                        "Should Contain    ${commit}    applied local configuration",
+                        "${after}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    show configuration",
+                        "Log    ${after}",
+                        "IT COMMON - Clish Number Should Equal    ${after}"
+                        "    Total frequency exclusions    0",
+                    ]
+                    + _hal("spectrum", "spectrum")
+                    + _exclusion_checks("hal", "spectrum_json", 0)
+                    + [
+                        "${file}=    IT COMMON - Wait For Dut Json File"
+                        "    /mnt/sc_nonvol/ampapp_data.json",
+                        "${alloc}=    IT COMMON - Get Dict Field    ${file}"
+                        "    spectrum_allocation",
+                    ]
+                    + _exclusion_checks("store", "alloc", 0),
+                    [
+                        "IF    $exclusions is not None",
+                    ]
+                    + _indent([
+                        "${orig_exclusions}=    Evaluate    json.loads($exclusions)"
+                        "    modules=json",
+                        "FOR    ${entry}    IN    @{orig_exclusions}",
+                        "    ${added}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    add freq-exclusion ${entry}[0] ${entry}[1]"
+                        "    ${entry}[2] ${entry}[3]",
+                        "    Should Contain    ${added}    successfully added frequency"
+                        " exclusion",
+                        "END",
+                        "${restore_commit}=    IT COMMON - Run Fdx View Command And Return"
+                        "    spectrum    commit    timeout=120",
+                        "Should Contain    ${restore_commit}    applied local configuration",
+                    ])
+                    + [
+                        "END",
                     ],
-                ),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${response}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
-                "    Log    ${value}",
-                "END",
-            ],
+                )
+                + [
+                    "${exit}=    IT COMMON - Fdx Exit View    spectrum",
+                ]
+            ),
         ),
+    ],
+)
+
+
+S(
+    "CF-015",
+    bench=True,
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Check that the configuration survives a reboot",
+    doc="Reboot the DUT and check that every configuration is the same as it "
+        "was before the reboot, in the clish, in ampapp_data.json and in the "
+        "HAL (User Guide 3.5). The reboot takes the management connection "
+        "away, so the case waits for the unit to come back.",
+    cases=[
         C(
-            "Show the rf-components through the clish",
+            "Read the configuration, reboot the DUT and read the configuration again",
+            doc=[
+                "Step 1. Read the configuration of the DUT: the clish views, ampapp_data.json and the HAL",
+                "Step 2. Reboot the DUT with the reset command of the clish",
+                "Step 3. Wait until the DUT comes back and check that it really rebooted",
+                "Step 4. Read the configuration again",
+                "Step 5. Compare it with the configuration of before the reboot",
+            ],
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="1_reboot.log",
+            body=(
+                _config_read("before")
+                + [
+                    "${boot_before}=    IT COMMON - Run Dut Root Command And Return"
+                    "    cat /proc/sys/kernel/random/boot_id",
+                    "Should Match Regexp    ${boot_before}"
+                    "    ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                    "Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And"
+                    " Return    reset",
+                    "IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10",
+                    "${start}=    Evaluate    time.monotonic()    modules=time",
+                    "${rebooted}=    Evaluate    False    modules=builtins",
+                    "WHILE    time.monotonic() - $start < 900",
+                    "    TRY",
+                    "        ${boot_now}=    IT COMMON - Run Dut Root Command And Return"
+                    "    cat /proc/sys/kernel/random/boot_id",
+                    "        ${rebooted}=    Evaluate    $boot_now != $boot_before"
+                    "    modules=builtins",
+                    "    EXCEPT",
+                    "        Log    The DUT does not answer yet",
+                    "    END",
+                    "    IF    $rebooted",
+                    "        BREAK",
+                    "    END",
+                    "    TRY",
+                    "        IT COMMON - Wait For Dut To Come Back    timeout=60    interval=5",
+                    "    EXCEPT",
+                    "        Log    The DUT is not back yet",
+                    "    END",
+                    "    Sleep    10",
+                    "END",
+                    "Should Be True    ${rebooted}"
+                    "    msg=The DUT has not rebooted, the boot id is still ${boot_before}.",
+                ]
+                + _config_read("after")
+                + _config_compare()
+            ),
+        ),
+    ],
+)
+
+
+S(
+    "CF-016",
+    sheet=SHEET,
+    area=COMCAST_CLI,
+    comment="Show and set the rf-components through the clish",
+    doc="Show all the rf-components through the clish and set the ones that "
+        "the clish supports (User Guide 3.6). The DUT refuses two of the sets "
+        "(north-afe-atten and ds-output-atten), the case pins that answer. "
+        "The values of the RF board are put back at the end of the case.",
+    cases=[
+        C(
+            "Show the rf-components",
             doc=[
                 "Step 1. Enter the rf-components view",
                 "Step 2. Show the rf-components",
-                "Step 3. Leave the view",
+                "Step 3. Check that every component of the RF board is listed",
+                "Step 4. Leave the view",
             ],
-            tags=["CLI"],
-            log="3_clish.log",
+            tags=["CUST_FACING", "CLI"],
+            log="1_show.log",
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    rf-components    rf-components",
-                "${show}=    IT COMMON - Run Fdx View Command And Return    rf-components    show rf-components",
+                "${enter}=    IT COMMON - Fdx Enter View    rf-components"
+                "    rf-components",
+                "${show}=    IT COMMON - Run Fdx View Command And Return    rf-components"
+                "    show rf-components",
                 "Log    ${show}",
-                "Should Not Be Equal    ${show}    ${EMPTY}",
+                "Should Contain    ${show}    ds-feedback-switch-port",
+                "Should Contain    ${show}    ds-output-attenuation-db",
+                "Should Contain    ${show}    ds-output-eq-db",
+                "Should Contain    ${show}    ds-output-eq-volatile-db",
+                "Should Contain    ${show}    fdx-ref-equalization-db",
+                "Should Contain    ${show}    fdx-ref-attenuation-db",
+                "Should Contain    ${show}    us-fdx-equalization-db",
+                "Should Contain    ${show}    us-fdx-attenuation-db",
+                "Should Contain    ${show}    north-afe-attenuation-db",
+                "Should Contain    ${show}    legacy-us-output-atten-db",
+                "Should Contain    ${show}    north-port-switch-path",
+                "Should Contain    ${show}    ds-output-port-atten",
+                "Should Contain    ${show}    ds-output-port-atten-volatile",
+                "Should Contain    ${show}    legacy-us-input-atten",
+                "Should Contain    ${show}    pa-bias",
+                "Should Contain    ${show}    us-fdx-input-attenuation-db",
                 "${exit}=    IT COMMON - Fdx Exit View    rf-components",
             ],
         ),
-    ],
-)
-
-S(
-    "CF-043",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the north AFE attenuation over gNMI",
-    doc="Modify the north-afe-atten rf-components with gNMI and read the "
-        "values back (User Guide 9.2.2).",
-    cases=[
         C(
-            "SET the three north AFE attenuations over gNMI",
+            "Show the rf-components with the Sercomm CLI",
             doc=[
-                "Step 1. GET the three attenuations",
-                "Step 2. SET the three attenuations",
-                "Step 3. GET them again and check that they took",
+                "Step 1. Read the PA currents of the RF board",
+                "Step 2. Read the attenuations of the RF board",
+                "Step 3. Read the tilts of the RF board",
             ],
-            tags=["GNMI", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
+            tags=["CUST_FACING", "CLI"],
+            log="2_sc_rfboard.log",
+            body=[
+                "${pa}=    IT COMMON - Run Dut Command And Return"
+                "    sc_rfboard_cli get_pa_current 0",
+                "Log    ${pa}",
+                "Should Contain    ${pa}    DS_HYBRID_PA_BIAS",
+                "Should Contain    ${pa}    DS_DRIVER_BIAS",
+                "Should Contain    ${pa}    US_FINAL_PA_BIAS",
+                "${atten}=    IT COMMON - Run Dut Command And Return"
+                "    sc_rfboard_cli get_attenuation 0",
+                "Log    ${atten}",
+                "Should Contain    ${atten}    NP_DS_ATT_BEFORE_LNA",
+                "Should Contain    ${atten}    NP_DS_ATT_BETWEEN_LNAS",
+                "Should Contain    ${atten}    SP_DS_ATT",
+                "Should Contain    ${atten}    US_LEGACY_ATT_BEFORE_LNA",
+                "Should Contain    ${atten}    US_FDX_OUT_ATT",
+                "${tilt}=    IT COMMON - Run Dut Command And Return"
+                "    sc_rfboard_cli get_var_tilt 0",
+                "Log    ${tilt}",
+                "Should Contain    ${tilt}    SP_DS_1.2G_VEQ",
+                "Should Contain    ${tilt}    US_FDX_OUT_VCEQ",
+                "Should Contain    ${tilt}    NP_DS_VCEQ",
+            ],
+        ),
+        C(
+            "Set the rf-components and read them back",
+            doc=[
+                "Step 1. Read the rf-components of the RF board",
+                "Step 2. Set every rf-component that the clish supports",
+                "Step 3. Read the rf-components back and check the values",
+                "Step 4. Check the values in rfboard_data.json",
+                "Step 5. Put the values of the RF board back",
+                "Step 6. Leave the view",
+            ],
+            tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+            log="3_set.log",
+            body=(
+                [
+                    "${enter}=    IT COMMON - Fdx Enter View    rf-components"
+                    "    rf-components",
+                    "${show}=    IT COMMON - Run Fdx View Command And Return"
+                    "    rf-components    show rf-components",
+                    "Log    ${show}",
+                ]
+                + _rf_value("orig", "show", "ds-output-port-atten", "port_atten", 1)
+                + _rf_value("orig", "show", "ds-output-port-atten-volatile",
+                            "port_atten_volatile", 1)
+                + _rf_value("orig", "show", "ds-output-eq-db", "eq", 0)
+                + _rf_value("orig", "show", "ds-output-eq-volatile-db", "eq_volatile", 0)
+                + _rf_value("orig", "show", "us-fdx-equalization-db", "us_eq", 0)
+                + _rf_value("orig", "show", "us-fdx-attenuation-db", "us_atten", 0)
+                + _rf_value("orig", "show", "legacy-us-input-atten", "legacy_atten", 1)
+                + _rf_value("orig", "show", "pa-bias", "bias", 1)
+                + _rf_value("orig", "show", "north-port-switch-path", "switch", 0)
+                + _rf_value("orig", "show", "north-afe-attenuation-db", "afe", 0)
+                + _rf_value("orig", "show", "ds-output-attenuation-db", "out_atten", 0)
+                + _try(
                     [
-                        "/rf-components/north-afe-attenuation-db[index=0]/attenuation-db:::float:::19.0",
-                        "/rf-components/north-afe-attenuation-db[index=1]/attenuation-db:::float:::20.0",
-                        "/rf-components/north-afe-attenuation-db[index=2]/attenuation-db:::float:::21.0",
-                    ],
-                ),
-                (
-                    "paths",
+                        "${set_afe}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    north-afe-atten 10.5",
+                        "Log    ${set_afe}",
+                        "Should Contain    ${set_afe}    Failed to get the active"
+                        " configuration of north-afe-attenuation-db",
+                        "${set_out}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    ds-output-atten 10.5",
+                        "Log    ${set_out}",
+                        "Should Contain    ${set_out}    Failed to get the active"
+                        " configuration of ds-output-attenuation-db",
+                        "${set_port}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    ds-output-port-atten main 10.5",
+                        "Should Contain    ${set_port}    ds-output-port-atten is set from",
+                        "Should Contain    ${set_port}    to 10.50 dB",
+                        "${set_port_volatile}=    IT COMMON - Run Fdx View Command And"
+                        " Return    rf-components    ds-output-port-atten-volatile main 10.5",
+                        "Should Contain    ${set_port_volatile}"
+                        "    ds-output-port-atten-volatile is set from",
+                        "Should Contain    ${set_port_volatile}    to 10.50 dB",
+                        "${set_eq}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    ds-output-eq 10.1",
+                        "Should Contain    ${set_eq}    ds-output-eq-db is set from",
+                        "Should Contain    ${set_eq}    to 10.10 dB",
+                        "${set_eq_volatile}=    IT COMMON - Run Fdx View Command And"
+                        " Return    rf-components    ds-output-eq-volatile 9.9",
+                        "Should Contain    ${set_eq_volatile}"
+                        "    ds-output-eq-volatile-db is set from",
+                        "Should Contain    ${set_eq_volatile}    to 9.90 dB",
+                        "${set_bias}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    pa-bias main 310",
+                        "Should Contain    ${set_bias}    pa-bias is set from",
+                        "Should Contain    ${set_bias}    to 310.00 mA",
+                        "${set_legacy}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    legacy-us-input-atten main 10.5",
+                        "Should Contain    ${set_legacy}    legacy-us-input-atten is set from",
+                        "Should Contain    ${set_legacy}    to 10.50 dB",
+                        "${set_us_eq}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    us-fdx-eq 5.5",
+                        "Should Contain    ${set_us_eq}    us-fdx-equalization-db is set from",
+                        "Should Contain    ${set_us_eq}    to 5.50 dB",
+                        "${set_us_atten}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    us-fdx-atten 10.5",
+                        "Should Contain    ${set_us_atten}    us-fdx-attenuation-db is set from",
+                        "Should Contain    ${set_us_atten}    to 10.50 dB",
+                        "${set_switch}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    north-port-switch-path us",
+                        "Should Contain    ${set_switch}    north-port-switch-path set from",
+                        "Should Contain    ${set_switch}    to us",
+                        "${after}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    show rf-components",
+                        "Log    ${after}",
+                    ]
+                    + _rf_value("after", "after", "ds-output-port-atten", "port_atten", 1)
+                    + _rf_value("after", "after", "ds-output-port-atten-volatile",
+                                "port_atten_volatile", 1)
+                    + _rf_value("after", "after", "ds-output-eq-db", "eq", 0)
+                    + _rf_value("after", "after", "ds-output-eq-volatile-db",
+                                "eq_volatile", 0)
+                    + _rf_value("after", "after", "us-fdx-equalization-db", "us_eq", 0)
+                    + _rf_value("after", "after", "us-fdx-attenuation-db", "us_atten", 0)
+                    + _rf_value("after", "after", "legacy-us-input-atten",
+                                "legacy_atten", 1)
+                    + _rf_value("after", "after", "pa-bias", "bias", 1)
+                    + _rf_value("after", "after", "north-port-switch-path", "switch", 0)
+                    + _rf_value("after", "after", "north-afe-attenuation-db", "afe", 0)
+                    + _rf_value("after", "after", "ds-output-attenuation-db",
+                                "out_atten", 0)
+                    + _close("after_port_atten", "10.5")
+                    + _close("after_port_atten_volatile", "10.5")
+                    + _close("after_eq", "10.1")
+                    # the DUT shows the value of the profile in the volatile field
+                    + _close("after_eq_volatile", "10.1")
+                    + _close("after_us_eq", "5.5")
+                    + _close("after_us_atten", "10.5")
+                    + _close("after_legacy_atten", "10.5")
+                    + _close("after_bias", "310.0")
+                    + [
+                        "Should Be Equal    ${after_switch}    us",
+                        # the two sets the DUT refused did not change the board
+                    ]
+                    + _close_var("after_afe", "orig_afe")
+                    + _close_var("after_out_atten", "orig_out_atten")
+                    + [
+                        "${file}=    IT COMMON - Wait For Dut Json File"
+                        "    /mnt/sc_nonvol/rfboard_data.json",
+                        "${bias}=    IT COMMON - Get Dict Field    ${file}"
+                        "    ds_hybrid_pa_bias_ma",
+                    ]
+                    + _close("bias", "310.0") + [
+                        "${att}=    IT COMMON - Get Dict Field    ${file}"
+                        "    sp_ds_att_attenuation_db",
+                    ]
+                    + _close("att", "10.5") + [
+                        "${eq}=    IT COMMON - Get Dict Field    ${file}"
+                        "    sp_ds_1p2g_veq_tilt_db",
+                    ]
+                    + _close("eq", "10.1") + [
+                        "${legacy}=    IT COMMON - Get Dict Field    ${file}"
+                        "    us_legacy_att_before_lna_attenuation_db",
+                    ]
+                    + _close("legacy", "10.5") + [
+                        "${us_eq}=    IT COMMON - Get Dict Field    ${file}"
+                        "    us_fdx_out_vceq_tilt_db",
+                    ]
+                    + _close("us_eq", "5.5") + [
+                        "${us_atten}=    IT COMMON - Get Dict Field    ${file}"
+                        "    us_fdx_out_att_attenuation_db",
+                    ]
+                    + _close("us_atten", "10.5"),
                     [
-                        "/rf-components/north-afe-attenuation-db[index=0]",
-                        "/rf-components/north-afe-attenuation-db[index=1]",
-                        "/rf-components/north-afe-attenuation-db[index=2]",
+                        "${restore_port}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    ds-output-port-atten main ${orig_port_atten}",
+                        "Should Contain    ${restore_port}    ds-output-port-atten is set from",
+                        "${restore_port_volatile}=    IT COMMON - Run Fdx View Command"
+                        " And Return    rf-components    ds-output-port-atten-volatile"
+                        " main ${orig_port_atten_volatile}",
+                        "Should Contain    ${restore_port_volatile}"
+                        "    ds-output-port-atten-volatile is set from",
+                        "${restore_eq}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    ds-output-eq ${orig_eq}",
+                        "Should Contain    ${restore_eq}    ds-output-eq-db is set from",
+                        "${restore_eq_volatile}=    IT COMMON - Run Fdx View Command And"
+                        " Return    rf-components    ds-output-eq-volatile ${orig_eq_volatile}",
+                        "Should Contain    ${restore_eq_volatile}"
+                        "    ds-output-eq-volatile-db is set from",
+                        "${restore_bias}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    pa-bias main ${orig_bias}",
+                        "Should Contain    ${restore_bias}    pa-bias is set from",
+                        "${restore_legacy}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    legacy-us-input-atten main ${orig_legacy_atten}",
+                        "Should Contain    ${restore_legacy}"
+                        "    legacy-us-input-atten is set from",
+                        "${restore_us_eq}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    us-fdx-eq ${orig_us_eq}",
+                        "Should Contain    ${restore_us_eq}    us-fdx-equalization-db is set from",
+                        "${restore_us_atten}=    IT COMMON - Run Fdx View Command And"
+                        " Return    rf-components    us-fdx-atten ${orig_us_atten}",
+                        "Should Contain    ${restore_us_atten}"
+                        "    us-fdx-attenuation-db is set from",
+                        "${restore_switch}=    IT COMMON - Run Fdx View Command And Return"
+                        "    rf-components    north-port-switch-path ${orig_switch}",
+                        "Should Contain    ${restore_switch}    north-port-switch-path set from",
                     ],
-                ),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${before}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "END",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "FOR    ${path}    IN    @{paths}",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    ${path}",
-                "    Log    ${value}",
-                "END",
-            ],
-        ),
-        C(
-            "Check the attenuations in rfboard_data.json",
-            doc=[
-                "Step 1. Read rfboard_data.json",
-                "Step 2. The file has to hold the attenuation values",
-            ],
-            tags=["FILE"],
-            log="2_rfboard_data.log",
-            body=[
-                "${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
-                "Log    ${out}",
-                "Should Contain    ${out}    atten",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-044",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Read the SP DS ATT over gNMI",
-    doc="Read the SP_DS_ATT rf-component over the two downstream attenuation "
-        "paths (User Guide 9.2.1).",
-    cases=[
-        C(
-            "GET the SP DS attenuation over both paths",
-            doc=[
-                "Step 1. GET the non-volatile attenuation",
-                "Step 2. GET the volatile attenuation",
-                "Step 3. Compare both with sc_rfboard_cli",
-            ],
-            tags=["GNMI", "CLI"],
-            log="1_get.log",
-            vars=[
-                (
-                    "paths",
-                    [
-                        "/rf-components/ds-output-port-atten[port=AMP_PORT_MAIN]/attenuation-db",
-                        "/rf-components/ds-output-port-atten-volatile[port=AMP_PORT_MAIN]/attenuation-db",
-                    ],
-                ),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${response}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
-                "    Log    ${value}",
-                "END",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 2",
-                "Log    ${cli}",
-                "Should Contain    ${cli}    SP_DS_ATT",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
-                "Should Contain    ${json}    sp_ds_att_attenuation_db",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-045",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the SP DS 1.2G VEQ over gNMI",
-    doc="Modify the SP_DS_1.2G_VEQ rf-component with gNMI and read the value "
-        "back (User Guide 9.2.2).",
-    cases=[
-        C(
-            "SET the SP DS 1.2G VEQ over gNMI",
-            doc=[
-                "Step 1. GET the equalization of the downstream output",
-                "Step 2. SET the non-volatile and the volatile value",
-                "Step 3. GET them again and compare with sc_rfboard_cli",
-            ],
-            tags=["GNMI", "CLI", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
-                    [
-                        "/rf-components/ds-output-eq-db[index=0]/equalization-db:::float:::19.0",
-                        "/rf-components/ds-output-eq-volatile-db[index=0]/equalization-db:::float:::11.0",
-                    ],
-                ),
-                (
-                    "paths",
-                    [
-                        "/rf-components/ds-output-eq-db[index=0]/equalization-db",
-                        "/rf-components/ds-output-eq-volatile-db[index=0]/equalization-db",
-                    ],
-                ),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${before}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "END",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "FOR    ${path}    IN    @{paths}",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    ${path}",
-                "    Log    ${value}",
-                "END",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_var_tilt 2",
-                "Log    ${cli}",
-                "Should Contain    ${cli}    SP_DS_1.2G_VEQ",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
-                "Should Contain    ${json}    sp_ds_1p2g_veq_tilt_db",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-046",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the PA biases over gNMI",
-    doc="Modify the PA bias rf-components (DS_HYBRID_PA_BIAS, "
-        "US_FINAL_PA_BIAS, DS_DRIVER_BIAS) with gNMI and read the values back "
-        "(User Guide 9.2.2).",
-    cases=[
-        C(
-            "SET the three PA biases over gNMI",
-            doc=[
-                "Step 1. GET the PA bias of the main port",
-                "Step 2. SET the three PA biases",
-                "Step 3. GET them again and compare with sc_rfboard_cli",
-            ],
-            tags=["GNMI", "CLI", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
-                    [
-                        "/rf-components/pa-bias[port=AMP_PORT_MAIN]/current-ma:::float:::369",
-                        "/rf-components/north-us-pa-bias:::float:::427.5",
-                        "/rf-components/south-ds-pa-bias:::float:::334.5",
-                    ],
-                ),
-                (
-                    "paths",
-                    [
-                        "/rf-components/pa-bias[port=AMP_PORT_MAIN]/current-ma",
-                        "/rf-components/north-us-pa-bias",
-                        "/rf-components/south-ds-pa-bias",
-                    ],
-                ),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${before}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "END",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "FOR    ${path}    IN    @{paths}",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    ${path}",
-                "    Log    ${value}",
-                "END",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_pa_current 1",
-                "Log    ${cli}",
-                "Should Contain    ${cli}    PA_BIAS",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
-                "Should Contain    ${json}    pa_bias",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-047",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the US legacy attenuation before the LNA over gNMI",
-    doc="Modify the US_LEGACY_ATT_BEFORE_LNA rf-component with gNMI and read "
-        "the values back (User Guide 9.2.2).",
-    cases=[
-        C(
-            "SET the US legacy attenuations over gNMI",
-            doc=[
-                "Step 1. GET the legacy upstream input attenuations",
-                "Step 2. SET the two attenuations",
-                "Step 3. GET them again and compare with sc_rfboard_cli",
-            ],
-            tags=["GNMI", "CLI", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
-                    [
-                        "/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db:::float:::17.5",
-                        "/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=1]/attenuation-db:::float:::19.5",
-                    ],
-                ),
-                (
-                    "paths",
-                    [
-                        "/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db",
-                        "/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=1]/attenuation-db",
-                    ],
-                ),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${before}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "END",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "FOR    ${path}    IN    @{paths}",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    ${path}",
-                "    Log    ${value}",
-                "END",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 6",
-                "Log    ${cli}",
-                "Should Contain    ${cli}    US_LEGACY_ATT_BEFORE_LNA",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
-                "Should Contain    ${json}    us_legacy_att_before_lna_attenuation_db",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-048",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the US FDX output VCEQ over gNMI",
-    doc="Modify the US_FDX_OUT_VCEQ rf-component with gNMI and read the value "
-        "back (User Guide 9.2.2).",
-    cases=[
-        C(
-            "SET the US FDX output VCEQ over gNMI",
-            doc=[
-                "Step 1. GET the US FDX equalization",
-                "Step 2. SET the value",
-                "Step 3. GET it again and compare with sc_rfboard_cli",
-            ],
-            tags=["GNMI", "CLI", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
-                    [
-                        "/rf-components/us-fdx-equalization-db:::float:::9.5",
-                    ],
-                ),
-                ("paths", ["/rf-components/us-fdx-equalization-db"]),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${before}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "END",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "FOR    ${path}    IN    @{paths}",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    ${path}",
-                "    Log    ${value}",
-                "END",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_var_tilt 3",
-                "Log    ${cli}",
-                "Should Contain    ${cli}    US_FDX_OUT_VCEQ",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
-                "Should Contain    ${json}    us_fdx_out_vceq_tilt_db",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-049",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the US FDX output attenuation over gNMI",
-    doc="Modify the US_FDX_OUT_ATT rf-component with gNMI and read the value "
-        "back (User Guide 9.2.2).",
-    cases=[
-        C(
-            "SET the US FDX output attenuation over gNMI",
-            doc=[
-                "Step 1. GET the US FDX attenuation",
-                "Step 2. SET the value",
-                "Step 3. GET it again and compare with sc_rfboard_cli",
-            ],
-            tags=["GNMI", "CLI", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
-                    [
-                        "/rf-components/us-fdx-attenuation-db:::float:::18.5",
-                    ],
-                ),
-                ("paths", ["/rf-components/us-fdx-attenuation-db"]),
-            ],
-            body=[
-                "FOR    ${path}    IN    @{paths}",
-                "    ${before}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "END",
-                "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
-                "Log    ${set}",
-                "Should Contain    ${set}    UPDATE",
-                "FOR    ${path}    IN    @{paths}",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    ${path}",
-                "    Log    ${value}",
-                "END",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 5",
-                "Log    ${cli}",
-                "Should Contain    ${cli}    US_FDX_OUT_ATT",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
-                "Should Contain    ${json}    us_fdx_out_att_attenuation_db",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-050",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Set the north port switch path over gNMI",
-    doc="Get and set the np_monitor_input over gNMI (User Guide 9.2.2).",
-    cases=[
-        C(
-            "SET the north port switch path over gNMI",
-            doc=[
-                "Step 1. GET the switch path",
-                "Step 2. SET it to upstream and then to downstream",
-                "Step 3. Compare the result with sc_rfboard_cli",
-            ],
-            tags=["GNMI", "CLI", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "updates",
-                    [
-                        "/rf-components/north-port-switch-path:::string:::NP_SWITCH_UPSTREAM",
-                        "/rf-components/north-port-switch-path:::string:::NP_SWITCH_DOWNSTREAM",
-                    ],
-                ),
-                ("paths", ["/rf-components/north-port-switch-path"]),
-            ],
-            body=[
-                "${before}=    IT COMMON - Gnmi Get And Return    /rf-components/north-port-switch-path",
-                "${set_up}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/north-port-switch-path:::string:::NP_SWITCH_UPSTREAM']}}",
-                "Log    ${set_up}",
-                "${set_down}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/north-port-switch-path:::string:::NP_SWITCH_DOWNSTREAM']}}",
-                "Log    ${set_down}",
-                "Should Contain    ${set_down}    UPDATE",
-                "${after}=    IT COMMON - Gnmi Get And Return    /rf-components/north-port-switch-path",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /rf-components/north-port-switch-path",
-                "Log    ${value}",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_np_monitor_input",
-                "Log    ${cli}",
-                "Should Contain    ${cli}    downstream",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-051",
-    bench=True,
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="The firmware upgrade over gNMI",
-    doc="Send a SET request to perform a firmware upgrade through the "
-        "software-upgrade tree (User Guide 9.18). The upgrade itself is a step "
-        "of the bench procedure, so the suite reads the tree and checks that "
-        "every update type is accepted.",
-    cases=[
-        C(
-            "GET the software upgrade tree",
-            doc=[
-                "Step 1. GET software-upgrade",
-                "Step 2. The answer has to hold the fields of the upgrade",
-            ],
-            tags=["GNMI"],
-            log="1_get.log",
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    software-upgrade",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    software-upgrade",
-                "Log    ${value}",
-            ],
-        ),
-        C(
-            "Check that every update type is accepted",
-            doc=[
-                "Step 1. SET every update type of the User Guide 9.18.2 and read it back",
-                "Step 2. The update type of the answer has to be the one that was set",
-            ],
-            tags=["GNMI", "WRITE"],
-            log="2_update_types.log",
-            vars=[
-                (
-                    "types",
-                    [
-                        "UPDATE_PUSH_ONLY",
-                        "UPDATE_ROLL_BACK",
-                        "UPDATE_STAGE_ONLY",
-                        "UPDATE_ACTIVATE",
-                        "UPDATE_DEACTIVATE",
-                    ],
-                ),
-            ],
-            body=[
-                "FOR    ${type}    IN    @{types}",
-                "    ${update}=    Catenate    /software-upgrade/update-type:::string:::    ${type}",
-                "    ${set}=    IT COMMON - Gnmi Set And Return    ${{[$update]}}",
-                "    Log    ${set}",
-                "    Should Contain    ${set}    UPDATE",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    software-upgrade",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    software-upgrade",
-                "    ${current}=    IT COMMON - Get Dict Field    ${value}    update-type",
-                "    Should Be Equal    ${current}    ${type}",
-                "END",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-052",
-    bench=True,
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="Reboot the DUT over gNMI",
-    doc="Reboot the device with a gNMI SET (User Guide 9.17). The reboot is a "
-        "step of the bench procedure, so the suite sends the request and reads "
-        "the system status afterwards.",
-    cases=[
-        C(
-            "Read the system status before the reset",
-            doc=[
-                "Step 1. GET system-status",
-                "Step 2. The answer has to hold the reboot info",
-            ],
-            tags=["GNMI"],
-            log="1_status.log",
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    system-status",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    system-status",
-                "Log    ${value}",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-053",
-    sheet="CUST_FACING",
-    area=GNMI_TESTS,
-    comment="The gNMI containers that have no test case of their own",
-    doc="Verify the gNMI containers that have no dedicated test case, "
-        "focusing on the field semantics (User Guide 9.5, 9.6, 9.7, 9.8, "
-        "9.13, 9.14, 9.15, 9.17).",
-    cases=[
-        C(
-            "GET the twelve containers that have no test case of their own",
-            doc=[
-                "Step 1. GET every container",
-                "Step 2. Every answer has to hold a value",
-            ],
-            tags=["GNMI"],
-            log="1_containers.log",
-            vars=[
-                (
-                    "paths",
-                    [
-                        "wbfft-capture",
-                        "north-port-status",
-                        "south-port-status",
-                        "north-port-monitor-status",
-                        "system-status",
-                        "extended-upstream-spectrum-status",
-                        "fallback-status",
-                        "segment-allocation",
-                        "ds-monitor-data",
-                        "configuration-status",
-                        "configuration-status/spectrum-state",
-                    ],
-                ),
-            ],
-            body=[
-                # Every container is read, so that the report names all the
-                # ones the server does not have and not only the first one.
-                "@{missing}=    Create List",
-                "FOR    ${path}    IN    @{paths}",
-                "    ${response}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value Or Default    ${response}    ${path}    ${NONE}",
-                "    IF    $value is None",
-                "        Append To List    ${missing}    ${path}",
-                "    ELSE",
-                "        Log    ${value}",
-                "        Should Not Be Equal    ${value}    ${EMPTY}",
-                "    END",
-                "END",
-                "IF    ${missing}",
-                "    Fail    The gNMI server does not have these containers: ${missing}",
-                "END",
-            ],
-        ),
-        C(
-            "Check the spectrum state of the configuration status",
-            doc=[
-                "Step 1. GET configuration-status/spectrum-state",
-                "Step 2. The value has to be one of the four known states",
-            ],
-            tags=["GNMI"],
-            log="2_spectrum_state.log",
-            vars=[
-                (
-                    "states",
-                    ["MID_SPLIT", "FDX_PENDING", "FDX_COARSE", "FDX_FINE"],
-                ),
-            ],
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    configuration-status/spectrum-state",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    configuration-status/spectrum-state",
-                "Log    ${value}",
-                "IT COMMON - Value Should Be One Of    ${value}    ${states}",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-054",
-    sheet="CUST_FACING",
-    area=GRPC_TESTS,
-    comment="The WBFFT capture and the hardware installation over gRPC",
-    doc="The template holds two content blocks under this id: the WBFFT "
-        "capture over gRPC and the three steps of the hardware installation. "
-        "Both of them are two test cases of this suite.",
-    vars=[
-        ("wbfft_proto", "wbfft_capture.proto"),
-        ("hw_proto", "hw_installation.proto"),
-    ],
-    cases=[
-        C(
-            "Run the WBFFT capture over gRPC",
-            doc=[
-                "Step 1. Call GetWbfftCapture with the capture configuration",
-                "Step 2. The answer has to hold the results of the capture",
-            ],
-            tags=["GRPC"],
-            log="1_wbfft.log",
-            vars=[
-                (
-                    "payload",
-                    '{"wbfft_capture_configuration": {'
-                    '"start_frequency_hz": 0, "end_frequency_hz": 1218000000, '
-                    '"fft_size": 16384, "sampling_rate_hz": 1647000000, '
-                    '"output_format": "OutputFormat_FreqDomainPower", '
-                    '"windowing_mode": "WindowingMode_None", '
-                    '"averaging_mode": "AveragingMode_Time", "output_scale": 6, '
-                    '"aggregation_period_ms": 200, "sample_point": "SamplePoint_NpD", '
-                    '"reset_averaging_between_measurements": false, '
-                    '"measurement_count": 0, "measurement_rate_ms": 1, '
-                    '"total_measurement_duration_ms": 200}}',
-                ),
-            ],
-            body=[
-                "${response}=    IT COMMON - Grpcurl And Return Json    ${wbfft_proto}    gnoi.wbfft.v1.WbfftCapture/GetWbfftCapture    ${payload}    timeout=120",
-                "Log    ${response}",
-            ],
-        ),
-        C(
-            "Read the pre-alignment status over gRPC",
-            doc=[
-                "Step 1. Call GetPreAlignmentStatus",
-                "Step 2. The answer has to hold the eCM registration and the input power",
-                "Step 3. Compare the input power with the north port status",
-            ],
-            tags=["GRPC", "CLI"],
-            log="2_pre_alignment.log",
-            body=[
-                "${response}=    IT COMMON - Grpcurl And Return Json    ${hw_proto}    gnoi.hw_installation.v1.HwInstallation/GetPreAlignmentStatus",
-                "IT COMMON - Grpc Should Succeed    ${response}",
-                "${registration}=    IT COMMON - Grpc Get Field    ${response}    ecmRegistration",
-                "Should Be True    ${registration}",
-                "${tcp}=    IT COMMON - Grpc Get Field    ${response}    northPortInputTcp",
-                "Log    ${tcp}",
-                "${pab}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status",
-                "Log    ${pab}",
-                "${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_port_status 0",
-                "${input}=    IT COMMON - Get Cli Field    ${status}    rx_adc_input_power_dbmv_tcp",
-                "Log    ${input}",
-            ],
-        ),
-        C(
-            "Set the initial configuration over gRPC",
-            doc=[
-                "Step 1. Call SetInitialConfiguration",
-                "Step 2. The answer has to report success",
-            ],
-            tags=["GRPC", "WRITE"],
-            log="3_initial_configuration.log",
-            vars=[
-                (
-                    "payload",
-                    '{"spectrum": {"downstream_begin_hz": 108000000, '
-                    '"downstream_end_hz": 1218000000, "legacy_upstream_begin_hz": 5000000, '
-                    '"legacy_upstream_end_hz": 85000000, "extended_upstream_begin_hz": 108000000, '
-                    '"extended_upstream_end_hz": 684000000, '
-                    '"description": "Default_Genesis_DDD_1.2GHz_Test_by_User", '
-                    '"subband_modes": [3, 3, 3]}, '
-                    '"downstream_profile": [{"port_type": 1, '
-                    '"description": "North port downstream profile", '
-                    '"start_frequency_hz": 120000000, "end_frequency_hz": 1002000000, '
-                    '"start_downstream_psd_dbmv_per_6mhz": 36.8, '
-                    '"end_downstream_psd_dbmv_per_6mhz": 45.0}, '
-                    '{"port_type": 2, "description": "South port downstream profile", '
-                    '"start_frequency_hz": 120000000, "end_frequency_hz": 1002000000, '
-                    '"start_downstream_psd_dbmv_per_6mhz": 36.8, '
-                    '"end_downstream_psd_dbmv_per_6mhz": 45.0}], '
-                    '"upstream_profile": [{"port_type": 1, '
-                    '"target_receive_power_dbmv_per_6_4_mhz": 6.0}, '
-                    '{"port_type": 2, "target_receive_power_dbmv_per_6_4_mhz": 6.0}], '
-                    '"north_port_afe_backoff": 3.0, "north_port_target_tcp": 35.0, '
-                    '"north_port_is_threshold": 4.0}',
-                ),
-            ],
-            body=[
-                "${response}=    IT COMMON - Grpcurl And Return Json    ${hw_proto}    gnoi.hw_installation.v1.HwInstallation/SetInitialConfiguration    ${payload}",
-                "IT COMMON - Grpc Should Succeed    ${response}",
-            ],
-        ),
-        C(
-            "Start the calibration over gRPC",
-            doc=[
-                "Step 1. Call StartCalibration",
-                "Step 2. The stream has to report the progress of the stages",
-            ],
-            tags=["GRPC", "WRITE"],
-            log="4_start_calibration.log",
-            body=[
-                # StartCalibration is a streaming call: it answers with one
-                # JSON document per message, the progress of a stage and the
-                # failure at the end of it.
-                "${documents}=    IT COMMON - Grpcurl And Return Json List    ${hw_proto}    gnoi.hw_installation.v1.HwInstallation/StartCalibration    ${EMPTY}    timeout=600",
-                "Log    ${documents}",
-                "${stages}=    Evaluate    [d['progress']['status'] for d in $documents if isinstance(d, dict) and 'progress' in d]    modules=builtins",
-                "Log    The reported stages are ${stages}",
-                "Should Not Be Empty    ${stages}",
-                "${failures}=    Evaluate    [d['failure'] for d in $documents if isinstance(d, dict) and 'failure' in d]    modules=builtins",
-                "IF    $failures",
-                "    Fail    The calibration failed: ${failures}",
-                "END",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-055",
-    sheet="CUST_FACING",
-    area=GRPC_TESTS,
-    comment="The US FDX DAC power mode over gRPC",
-    doc="Verify that the gRPC US FDX DAC service can read and set the DAC "
-        "power mode (User Guide 12.1.5).",
-    vars=[
-        ("proto", "us_fdx_dac.proto"),
-        ("get_method", "gnoi.us_fdx_dac.v1.UsFdxDacController/GetUsFdxDacPowerModeVolatile"),
-        ("set_method", "gnoi.us_fdx_dac.v1.UsFdxDacController/SetUsFdxDacPowerModeVolatile"),
-    ],
-    cases=[
-        C(
-            "GET the DAC power mode over gRPC",
-            doc=[
-                "Step 1. Call GetUsFdxDacPowerModeVolatile",
-                "Step 2. The answer has to hold the mode",
-            ],
-            tags=["GRPC"],
-            log="1_get.log",
-            body=[
-                "${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}",
-                "Log    ${response}",
-            ],
-        ),
-        C(
-            "SET the DAC power mode over gRPC",
-            doc=[
-                "Step 1. SET the mode to ENABLED",
-                "Step 2. SET the mode to DISABLED",
-                "Step 3. GET the mode again",
-            ],
-            tags=["GRPC", "WRITE"],
-            log="2_set.log",
-            vars=[
-                ("enabled", '{"mode": "ENABLED"}'),
-                ("disabled", '{"mode": "DISABLED"}'),
-            ],
-            body=[
-                "${on}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${enabled}",
-                "Log    ${on}",
-                "${off}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${disabled}",
-                "Log    ${off}",
-                "${after}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}",
-                "Log    ${after}",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-056",
-    sheet="CUST_FACING",
-    area=DS_TRACKER,
-    comment="The DS Tracker configuration and its monitor data",
-    doc="Verify the DS Tracker configuration, its process, its gNMI monitor "
-        "data and the periodic syslog (User Guide 13). The upgrade of the "
-        "binary needs a server and is a step of the bench procedure.",
-    vars=[
-        ("proto", "ds_periodic_maintanence.proto"),
-        ("method", "gnoi.ds_periodic_maintanence.v1.DownstreamPeriodicMaintanence/SetDpmConfiguration"),
-        ("get_method", "gnoi.ds_periodic_maintanence.v1.DownstreamPeriodicMaintanence/GetDpmConfiguration"),
-    ],
-    cases=[
-        C(
-            "Set the DS Tracker configuration over gRPC",
-            doc=[
-                "Step 1. Call SetDpmConfiguration",
-                "Step 2. The answer has to report success",
-                "Step 3. GET the configuration again",
-            ],
-            tags=["GRPC", "WRITE"],
-            log="1_set.log",
-            vars=[
-                (
-                    "payload",
-                    '{"enabled": true, "configuration": {"period_in_seconds": 3600, '
-                    '"number_of_wbfft_captures": 200, "number_of_aggregation": 60, '
-                    '"startup_delay_seconds": 0}, '
-                    '"wbfft_capture_configuration": {"description": "Sample FFT config", '
-                    '"start_frequency_hz": 108000000, "end_frequency_hz": 1218000000, '
-                    '"fft_size": 16384, "sampling_rate_hz": 1647000000, '
-                    '"output_format": "OutputFormat_FreqDomainPower", '
-                    '"windowing_mode": "WindowingMode_None", '
-                    '"averaging_mode": "AveragingMode_Time", "output_scale": 6, '
-                    '"aggregation_period_ms": 200, "sample_point": "SamplePoint_NpD", '
-                    '"reset_averaging_between_measurements": false, '
-                    '"measurement_count": 0, "measurement_rate_ms": 1, '
-                    '"total_measurement_duration_ms": 200}, '
-                    '"adjustment_threshold_range": [{"min_value": 188946946, '
-                    '"max_value": 381364161}]}',
-                ),
-            ],
-            body=[
-                "${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}    ${payload}",
-                "IT COMMON - Grpc Should Succeed    ${response}",
-                "${after}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}",
-                "IT COMMON - Grpc Should Succeed    ${after}",
-                "${enabled}=    IT COMMON - Grpc Get Field    ${after}    enabled",
-                "Should Be True    ${enabled}",
-            ],
-        ),
-        C(
-            "Read the monitor data of the DS Tracker over gNMI",
-            doc=[
-                "Step 1. GET ds-monitor-data",
-                "Step 2. The answer has to hold the state of the tracker",
-            ],
-            tags=["GNMI"],
-            log="2_monitor.log",
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    ds-monitor-data",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ds-monitor-data",
-                "Log    ${value}",
-            ],
-        ),
-        C(
-            "Check the process of the DS Tracker and its syslog",
-            doc=[
-                "Step 1. Look for the tracker process",
-                "Step 2. Look for the periodic telemetry in the syslog",
-            ],
-            tags=["FILE"],
-            log="3_process.log",
-            body=[
-                "${process}=    IT COMMON - Run Dut Command And Return    ps aux | grep -i track",
-                "Log    ${process}",
-                "${syslog}=    IT COMMON - Run Dut Command And Return    cat /dev/shm/syslog | grep -i 'cached DS telemetry'",
-                "Log    ${syslog}",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-057",
-    sheet="CUST_FACING",
-    area=SSH,
-    comment="The login banner",
-    doc="Verify that the SSH login banner can be configured and removed "
-        "(User Guide 14.1).",
-    cases=[
-        C(
-            "Configure the login banner and remove it again",
-            doc=[
-                "Step 1. Write the banner text and end it with a line that holds only /end",
-                "Step 2. Check that the banner was configured",
-                "Step 3. Open a new session and check that the banner is in it",
-                "Step 4. Remove the banner again",
-                "Step 5. Open a new session and check that the banner is gone",
-            ],
-            tags=["CLI", "WRITE"],
-            log="1_banner.log",
-            body=[
-                # The banner view of the clish has no prompt of its own: it
-                # asks for the text and waits for the line that holds only
-                # "/end", so the text is sent without waiting for a prompt.
-                "${enter}=    IT COMMON - Run Fdx Command And Return Buffer    configure banner login    timeout=5",
-                "Log    ${enter}",
-                "Should Contain    ${enter}    Enter TEXT message",
-                "${line1}=    IT COMMON - Run Fdx Command And Return Buffer    This is the login banner of the IT suite    timeout=5",
-                "Log    ${line1}",
-                "${end}=    IT COMMON - Run Fdx Command And Return    /end",
-                "Log    ${end}",
-                "Should Contain    ${end}    Login banner configured.",
-                # The banner shows up in the banner of a new session.
-                "${banner}=    IT COMMON - Get Dut Login Banner",
-                "Log    ${banner}",
-                "Should Contain    ${banner}    This is the login banner of the IT suite",
-                "${remove}=    IT COMMON - Run Fdx Command And Return    configure banner login no",
-                "Log    ${remove}",
-                "Should Contain    ${remove}    Login banner cleared.",
-                "${after}=    IT COMMON - Get Dut Login Banner",
-                "Log    ${after}",
-                "Should Not Contain    ${after}    This is the login banner of the IT suite",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-058",
-    bench=True,
-    sheet="CUST_FACING",
-    area=SSH,
-    comment="The SSH authentication settings and the idle timeout",
-    doc="Verify the SSH password authentication, the public key authentication "
-        "and the idle timeout (User Guide 14.2). The suite reads the settings "
-        "and the idle timeout; it does not disable the password "
-        "authentication, because that would take the bench away.",
-    cases=[
-        C(
-            "Read the authentication settings and the idle timeout",
-            doc=[
-                "Step 1. Run debug ssh show auths",
-                "Step 2. Run debug ssh show idle-timeout",
-            ],
-            tags=["CLI"],
-            log="1_settings.log",
-            body=[
-                "${auths}=    IT COMMON - Run Fdx Command And Return    debug ssh show auths",
-                "Log    ${auths}",
-                "Should Not Be Equal    ${auths}    ${EMPTY}",
-                "${timeout}=    IT COMMON - Run Fdx Command And Return    debug ssh show idle-timeout",
-                "Log    ${timeout}",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-059",
-    sheet="CUST_FACING",
-    area=SSH,
-    comment="The user and the key management",
-    doc="Verify the user management, the client public key management, the "
-        "host public key management and the live sessions (User Guide 14.3, "
-        "14.4, 14.5, 14.6).",
-    cases=[
-        C(
-            "Add a user and remove it again",
-            doc=[
-                "Step 1. Create the user test3 with a password",
-                "Step 2. Read the configured users",
-                "Step 3. Remove the user again",
-            ],
-            tags=["CLI", "WRITE"],
-            log="1_user.log",
-            body=[
-                # A user of a previous run is removed first, so that the table
-                # of the DUT has room for the one of this case.
-                "${clean}=    IT COMMON - Run Fdx Command And Return    configure username test3 no",
-                "Log    ${clean}",
-                "${add}=    IT COMMON - Run Fdx Command And Return    configure username test3 password test3",
-                "Log    ${add}",
-                "${users}=    IT COMMON - Run Fdx Command And Return    debug login show configured-users-db",
-                "Log    ${users}",
-                # The name is looked for with the comma behind it: the table
-                # holds the names test1 to test30, and "test3" is the start of
-                # "test30" as well.
-                "Should Contain    ${users}    user=test3,",
-                "${remove}=    IT COMMON - Run Fdx Command And Return    configure username test3 no",
-                "Log    ${remove}",
-                "${after}=    IT COMMON - Run Fdx Command And Return    debug login show configured-users-db",
-                "Should Not Contain    ${after}    user=test3,",
-            ],
-        ),
-        C(
-            "Read the live sessions",
-            doc=[
-                "Step 1. Run show users",
-                "Step 2. The answer has to list the live sessions",
-            ],
-            tags=["CLI"],
-            log="2_sessions.log",
-            body=[
-                "${out}=    IT COMMON - Run Fdx Command And Return    show users",
-                "Log    ${out}",
-                "Should Not Be Equal    ${out}    ${EMPTY}",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-060",
-    sheet="CUST_FACING",
-    area=SSH,
-    comment="The SSH login to the embedded cable modem",
-    doc="Verify the standard operating procedure to log in to the embedded "
-        "cable modem from the eAMP (User Guide 14.7).",
-    cases=[
-        C(
-            "Check that the embedded cable modem answers",
-            doc=[
-                "Step 1. Read the registration status of the modem",
-                "Step 2. The modem has to be operational",
-                "Step 3. Check that the modem answers on its management address",
-            ],
-            tags=["CLI"],
-            log="1_ecm.log",
-            body=[
-                "${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_snmp_cm_status",
-                "Log    ${status}",
-                "Should Contain    ${status}    eCM is OPERATIONAL",
-                "${ping}=    IT COMMON - Run Dut Command And Return    ping -c 2 -W 3 172.31.255.45    timeout=30",
-                "Log    ${ping}",
-            ],
-        ),
-    ],
-)
-
-S(
-    "CF-061",
-    sheet="CUST_FACING",
-    area=MSC,
-    comment="The Sercomm master control commands",
-    doc="Verify the nine sc_msc_cli commands that arbitrate the RF board "
-        "controller (User Guide 10.14).",
-    cases=[
-        C(
-            "Read the MSC state, the controller, the statistics and the timeout",
-            doc=[
-                "Step 1. Read the MSC state",
-                "Step 2. Read the MSC controller",
-                "Step 3. Read the MSC statistics",
-                "Step 4. Read the MGC timeout",
-                "Step 5. Read the bypass controller decision",
-            ],
-            tags=["CLI"],
-            log="1_read.log",
-            body=[
-                "${state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state",
-                "${controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller",
-                "${stats}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_stats",
-                "${timeout}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout",
-                "${bypass}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision",
-                "Log    ${state}",
-                "Log    ${controller}",
-                "Log    ${stats}",
-                "Log    ${timeout}",
-                "Log    ${bypass}",
-                "Should Contain    ${state}    MSC state:",
-                "Should Contain    ${controller}    MSC controller:",
-                "Should Contain    ${stats}    successful_forwards",
-                "Should Contain    ${timeout}    MGC timeout:",
-                "Should Contain    ${bypass}    Bypass controller decision:",
-            ],
-        ),
-        C(
-            "Set the MGC timeout and put it back",
-            doc=[
-                "Step 1. Read the MGC timeout",
-                "Step 2. Set it to 300 s and read it back",
-                "Step 3. Put the original value back",
-            ],
-            tags=["CLI", "WRITE"],
-            log="2_timeout.log",
-            body=[
-                "${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout",
-                "${old}=    IT COMMON - Get Cli Field    ${before}    MGC timeout",
-                "${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 300",
-                "${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout",
-                "Log    ${after}",
-                "Should Contain    ${after}    300",
-                "${back}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout ${old}",
-            ],
-        ),
-        C(
-            "Toggle the bypass controller decision",
-            doc=[
-                "Step 1. Set the bypass controller decision to 1 and read it back",
-                "Step 2. Set it back to 0 and read it back",
-            ],
-            tags=["CLI", "WRITE"],
-            log="3_bypass.log",
-            body=[
-                "${on}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 1",
-                "${on_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision",
-                "Log    ${on_state}",
-                "Should Contain    ${on_state}    enabled",
-                "${off}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 0",
-                "${off_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision",
-                "Log    ${off_state}",
-                "Should Contain    ${off_state}    disabled",
-            ],
+                )
+                + [
+                    "${exit}=    IT COMMON - Fdx Exit View    rf-components",
+                ]
+            ),
         ),
     ],
 )

@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Reboot the DUT over gNMI
 Documentation    CUST_FACING | GNMI Tests
-...              Reboot the device with a gNMI SET (User Guide 9.17). The reboot is a step of the bench procedure, so the suite sends the request and reads the system status afterwards.
+...              Reboot the device with a gNMI SET of the reset control (User Guide 9.17). The reset takes the unit away: the sessions die with it and the unit is back about four minutes later.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,17 +11,34 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-# the suite carries no variable of its own
+${reset_command}    gnmic -u gnmi -p sercommgnmi -a 127.0.0.1:9339 --insecure set --update-path '/system-control/reset-control/reset' --update-value '"RESET_HARD"' --encoding json_ietf
 *** Test Cases ***
-[CF-052-1]Read the system status before the reset
+[CF-052-1]Reset the DUT over gNMI
     [Documentation]
-    ...              Step 1. GET system-status
-    ...              Step 2. The answer has to hold the reboot info
-    [Tags]    GNMI    BENCH
-    VAR    ${sc_log}    ${case_name}-1_status.log    scope=TEST
-    ${response}=    IT COMMON - Gnmi Get And Return    system-status
-    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    system-status
-    Log    ${value}
+    ...              Step 1. Read the uptime of the unit
+    ...              Step 2. SET the reset control to RESET_HARD
+    ...              Step 3. Wait until the unit is back
+    ...              Step 4. The uptime has to be smaller than it was, so the unit
+    ...                      really rebooted
+    ...              
+    ...              The reset takes the unit away, so the session dies with it.
+    ...              That is the expected answer of the command and not a fault of
+    ...              the test, so it is caught and the wait for the unit follows.
+    [Tags]    CUST_FACING    GNMI    WRITE    BENCH
+    VAR    ${sc_log}    ${case_name}-1_reset.log    scope=TEST
+    ${before}=    IT COMMON - Get Dut Uptime Seconds
+    Log    The unit has been up for ${before} seconds
+    TRY
+        ${answer}=    IT COMMON - Run Dut Root Command And Return    ${reset_command}    timeout=30
+        Log    ${answer}
+    EXCEPT    AS    ${error}
+        Log    The unit took the session away while the reset was running: ${error}
+    END
+    IT COMMON - Wait For Dut To Come Back    timeout=1200
+    ${after}=    IT COMMON - Get Dut Uptime Seconds
+    Log    The unit has been up for ${after} seconds
+    ${rebooted}=    Evaluate    $after < $before    modules=builtins
+    Should Be True    ${rebooted}    msg=The unit was up for ${after} seconds after the reset and for ${before} seconds before it, so it did not reboot.
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -33,6 +50,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

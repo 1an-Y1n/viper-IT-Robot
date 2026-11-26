@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: The CM LED
 Documentation    CUST_FACING | LED Tests
-...              Using the sc_led CLI, verify the on and the off state of the CM LED (User Guide 1.3).
+...              Turn the CM LED on and off with the sc_led CLI of the template (User Guide 1.3). The command prints nothing when it is accepted, so the suite checks that the CLI did not refuse the request; the LED itself is watched by eye, the template expects the top LED on the right to be green when it is on. The manual override has no readback on this firmware, so the suite puts the LED back into the state the functional state machine drives it: a solid green CM LED, the state the LED takes when the modem is operational.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -16,13 +16,27 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [CF-030-1]Turn the CM LED on and off
     [Documentation]
     ...              Step 1. Turn the cm LED on
-    ...              Step 2. Turn the cm LED off again
-    [Tags]    CLI    WRITE
+    ...              Step 2. Check that the CLI accepted the command
+    ...              Step 3. Turn the cm LED off again
+    ...              Step 4. Check that the CLI accepted the command
+    ...              Step 5. Put the LED back the way the functional state machine drives it
+    [Tags]    CUST_FACING    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_cm.log    scope=TEST
-    ${on}=    IT COMMON - Run Fdx Command And Return    sc_led -l cm -c green -o on
-    Log    ${on}
-    ${off}=    IT COMMON - Run Fdx Command And Return    sc_led -l cm -c green -o off
-    Log    ${off}
+    TRY
+        ${on}=    IT COMMON - Run Fdx Command And Return    sc_led -l cm -c green -o on
+        Log    ${on}
+        ${on_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $on.lower()]    modules=builtins
+        ${on_count}=    Get Length    ${on_words}
+        Should Be Equal As Integers    ${on_count}    0    msg=The sc_led command did not turn the cm LED on, it answered: ${on_words}. The answer of the CLI was: ${on}
+        ${off}=    IT COMMON - Run Fdx Command And Return    sc_led -l cm -c green -o off
+        Log    ${off}
+        ${off_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $off.lower()]    modules=builtins
+        ${off_count}=    Get Length    ${off_words}
+        Should Be Equal As Integers    ${off_count}    0    msg=The sc_led command did not turn the cm LED off, it answered: ${off_words}. The answer of the CLI was: ${off}
+    FINALLY
+        Run Keyword And Continue On Failure    IT COMMON - Run Fdx Command And Return    sc_led -l cm -c green -o on
+        Log    The cm LED is put back the way the functional state machine drives it
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -34,6 +48,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

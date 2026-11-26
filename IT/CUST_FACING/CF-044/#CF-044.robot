@@ -17,20 +17,32 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Documentation]
     ...              Step 1. GET the non-volatile attenuation
     ...              Step 2. GET the volatile attenuation
-    ...              Step 3. Compare both with sc_rfboard_cli
-    [Tags]    GNMI    CLI
+    ...              Step 3. The non-volatile value has to be the one of the rfboard_data.json
+    ...              Step 4. The volatile value has to be the one of the RF board CLI
+    [Tags]    GNMI    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
-    VAR    @{paths}    /rf-components/ds-output-port-atten[port=AMP_PORT_MAIN]/attenuation-db    /rf-components/ds-output-port-atten-volatile[port=AMP_PORT_MAIN]/attenuation-db
-    FOR    ${path}    IN    @{paths}
-        ${response}=    IT COMMON - Gnmi Get And Return    ${path}
-        ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
-        Log    ${value}
-    END
+    ${nv}=    IT COMMON - Gnmi Get And Return    /rf-components/ds-output-port-atten[port=AMP_PORT_MAIN]/attenuation-db
+    ${nv_value}=    IT COMMON - Gnmi Get Leaf Value    ${nv}    /rf-components/ds-output-port-atten[port=AMP_PORT_MAIN]/attenuation-db
+    Log    The non-volatile attenuation is ${nv_value}
+    ${vol}=    IT COMMON - Gnmi Get And Return    /rf-components/ds-output-port-atten-volatile[port=AMP_PORT_MAIN]/attenuation-db
+    ${vol_value}=    IT COMMON - Gnmi Get Leaf Value    ${vol}    /rf-components/ds-output-port-atten-volatile[port=AMP_PORT_MAIN]/attenuation-db
+    Log    The volatile attenuation is ${vol_value}
+    ${saved}=    IT COMMON - Run Dut Command And Return    jq -r .sp_ds_att_attenuation_db /mnt/sc_nonvol/rfboard_data.json
+    Log    The rfboard_data.json holds ${saved}
+    ${difference}=    Evaluate    abs(float($nv_value) - float($saved))    modules=builtins
+    Should Be True    ${difference} < 0.01    msg=The non-volatile attenuation is ${nv_value}, the rfboard_data.json holds ${saved}
     ${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 2
     Log    ${cli}
-    Should Contain    ${cli}    SP_DS_ATT
-    ${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json
-    Should Contain    ${json}    sp_ds_att_attenuation_db
+    ${sp_lines}=    Evaluate    [line for line in $cli.splitlines() if 'SP_DS_ATT' in line]    modules=builtins
+    ${sp_count}=    Get Length    ${sp_lines}
+    Should Be Equal As Integers    ${sp_count}    1    msg=The RF board answer does not hold one line for SP_DS_ATT:\n${cli}
+    ${sp_line}=    Evaluate    $sp_lines[0]    modules=builtins
+    ${sp_fields}=    IT COMMON - Get Inline Values    ${sp_line}    volatile
+    ${sp_field_count}=    Get Length    ${sp_fields}
+    Should Be Equal As Integers    ${sp_field_count}    1    msg=The line of SP_DS_ATT does not hold a volatile value:\n${sp_line}
+    ${sp_value}=    Evaluate    float($sp_fields[0].split()[0])    modules=builtins
+    ${difference}=    Evaluate    abs(float($vol_value) - float($sp_value))    modules=builtins
+    Should Be True    ${difference} < 0.05    msg=The volatile attenuation is ${vol_value}, the RF board CLI holds ${sp_value}
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -42,6 +54,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

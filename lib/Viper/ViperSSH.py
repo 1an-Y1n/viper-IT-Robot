@@ -10,6 +10,8 @@ from robot.api import logger
 import robot.utils.asserts
 from robot.libraries.BuiltIn import BuiltIn
 
+from ViperLogUtils import redact_ssh_setting
+
 
 # Keep the first KEXINIT small for older DUT SSH servers that may drop large
 # initial packets before key exchange negotiation can begin.
@@ -162,7 +164,8 @@ class ViperSSH(object):
         | Connect | ssh_setting=${SSH.MNGT} |
         | Connect | ssh_setting=${SSH.MNGT} | level=ROOT | main_log_name=root_ssh.log |
         """
-        arg_info = f"ssh_setting={ssh_setting}, level={level}, main_log_name={main_log_name}"
+        safe_ssh_setting = redact_ssh_setting(ssh_setting)
+        arg_info = f"ssh_setting={safe_ssh_setting}, level={level}, main_log_name={main_log_name}"
         logger.write(f"[Arguments]: {arg_info}", 'INFO')
         logger.console(f"\n\tViperSSH - Connect : {arg_info}")
 

@@ -21,6 +21,11 @@ SHEETS = [
     ("ASC", "sheet_asc"),
     ("CUST_FACING", "sheet_cust_facing"),
     ("CUST_FACING", "sheet_cust_facing2"),
+    ("CUST_FACING", "sheet_cust_facing3"),
+    ("CUST_FACING", "sheet_cust_facing4"),
+    ("CUST_FACING", "sheet_cust_facing5"),
+    ("CUST_FACING", "sheet_cust_facing6"),
+    ("CUST_FACING", "sheet_cust_facing7"),
     ("CHANGELIST", "sheet_changelist"),
 ]
 

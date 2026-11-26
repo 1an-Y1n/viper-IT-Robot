@@ -13,37 +13,64 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[ASC-031-1]Read the MSC controller and the bypass decision
+[ASC-031-1]Verify ASC is gated during MGC preemption and resumes
     [Documentation]
-    ...              Step 1. Read the MSC state and the MSC controller
-    ...              Step 2. Read the bypass controller decision
-    [Tags]    CLI
+    ...              Step 1. Save RF attenuation and take MGC control through an RF board write
+    ...              Step 2. Observe an input interval with the ASC gated
+    ...              Step 3. Restore attenuation, wait for MGC timeout, and verify ASC resumes
+    [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_msc.log    scope=TEST
-    ${state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
-    ${controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
+    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
+    ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
+    ${mgc}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+    ${timeout}=    IT COMMON - Get Text After Label    ${mgc}    MGC timeout:
+    ${timeout}=    Evaluate    int($timeout.split()[0])
+    Should Be True    $timeout > int($interval) + 30    msg=MGC timeout is too short to observe one NP DS interval
     ${bypass}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
-    Log    ${state}
-    Log    ${controller}
-    Log    ${bypass}
-    Should Contain    ${state}    MSC state:
-    Should Contain    ${controller}    MSC controller:
-    Should Contain    ${bypass}    Bypass controller decision:
-
-[ASC-031-2]Hold the RF board with the MSC controller and read the ASC
-    [Documentation]
-    ...              Step 1. Hand the RF board over to the ASC controller (index 3)
-    ...              Step 2. Read the ASC configuration and the state machines
-    ...              Step 3. Give the RF board back to nobody (index 0)
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_preempt.log    scope=TEST
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_controller 3
     ${controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
-    Log    ${controller}
-    ${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
-    Log    ${status}
-    ${release}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_controller 0
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
-    Log    ${after}
+    Should Contain    ${bypass}    Bypass controller decision: disabled
+    Should Contain    ${controller}    MSC controller: NONE
+    IT ASC - All FSMs Should Have State    true
+    Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
+    ${rf}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+    ${old}=    AscTransient.Rf Component Value    ${rf}    NP_DS_ATT_BETWEEN_LNAS    config
+    ${actual}=    AscTransient.Rf Component Value    ${rf}    NP_DS_ATT_BETWEEN_LNAS
+    ${last}=    AscTransient.Rf Component Value    ${rf}    NP_DS_ATT_BETWEEN_LNAS    last_set
+    Should Be Equal As Numbers    ${actual}    ${old}    precision=2
+    Should Be Equal As Numbers    ${last}    ${old}    precision=2
+    ${changed}=    Evaluate    round($old + 2 if $old <= 29 else $old - 2, 2)
+    Wait Until Keyword Succeeds    600s    1s    IT ASC - NP DS Should Be Running
+    ${cursor}=    IT COMMON - Read Journal Cursor
+    VAR    ${rf_attempted}    ${FALSE}
+    TRY
+        VAR    ${rf_attempted}    ${TRUE}
+        ${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 1 ${changed}
+        Should Contain    ${set}    Success.
+        Wait Until Keyword Succeeds    30s    2s    IT ASC - MSC Controller Should Be    MGC
+        Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
+        ${until}=    Evaluate    time.monotonic() + int($interval) + 5    modules=time
+        WHILE    time.monotonic() < $until
+            IT ASC - MSC Controller Should Be    MGC
+            IT ASC - All FSMs Should Have State    false    ${TRUE}
+            Sleep    5s
+        END
+    FINALLY
+        IF    $rf_attempted
+            Run Keyword And Continue On Failure    IT ASC - Restore MGC Attenuation And Wait    ${old}    ${timeout}
+        END
+    END
+    Wait Until Keyword Succeeds    180s    5s    IT ASC - All FSMs Should Have State    true
+    ${wait}=    Evaluate    int($interval) + 180
+    Wait Until Keyword Succeeds    ${wait}s    2s    IT ASC - NP DS Should Be Running
+    ${journal}=    IT COMMON - Run Dut Root Command And Return    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
+    Should Not Match Regexp    ${journal}    (?m)^[^\\n]* (ERR|CRIT)[ ]
+
+[ASC-031-2]Verify MSC refusal notice during preemption
+    [Documentation]
+    ...              Not implemented: the refusal notice and its occurrence conditions need verification
+    [Tags]    CLI    REQUIREMENT_UNRESOLVED    robot:skip    BENCH
+    Skip    MSC refusal notice is not yet verified.
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -55,6 +82,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

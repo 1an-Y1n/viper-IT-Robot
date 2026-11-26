@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Set the rlsp of the north port over gNMI
 Documentation    CUST_FACING | GNMI Tests
-...              Read the us-profile of the north port and set its rlsp-dbmv over gNMI (User Guide 9.3.2).
+...              Read the us-profile of the north port and set its rlsp-dbmv over gNMI (User Guide 9.3.2). The rlsp is the configuration of the unit, so the value that was in place is put back at the end of the suite.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,7 +11,7 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-# the suite carries no variable of its own
+${restore}    ${EMPTY}
 *** Test Cases ***
 [CF-039-1]SET the rlsp of the north port
     [Documentation]
@@ -23,15 +23,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     VAR    @{updates}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]/rlsp-dbmv:::float:::10
     ${before}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
+    ${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
+    ${before_port}=    Evaluate    $before_value.get('AMP_PORT_NORTH', $before_value) if isinstance($before_value, dict) else $before_value    modules=builtins
+    Log    ${before_port}
+    IT COMMON - Gnmi Leaf Should Exist    ${before_port}    rlsp-dbmv
+    ${before_rlsp}=    IT COMMON - Get Dict Field    ${before_port}    rlsp-dbmv
+    ${restore}=    Create List    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]/rlsp-dbmv:::float:::${before_rlsp}
+    VAR    ${restore}    ${restore}    scope=SUITE
     ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
     Log    ${set}
     Should Contain    ${set}    UPDATE
+    Should Contain    ${set}    us-port-configuration[port=AMP_PORT_NORTH]/rlsp-dbmv
     ${after}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
-    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
-    ${rlsp}=    IT COMMON - Get Dict Field    ${value}    rlsp-dbmv
-    Should Be Equal As Integers    ${rlsp}    10
-    ${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/ampapp_data.json
-    Should Contain    ${json}    north_port_configuration
+    ${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
+    ${after_port}=    Evaluate    $after_value.get('AMP_PORT_NORTH', $after_value) if isinstance($after_value, dict) else $after_value    modules=builtins
+    ${rlsp}=    IT COMMON - Get Dict Field    ${after_port}    rlsp-dbmv
+    Should Be Equal As Numbers    ${rlsp}    10
+    IT COMMON - Wait For Dut Command Contains    jq -r .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json    10    timeout=120
+    ${saved}=    IT COMMON - Run Dut Command And Return    jq -r .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json
+    Log    ${saved}
+    Should Be Equal As Numbers    ${saved}    10
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -43,6 +54,12 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # Put the rlsp of the north port back.
+    ${count}=    Get Length    ${restore}
+    IF    ${count} > 0
+        ${set}=    IT COMMON - Gnmi Set And Return    ${restore}
+        Log    ${set}
+    END
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

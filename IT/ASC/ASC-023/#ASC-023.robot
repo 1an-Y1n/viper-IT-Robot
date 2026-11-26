@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: The telemetry entries are generated and persisted
 Documentation    ASC | Telemetry
-...              Verify that the telemetry entries are generated and persisted (User Guide 10.4).
+...              Incomplete: threshold deduplication rules need clarification and the gNMI and new-entry checks are not implemented. Skipped by request.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,11 +13,11 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[ASC-023-1]Check the telemetry file and the telemetry over gNMI
+[ASC-023-1]Check the telemetry file (incomplete)
     [Documentation]
     ...              Step 1. Check that /mnt/sc_nonvol/agc_telemetry_data.json exists and parses
-    ...              Step 2. Read the telemetry over gNMI
-    [Tags]    FILE    GNMI
+    ...              Remaining: implement gNMI, new-entry and threshold checks after clarification
+    [Tags]    FILE    GNMI    MANUAL_BENCH    robot:skip
     VAR    ${sc_log}    ${case_name}-1_telemetry.log    scope=TEST
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/agc_telemetry_data.json    timeout=60
     Should Not Be Equal    ${size}    0
@@ -34,6 +34,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

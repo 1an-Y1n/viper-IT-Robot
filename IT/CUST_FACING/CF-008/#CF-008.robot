@@ -16,27 +16,52 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [CF-008-1]Show the version of the device
     [Documentation]
     ...              Step 1. Run show version
-    ...              Step 2. Check the six fields of the answer
+    ...              Step 2. Read the six fields of the device information
+    ...              Step 3. Check that the firmware version is a version and that the number of components is a number
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_version.log    scope=TEST
     ${out}=    IT COMMON - Run Fdx Command And Return    show version
     Log    ${out}
-    Should Contain    ${out}    Device Type
-    Should Contain    ${out}    Hardware Version
-    Should Contain    ${out}    Part Number / Revision
-    Should Contain    ${out}    Software Version
-    Should Contain    ${out}    Number Of Components
-    Should Contain    ${out}    System Uptime
+    ${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type
+    Should Not Be Empty    ${device_type}
+    ${hardware}=    IT COMMON - Get Cli Field    ${out}    Hardware Version
+    Should Not Be Empty    ${hardware}
+    ${part}=    IT COMMON - Get Cli Field    ${out}    Part Number / Revision
+    Should Not Be Empty    ${part}
+    ${software}=    IT COMMON - Get Cli Field    ${out}    Software Version
+    Should Not Be Empty    ${software}
+    Should Match Regexp    ${software}    ^[0-9]+[.][0-9]+[.][0-9]+
+    ${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components
+    Should Not Be Empty    ${components}
+    ${is_number}=    Evaluate    $components.isdigit()    modules=builtins
+    Should Be True    ${is_number}    msg=Number Of Components is ${components}, a number was expected.
+    ${uptime}=    IT COMMON - Get Cli Field    ${out}    System Uptime
+    Should Not Be Empty    ${uptime}
 
 [CF-008-2]Show the version of every AMP module
     [Documentation]
     ...              Step 1. Run show version details
-    ...              Step 2. The answer has to hold the details of the modules
+    ...              Step 2. Check that the device information is in the answer as well
+    ...              Step 3. Check that every component of the device has a name, a model number and a serial number
+    ...              Step 4. Check that the applications and the libraries are listed
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-2_version_details.log    scope=TEST
     ${out}=    IT COMMON - Run Fdx Command And Return    show version details
     Log    ${out}
-    Should Not Be Equal    ${out}    ${EMPTY}
+    Should Contain    ${out}    Device Details:
+    Should Contain    ${out}    Component Details:
+    ${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type
+    Should Not Be Empty    ${device_type}
+    ${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components
+    Should Not Be Empty    ${components}
+    ${names}=    Evaluate    $out.count('Component Name')    modules=builtins
+    Should Be Equal As Integers    ${names}    ${components}
+    ${models}=    Evaluate    $out.count('Model Number')    modules=builtins
+    Should Be Equal As Integers    ${models}    ${components}
+    ${serials}=    Evaluate    $out.count('Serial Number')    modules=builtins
+    Should Be Equal As Integers    ${serials}    ${components}
+    Should Contain    ${out}    Applications:
+    Should Contain    ${out}    Libraries:
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -48,6 +73,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

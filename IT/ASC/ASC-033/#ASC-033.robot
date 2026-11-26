@@ -13,29 +13,50 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[ASC-033-1]Raise the calibration required flag and read the ASC
+[ASC-033-1]Verify calibration gates and resumes the ASC
     [Documentation]
-    ...              Step 1. Read the calibration required flag
-    ...              Step 2. Raise it
-    ...              Step 3. Read the state of the four state machines
-    ...              Step 4. Clear the flag again
-    [Tags]    CLI    WRITE
+    ...              Step 1. Raise the calibration required flag and verify the loops stop and snapshot clears
+    ...              Step 2. Perform AUTO calibration and verify the new snapshot and resumed loops
+    [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_calibration_gate.log    scope=TEST
-    VAR    @{fsms}    sp_ds    np_ds    clipping    np_us
     ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
-    Log    ${before}
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag true
-    ${sp_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status sp_ds
-    ${np_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
-    ${clipping}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status clipping
-    ${np_us}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_us
-    FOR    ${fsm}    IN    @{fsms}
-        ${state}=    IT COMMON - Get Cli Field    ${${fsm}}    enabled
-        Log    ${state}
+    IT COMMON - Cli Field Should Equal    ${before}    flag    false
+    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
+    IT ASC - All FSMs Should Have State    true
+    ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/asc_calib_snapshot.json    timeout=30
+    Should Not Be Equal    ${size}    0
+    VAR    ${completed}    ${FALSE}
+    TRY
+        IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag true
+        IT COMMON - Wait For Dut Cli Field    sc_cli get_calib_req_config_flag    flag    true    timeout=60    interval=2
+        Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
+        Wait Until Keyword Succeeds    60s    2s    IT ASC - Snapshot Should Be Cleared
+        IT COMMON - Fdx Enter View    configure calibration    calibration
+        TRY
+            ${calibration}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+            IT COMMON - Progress Line Order    ${calibration}    DS1    DS2    DS3    US1
+            IT COMMON - Check Calibration Result    ${calibration}    0
+        FINALLY
+            IT COMMON - Fdx Exit View    calibration
+        END
+        IT COMMON - Wait For Dut Cli Field    sc_cli get_calib_req_config_flag    flag    false    timeout=120    interval=5
+        ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/asc_calib_snapshot.json    timeout=120
+        Should Not Be Equal    ${size}    0
+        Wait Until Keyword Succeeds    180s    5s    IT ASC - All FSMs Should Have State    true
+        Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    TRACKING
+        VAR    ${completed}    ${TRUE}
+    FINALLY
+        IF    not $completed
+            Log    Calibration may be incomplete and calibration-required may remain set; inspect the DUT before continuing.    WARN
+        END
     END
-    ${clear}=    IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag false
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
-    Should Contain    ${after}    flag: false
+
+[ASC-033-2]Verify calibration without store logs CRIT
+    [Documentation]
+    ...              Not implemented: the no-store transition and CRIT message need verification
+    [Tags]    CLI    REQUIREMENT_UNRESOLVED    robot:skip    BENCH
+    Skip    No-store calibration behavior is not yet verified.
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -47,6 +68,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

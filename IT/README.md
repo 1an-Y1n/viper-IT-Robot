@@ -12,7 +12,7 @@ IT/
   _generator/                    the generator that writes the suites
   PAB/          16 items          PAB-001 .. PAB-016
   ALIGNMENT/    15 items          ALN-001 .. ALN-015
-  ASC/          34 items          ASC-001 .. ASC-039, without five bench items
+  ASC/          37 items          ASC-001 .. ASC-039, without ASC-022 and ASC-024
   CUST_FACING/  60 items          CF-001 .. CF-061
   CHANGELIST/   14 items          the items of the sheet that carry a procedure
 ```
@@ -70,7 +70,7 @@ DUT as well, so no second host is needed.
 
 ## The cases that need the bench
 
-Eighteen suites carry the `BENCH` tag, because they cannot run on a shared
+Suites carry the `BENCH` tag when they cannot run on a shared
 bench without preparation:
 
 | Suite | Why it needs the bench |
@@ -85,7 +85,21 @@ bench without preparation:
 | ALN-002, ALN-003, ALN-004 | the full alignment flows, they reconfigure the DUT and reboot it |
 | ALN-007 | `calib_us_legacy` and a write into `/mnt/sc_factory` |
 | ALN-008, ALN-014 | the full calibration, it needs a signal source |
+| ASC-003 | AGC config reset/reboot, PAB/calibration, and ASC mode/loop-state changes |
 | ASC-010, ASC-011 | they clear the calibration snapshot of the DUT |
+| ASC-012 | it changes the north port input signal and ASC operation mode |
+| ASC-013, ASC-014, ASC-015, ASC-016 | they change the input signal, RF state or eCM test conditions |
+| ASC-017, ASC-018 | they change the ASC mode and loop intervals while observing the timers |
+| ASC-019 | it changes the north port input and can persist pending RF adjustments |
+| ASC-020 | it restarts sc-asc twice; systemd may limit frequent restarts |
+| ASC-021 | it toggles eCM tracking, which can adjust legacy upstream attenuators |
+| ASC-025 | it changes the north port path, simulation state and calibration; original calibration cannot be restored automatically |
+| ASC-026, ASC-027 | they require externally controlled clipping or near-clipping signals |
+| ASC-031 | it changes an RF attenuation and takes MGC control until timeout |
+| ASC-032 | it reruns PAB, which can change RF state |
+| ASC-033, ASC-037 | they clear or remove the calibration snapshot and run AUTO calibration |
+| ASC-034 | it restarts sc-asc three times |
+| ASC-035 | it corrupts the live AGC configuration file before restarting sc-asc |
 
 ## The items with a step that is done on the bench
 
@@ -102,8 +116,10 @@ that the suite cannot do. The suite automates the rest.
 | Items | Why |
 | --- | --- |
 | ALN-005, ALN-006 | they need the physical bench |
-| ASC-012, ASC-014, ASC-022, ASC-024, ASC-025 | they need the physical bench |
-| ASC-004, ASC-005, ASC-013 | scripts have external signal-control interfaces but are skipped until a bench adapter is available |
+| ASC-022 | skipped by request; its local directory is empty and Git does not track empty directories |
+| ASC-023, ASC-024 | skipped by request pending clarification; see `../unfinished_tests/README.md` |
+| ASC-004, ASC-005, ASC-012, ASC-013, ASC-014, ASC-015, ASC-016, ASC-019, ASC-025, ASC-026, ASC-027, ASC-029 latch case | scripts have bench-control interfaces but are skipped until the adapters are available and validated |
+| ASC-036 | skipped pending an automated power-cycle interface; reboot is not equivalent to power loss |
 | the 16 items of CHANGELIST without a procedure | the template marks them as "no IT testing is required" or leaves them empty |
 | CF-026, CF-027, CF-028 | the ICS button is a physical one; the suite reads the state of the RF board after the button was pressed |
 | CF-033 | the LED state machine is watched by eye |

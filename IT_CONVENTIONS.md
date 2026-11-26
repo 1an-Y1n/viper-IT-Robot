@@ -233,6 +233,11 @@ result/run_20261119_1059/
   PAB-002/PAB-002-1_gnmi.log              <- the commands of that one case
 ```
 
+For ASC suites, `log.html` also contains a one-line test name and final-status
+summary. The test documentation remains available in the test entry, and the
+per-test `.log` files remain the unmodified raw command transcripts for
+troubleshooting.
+
 ## Suite setup and teardown
 
 The pattern is the one of `IT/PAB/PAB-001/#PAB-001.robot`: a `Suite Setup`

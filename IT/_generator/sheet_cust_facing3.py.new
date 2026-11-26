@@ -1,0 +1,1096 @@
+"""The CUST_FACING sheet of the LE IT test template: CF-017 to CF-023.
+
+The "Sercomm CLI" items of the sheet: the commands of sc_rfboard_cli, the
+configuration commands of sc_cli, the management IP of the CLISH and the
+firmware upgrade.
+
+The output of the DUT is the one of IT_DUT_REFERENCE.md and the one of the
+reference log of the template. The readback of a component of the RF board
+looks like this:
+
+    2 => SP_DS_ATT (actual value 9.00 dB) [volatile = 9.00 dB,
+    last_set = 9.00 dB, config = 9.00 dB, default = 2.00 dB]
+    [minimum = 0.00 dB, maximum = 31.50 dB]
+
+so the value that a set command writes is the "config" of the component and
+the "actual value" is what the hardware shows, which is a step of the DAC
+quantisation below the value that was asked for. A component that was written
+with a raw DAC value shows "actual value undefine" when the raw is outside
+the range that the get command reports.
+"""
+
+from writer import C, S
+
+SERCOMM_CLI = "Sercomm CLI"
+
+# The values that the reference log of the template wrote on the DUT: the id
+# of the component, the name of the component, the value that was written and
+# the key of the value in rfboard_data.json.
+ATTENUATION = ("2", "SP_DS_ATT", "9.0", "sp_ds_att_attenuation_db")
+TILT = ("2", "SP_DS_1.2G_VEQ", "12.7", "sp_ds_1p2g_veq_tilt_db")
+PA_CURRENT = ("2", "DS_DRIVER_BIAS", "490", "ds_driver_bias_ma")
+
+# The log levels of sc_log_cli and their number.
+LOG_LEVELS = {"EMERG": "0", "ALERT": "1", "CRIT": "2", "ERR": "3",
+              "WARN": "4", "NOTE": "5", "INFO": "6", "DEBUG": "7"}
+
+# The operation modes of the ASC. The configuration carries the number, the
+# CLI prints the name of the mode.
+MODE_NUMBERS = {"Disable": "0", "FreeRun": "1", "Monitor": "2"}
+
+
+# ---------------------------------------------------------------------------
+# The helpers of the tables of the RF board
+# ---------------------------------------------------------------------------
+def _component_line(var, component, name):
+    """Select the line of the table of the RF board that holds one component."""
+    return [
+        "${%s_%s_lines}=    Evaluate    [line for line in $%s.splitlines() if '=> %s (' in line]    modules=builtins" % (var, name, var, component),
+        "${%s_%s_count}=    Evaluate    len($%s_%s_lines)    modules=builtins" % (var, name, var, name),
+        "Should Be Equal As Integers    ${%s_%s_count}    1    msg=The readback does not hold exactly one line for %s:\\n${%s}" % (var, name, component, var),
+    ]
+
+
+def _component_field(var, name, label, field):
+    """Read one labelled field of the selected line of a table of the RF board."""
+    return [
+        "Should Contain    ${%s_%s_lines}[0]    %s" % (var, name, label),
+        "${%s_%s}=    Evaluate    $%s_%s_lines[0].split('%s')[1].split(' ')[0].strip('),')    modules=builtins" % (var, field, var, name, label),
+    ]
+
+
+def _component_config(var, component, name):
+    """The config value of one component of a table of the RF board."""
+    return _component_line(var, component, name) + _component_field(var, name, "config = ", "config")
+
+
+def _table_values(var, command, count):
+    """The config values of a whole table of the RF board."""
+    return [
+        "${%s}=    IT COMMON - Run Dut Command And Return    %s 0" % (var, command),
+        "${%s_values}=    Evaluate    [line.split('config = ')[1].split(' ')[0] for line in $%s.splitlines() if 'config = ' in line]    modules=builtins" % (var, var),
+        "${%s_count}=    Evaluate    len($%s_values)    modules=builtins" % (var, var),
+        "Should Be Equal As Integers    ${%s_count}    %d    msg=The table of the RF board does not hold %d config values:\\n${%s}" % (var, count, count, var),
+    ]
+
+
+def _restore_table(var, command, count):
+    """Put the config values of a whole table of the RF board back."""
+    lines = []
+    for index in range(count):
+        lines.append("${%s_set_%d}=    IT COMMON - Run Dut Command And Return    %s %d ${%s_values}[%d]" % (var, index, command, index + 1, var, index))
+    lines += [
+        "${%s_after}=    IT COMMON - Run Dut Command And Return    %s 0" % (var, command),
+        "${%s_restored}=    Evaluate    [line.split('config = ')[1].split(' ')[0] for line in $%s_after.splitlines() if 'config = ' in line]    modules=builtins" % (var, var),
+        "${%s_ok}=    Evaluate    len($%s_restored) == len($%s_values) and all(abs(float(a) - float(b)) <= 0.01 for a, b in zip($%s_values, $%s_restored))    modules=builtins" % (var, var, var, var, var),
+        "Should Be True    ${%s_ok}    msg=The table of the RF board was not restored:\\n${%s_after}" % (var, var),
+    ]
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# The helpers of rfboard_data.json
+# ---------------------------------------------------------------------------
+def _file_value(key, expected, what):
+    """Wait until a value of rfboard_data.json has landed and check it.
+
+    The file is written with a debounce of about 60 s, so the value of a set
+    command is not in the file right after the set. The loop waits for the
+    value and the failure message carries the last value that was read.
+    """
+    return [
+        "${end}=    Evaluate    time.time() + 180    modules=time",
+        "${landed}=    Set Variable    ${FALSE}",
+        "${last}=    Set Variable    ${EMPTY}",
+        "WHILE    $end > time.time()",
+        "    ${parsed}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json    timeout=10    poll=2",
+        "    ${value}=    Evaluate    $parsed.get('%s')    modules=builtins" % key,
+        "    ${last}=    Set Variable    ${value}",
+        "    IF    $value == %s" % expected,
+        "        ${landed}=    Set Variable    ${TRUE}",
+        "        BREAK",
+        "    END",
+        "    Sleep    5",
+        "END",
+        "Should Be True    $landed    msg=%s did not reach %s in rfboard_data.json within 180s. The last value of the file was ${last}" % (what, expected),
+    ]
+
+
+def _file_nested(key, expected, what):
+    """Wait until a nested value of rfboard_data.json has landed and check it.
+
+    The flags of the calibration live in a sub object of the file, so the
+    check runs on the file as it is written out and not on the top level.
+    """
+    return [
+        "${end}=    Evaluate    time.time() + 180    modules=time",
+        "${landed}=    Set Variable    ${FALSE}",
+        "${last}=    Set Variable    ${EMPTY}",
+        "WHILE    $end > time.time()",
+        "    ${parsed}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json    timeout=10    poll=2",
+        "    ${flat}=    Evaluate    json.dumps($parsed)    modules=json",
+        "    IF    '\"%s\": %s' in $flat" % (key, expected),
+        "        ${landed}=    Set Variable    ${TRUE}",
+        "        ${short}=    Evaluate    $flat[:1500]    modules=builtins",
+        "        ${last}=    Set Variable    ${short}",
+        "        BREAK",
+        "    END",
+        "    Sleep    5",
+        "END",
+        "Should Be True    $landed    msg=%s did not reach %s in rfboard_data.json within 180s. The last content of the file was:\\n${last}" % (what, expected),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# The helpers of the flags of the RF board
+# ---------------------------------------------------------------------------
+def _flag_read(name, getter):
+    """Read a flag of the RF board and the value that is in place."""
+    label = getter.split(" ")[-1]
+    return [
+        "${%s_before}=    IT COMMON - Run Dut Command And Return    %s" % (name, getter),
+        "Log    ${%s_before}" % name,
+        "${%s_original}=    IT COMMON - Get Cli Field    ${%s_before}    %s" % (name, name, label),
+        "Should Be True    ${%s_original} in ('0', '1')    msg=The flag of the RF board is not a 0 or a 1: ${%s_original}" % (name, name),
+        "${%s_target}=    Evaluate    '0' if $%s_original == '1' else '1'    modules=builtins" % (name, name),
+    ]
+
+
+def _flag_write(name, getter, setter):
+    """Write a flag of the RF board to the other value and read it back."""
+    label = setter.split(" ")[-1]
+    return [
+        "${%s_set}=    IT COMMON - Run Dut Command And Return    %s ${%s_target}" % (name, setter, name),
+        "Log    ${%s_set}" % name,
+        "Should Contain    ${%s_set}    %s = ${%s_target}" % (name, label, name),
+        "${%s_after}=    IT COMMON - Run Dut Command And Return    %s" % (name, getter),
+        "Log    ${%s_after}" % name,
+        "${%s_value}=    IT COMMON - Get Cli Field    ${%s_after}    %s" % (name, name, getter.split(" ")[-1]),
+        "Should Be Equal    ${%s_value}    ${%s_target}    msg=The flag of the RF board did not take" % (name, name),
+    ]
+
+
+def _flag_restore(name, getter, setter):
+    """Put a flag of the RF board back to the value that was in place."""
+    return [
+        "${%s_back}=    IT COMMON - Run Dut Command And Return    %s ${%s_original}" % (name, setter, name),
+        "Log    ${%s_back}" % name,
+        "${%s_restored}=    IT COMMON - Run Dut Command And Return    %s" % (name, getter),
+        "${%s_value}=    IT COMMON - Get Cli Field    ${%s_restored}    %s" % (name, name, getter.split(" ")[-1]),
+        "Should Be Equal    ${%s_value}    ${%s_original}    msg=The flag of the RF board was not put back" % (name, name),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# CF-017 - the mandatory commands of sc_rfboard_cli
+# ---------------------------------------------------------------------------
+def _rfboard_set_case(name, log, title, getter, setter, component, value, file_key, what):
+    """Set one component of the RF board, read it back and put it back."""
+    return C(
+        title,
+        doc=[
+            "Step 1. Read the value of the %s" % component,
+            "Step 2. Set it to %s" % value,
+            "Step 3. Read it back and check that the value took",
+            "Step 4. Check the value in rfboard_data.json",
+            "Step 5. Put the value that was in place back",
+        ],
+        tags=["CLI", "FILE", "WRITE"],
+        log=log,
+        body=[
+            "${%s_before}=    IT COMMON - Run Dut Command And Return    %s" % (name, getter),
+            "Log    ${%s_before}" % name,
+        ] + _component_config("%s_before" % name, component, "config") + [
+            "${%s_set}=    IT COMMON - Run Dut Command And Return    %s %s" % (name, setter, value),
+            "Log    ${%s_set}" % name,
+            "Should Contain    ${%s_set}    Success" % name,
+            "${%s_after}=    IT COMMON - Run Dut Command And Return    %s" % (name, getter),
+            "Log    ${%s_after}" % name,
+        ] + _component_line("%s_after" % name, component, "config") + _component_field(
+            "%s_after" % name, "config", "actual value ", "actual") + [
+            "Should Be True    abs(float($%s_after_actual) - %s) <= 0.02    msg=The %s did not take the value that was written:\\n${%s_after}" % (name, value, component, name),
+        ] + _component_field("%s_after" % name, "config", "config = ", "config") + [
+            "Should Be True    abs(float($%s_after_config) - %s) <= 0.01    msg=The %s did not take the value that was written:\\n${%s_after}" % (name, value, component, name),
+        ] + _file_value(file_key, value, what) + [
+            "${%s_back}=    IT COMMON - Run Dut Command And Return    %s ${%s_before_config}" % (name, setter, name),
+            "Log    ${%s_back}" % name,
+            "${%s_restored}=    IT COMMON - Run Dut Command And Return    %s" % (name, getter),
+        ] + _component_config("%s_restored" % name, component, "config") + [
+            "Should Be True    abs(float($%s_restored_config) - float($%s_before_config)) <= 0.01    msg=The %s was not put back:\\n${%s_restored}" % (name, name, component, name),
+        ],
+    )
+
+
+S(
+    "CF-017",
+    sheet="CUST_FACING",
+    area=SERCOMM_CLI,
+    comment="The mandatory set and get commands of the Sercomm RF board CLI",
+    doc="Verify the mandatory set and get commands of sc_rfboard_cli "
+        "(User Guide 3.6). Every set is validated with its get command and "
+        "with rfboard_data.json, and the value that was in place is put back "
+        "after every case, so the shared bench unit keeps its configuration.",
+    cases=[
+        _rfboard_set_case(
+            "attenuation", "1_attenuation.log",
+            "Set the attenuation of the SP_DS_ATT and read it back",
+            "sc_rfboard_cli get_attenuation %s" % ATTENUATION[0],
+            "sc_rfboard_cli set_attenuation %s" % ATTENUATION[0],
+            ATTENUATION[1], ATTENUATION[2], ATTENUATION[3],
+            "The attenuation of the %s" % ATTENUATION[1]),
+        _rfboard_set_case(
+            "tilt", "2_tilt.log",
+            "Set the tilt of the SP_DS_1.2G_VEQ and read it back",
+            "sc_rfboard_cli get_var_tilt %s" % TILT[0],
+            "sc_rfboard_cli set_var_tilt %s" % TILT[0],
+            TILT[1], TILT[2], TILT[3],
+            "The tilt of the %s" % TILT[1]),
+        C(
+            "Set the PA current of the DS_DRIVER_BIAS and read it back",
+            doc=[
+                "Step 1. Read the PA current of the DS_DRIVER_BIAS",
+                "Step 2. Set it to 490 mA",
+                "Step 3. Read it back, the config has to carry the value that was written and the actual value has to be inside the range that the get command reports",
+                "Step 4. Check the value in rfboard_data.json",
+                "Step 5. Put the value that was in place back",
+            ],
+            tags=["CLI", "FILE", "WRITE"],
+            log="3_pa_current.log",
+            body=[
+                "${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_pa_current %s" % PA_CURRENT[0],
+                "Log    ${before}",
+            ] + _component_config("before", PA_CURRENT[1], "config") + [
+                "${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_pa_current %s %s" % (PA_CURRENT[0], PA_CURRENT[2]),
+                "Log    ${set}",
+                "Should Contain    ${set}    Success",
+                "${after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_pa_current %s" % PA_CURRENT[0],
+                "Log    ${after}",
+            ] + _component_line("after", PA_CURRENT[1], "config") + [
+                "${actual}=    Evaluate    $after_config_lines[0].split('actual value ')[1].split(' ')[0]    modules=builtins",
+                "${minimum}=    Evaluate    $after_config_lines[0].split('minimum = ')[1].split(' ')[0]    modules=builtins",
+                "${maximum}=    Evaluate    $after_config_lines[0].split('maximum = ')[1].split(' ')[0]    modules=builtins",
+                "Should Not Be Equal    ${actual}    undefine    msg=The PA current is not defined after the set:\\n${after}",
+                "Should Be True    float($minimum) <= float($actual) <= float($maximum)    msg=The PA current ${actual} mA is outside the range ${minimum} .. ${maximum} mA that the get command reports:\\n${after}",
+            ] + _component_field("after", "config", "config = ", "value") + [
+                "Should Be True    abs(float($after_value) - %s) <= 0.01    msg=The PA current did not take the value that was written:\\n${after}" % PA_CURRENT[2],
+            ] + _file_value(PA_CURRENT[3], PA_CURRENT[2], "The PA current of the %s" % PA_CURRENT[1]) + [
+                "${back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_pa_current %s ${before_config}" % PA_CURRENT[0],
+                "Log    ${back}",
+                "${restored}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_pa_current %s" % PA_CURRENT[0],
+            ] + _component_config("restored", PA_CURRENT[1], "config") + [
+                "Should Be True    abs(float($restored_config) - float($before_config)) <= 0.01    msg=The PA current was not put back:\\n${restored}",
+            ],
+        ),
+        C(
+            "Read the JXP tilt and set the two calibration flags",
+            doc=[
+                "Step 1. Read the JXP tilt of the RF board",
+                "Step 2. Set the auto attenuation of the legacy upstream attenuator and read it back",
+                "Step 3. Set the ignore flag of the Broadcom north port calibration and read it back",
+                "Step 4. Check both flags and the JXP tilt in rfboard_data.json",
+                "Step 5. Put both flags back",
+            ],
+            tags=["CLI", "FILE", "WRITE"],
+            log="4_flags.log",
+            body=[
+                "${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
+                "Log    ${jxp}",
+                "${jxp_value}=    IT COMMON - Get Cli Field    ${jxp}    get_legacy_up_jxp_tilt",
+                "Should Be True    float($jxp_value) >= 0    msg=The JXP tilt of the RF board is not a number: ${jxp_value}",
+                "${jxp_number}=    Evaluate    float($jxp_value)    modules=builtins",
+            ] + _flag_read("auto", "sc_rfboard_cli get_auto_adj_legacy_vatt")
+            + _flag_write("auto", "sc_rfboard_cli get_auto_adj_legacy_vatt",
+                          "sc_rfboard_cli set_auto_adj_legacy_vatt") + [
+                "${auto_text}=    Evaluate    'false' if $auto_target == '0' else 'true'    modules=builtins",
+            ] + _flag_read("ignore", "sc_rfboard_cli get_ignore_np_ds_calib_adj")
+            + _flag_write("ignore", "sc_rfboard_cli get_ignore_np_ds_calib_adj",
+                          "sc_rfboard_cli set_ignore_np_ds_calib_adj") + [
+                "${ignore_text}=    Evaluate    'false' if $ignore_target == '0' else 'true'    modules=builtins",
+            ] + _file_nested("auto_adj_legacy_vatt", "${auto_text}",
+                            "The auto attenuation flag of the RF board") + [
+                "${auto_value}=    Evaluate    $parsed.get('auto_adj_legacy_vatt')    modules=builtins",
+                "Should Be True    $auto_value == ($auto_target == '1')    msg=The auto attenuation flag of the RF board is ${auto_value}, expected ${auto_target}",
+            ] + _file_nested("ignore_brcm_np_ds_calib_adj", "${ignore_text}",
+                            "The ignore flag of the Broadcom north port calibration") + [
+                "${ignore_value}=    Evaluate    $parsed.get('ignore_brcm_np_ds_calib_adj')    modules=builtins",
+                "Should Be True    $ignore_value == ($ignore_target == '1')    msg=The ignore flag of the RF board is ${ignore_value}, expected ${ignore_target}",
+            ] + _file_value("legacy_upstream_jxp_tilt_db", "${jxp_number}",
+                            "The JXP tilt of the RF board") + [
+                "${jxp_file}=    Evaluate    $parsed.get('legacy_upstream_jxp_tilt_db')    modules=builtins",
+                "Should Be True    abs(float($jxp_file) - float($jxp_number)) <= 0.01    msg=The JXP tilt of the RF board is ${jxp_file} in rfboard_data.json, expected ${jxp_number}",
+            ] + _flag_restore("auto", "sc_rfboard_cli get_auto_adj_legacy_vatt",
+                              "sc_rfboard_cli set_auto_adj_legacy_vatt") + _flag_restore(
+                "ignore", "sc_rfboard_cli get_ignore_np_ds_calib_adj",
+                "sc_rfboard_cli set_ignore_np_ds_calib_adj"),
+        ),
+        C(
+            "Set the input of the north port monitor and read it back",
+            doc=[
+                "Step 1. Read the input of the north port monitor",
+                "Step 2. Set it to the other path and read it back",
+                "Step 3. Put the path that was in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="5_monitor.log",
+            body=[
+                "${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_np_monitor_input",
+                "Log    ${before}",
+                "${original}=    Evaluate    'ds' if 'downstream' in $before else 'us'    modules=builtins",
+                "${target}=    Evaluate    'us' if $original == 'ds' else 'ds'    modules=builtins",
+                "${expected}=    Evaluate    'Input is north port downstream' if $target == 'ds' else 'Input is north port upstream'    modules=builtins",
+                "${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_np_monitor_input ${target}",
+                "Log    ${set}",
+                "Should Contain    ${set}    set_np_monitor_input...success",
+                "${after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_np_monitor_input",
+                "Log    ${after}",
+                "Should Contain    ${after}    ${expected}",
+                "${back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_np_monitor_input ${original}",
+                "Log    ${back}",
+                "${restored}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_np_monitor_input",
+                "Log    ${restored}",
+                "${restored_expected}=    Evaluate    'Input is north port downstream' if $original == 'ds' else 'Input is north port upstream'    modules=builtins",
+                "Should Contain    ${restored}    ${restored_expected}",
+            ],
+        ),
+    ],
+)
+
+
+# ---------------------------------------------------------------------------
+# CF-018 - the secondary commands of sc_rfboard_cli
+# ---------------------------------------------------------------------------
+def _raw_write_case(name, log, title, component, get_command, set_command, restore_command, raw):
+    """Write a raw DAC value, read it back and put the component back."""
+    return C(
+        title,
+        doc=[
+            "Step 1. Read the %s" % component,
+            "Step 2. Write the raw value %s" % raw,
+            "Step 3. Read it back, the raw value has to be the one that was written and the actual value is only defined when the raw is inside the range of the component",
+            "Step 4. Put the value that was in place back",
+        ],
+        tags=["CLI", "WRITE"],
+        log=log,
+        body=[
+            "${%s_before}=    IT COMMON - Run Dut Command And Return    %s" % (name, get_command),
+            "Log    ${%s_before}" % name,
+        ] + _component_config("%s_before" % name, component, "config") + [
+            "${%s_set}=    IT COMMON - Run Dut Command And Return    %s" % (name, set_command),
+            "Log    ${%s_set}" % name,
+            "Should Contain    ${%s_set}    Success" % name,
+            "${%s_after}=    IT COMMON - Run Dut Command And Return    %s" % (name, get_command),
+            "Log    ${%s_after}" % name,
+        ] + _component_line("%s_after" % name, component, "config") + _component_field(
+            "%s_after" % name, "config", "raw ", "raw") + [
+            "Should Be Equal    ${%s_after_raw}    %s    msg=The raw value of the %s is not the one that was written:\\n${%s_after}" % (name, raw, component, name),
+        ] + _component_field("%s_after" % name, "config", "actual value ", "actual") + _component_field(
+            "%s_after" % name, "config", "minimum = ", "minimum") + _component_field(
+            "%s_after" % name, "config", "maximum = ", "maximum") + [
+            "IF    $%s_after_actual == 'undefine'" % name,
+            "    Log    The raw value %s is outside the range of the %s, the readback shows undefine" % (raw, component),
+            "ELSE",
+            "    ${%s_value}=    Evaluate    float($%s_after_actual)    modules=builtins" % (name, name),
+            "    ${%s_low}=    Evaluate    float($%s_after_minimum)    modules=builtins" % (name, name),
+            "    ${%s_high}=    Evaluate    float($%s_after_maximum)    modules=builtins" % (name, name),
+            "    Should Be True    $%s_low <= $%s_value <= $%s_high    msg=The value of the %s is outside the range that the get command reports:\\n${%s_after}" % (name, name, name, component, name),
+            "END",
+            "${%s_back}=    IT COMMON - Run Dut Command And Return    %s" % (name, restore_command),
+            "Log    ${%s_back}" % name,
+            "${%s_restored}=    IT COMMON - Run Dut Command And Return    %s" % (name, get_command),
+            "Log    ${%s_restored}" % name,
+        ] + _component_line("%s_restored" % name, component, "config") + _component_field(
+            "%s_restored" % name, "config", "actual value ", "actual") + [
+            "Should Not Be Equal    ${%s_restored_actual}    undefine    msg=The %s did not come back after the raw value was written:\\n${%s_restored}" % (name, component, name),
+        ],
+    )
+
+
+S(
+    "CF-018",
+    sheet="CUST_FACING",
+    area=SERCOMM_CLI,
+    comment="The secondary commands of the Sercomm RF board CLI",
+    doc="Exercise the secondary sc_rfboard_cli commands (the board control, "
+        "the RF frequency, the raw PA current / attenuation / tilt, the NP DS "
+        "adjustment, the EEPROM read, the RF board temperature, the AGC and "
+        "FDX US ignore flags and the calibration reset) (User Guide 3.6, "
+        "10.8). Every value that is written is read back with its get "
+        "command and the value that was in place is put back afterwards.",
+    cases=[
+        C(
+            "Read the state of the RF board and control the board",
+            doc=[
+                "Step 1. Read the state of the RF board",
+                "Step 2. Read the six switches of the RF board",
+                "Step 3. Set the first switch and read it back",
+                "Step 4. Put the switch that was in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="1_board.log",
+            body=[
+                "${state}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli board_state",
+                "Log    ${state}",
+                "Should Contain    ${state}    RF board state: ACTIVE",
+                "${controls}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_board_control 0",
+                "Log    ${controls}",
+                "Should Contain    ${controls}    RF_I2C_BUFFER_EN",
+                "Should Contain    ${controls}    RF_POWER_EN",
+                "Should Contain    ${controls}    RF_PA0_POWER_EN",
+                "Should Contain    ${controls}    RF_DAC_I2C_BUFFER_EN",
+                "Should Contain    ${controls}    RF_FREQ_1_8G_SW_EN",
+                "Should Contain    ${controls}    RF_FREQ_PWR_SW",
+                "${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_board_control 1",
+                "Log    ${before}",
+                "Should Contain    ${before}    1 => RF_I2C_BUFFER_EN",
+                "${original}=    Evaluate    '1' if 'Enable' in $before else '0'    modules=builtins",
+                "${target}=    Evaluate    '0' if $original == '1' else '1'    modules=builtins",
+                "${expected}=    Evaluate    'Enable' if $target == '1' else 'Disable'    modules=builtins",
+                "${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_board_control 1 ${target}",
+                "Log    ${set}",
+                "Should Contain    ${set}    Success",
+                "${after}=    IT COMMON - Rundut Command And Return    sc_rfboard_cli get_board_control 1",
+                "Log    ${after}",
+                "Should Contain    ${after}    ${expected}",
+                "${back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_board_control 1 ${original}",
+                "Log    ${back}",
+                "${restored}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_board_control 1",
+                "Log    ${restored}",
+                "${restored_expected}=    Evaluate    'Enable' if $original == '1' else 'Disable'    modules=builtins",
+                "Should Contain    ${restored}    ${restored_expected}",
+            ],
+        ),
+        C(
+            "Read the RF frequency of the board and set it",
+            doc=[
+                "Step 1. Read the RF frequency of the board",
+                "Step 2. Set it to 1.2G and read it back",
+                "Step 3. Put the frequency that was in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="2_frequency.log",
+            body=[
+                "${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_rf_frequency",
+                "Log    ${before}",
+                "Should Contain    ${before}    RF frequency mode is set to",
+                "${original}=    Evaluate    '1.8' if '1.8G' in $before else '1.2'    modules=builtins",
+                "${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_rf_frequency 1.2",
+                "Log    ${set}",
+                "Should Contain    ${set}    set_rf_frequency...success",
+                "${after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_rf_frequency",
+                "Log    ${after}",
+                "Should Contain    ${after}    RF frequency mode is set to 1.2G",
+                "${back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_rf_frequency ${original}",
+                "Log    ${back}",
+                "${restored}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_rf_frequency",
+                "Log    ${restored}",
+                "Should Contain    ${restored}    RF frequency mode is set to ${original}G",
+            ],
+        ),
+        _raw_write_case(
+            "pa_current_raw", "3_pa_current_raw.log",
+            "Write the raw PA current of the DS_HYBRID_PA_BIAS",
+            "DS_HYBRID_PA_BIAS", "sc_rfboard_cli get_pa_current 1",
+            "sc_rfboard_cli set_pa_current_raw 1 300",
+            "sc_rfboard_cli set_pa_current 1 ${pa_current_raw_before_config}", "300"),
+        _raw_write_case(
+            "attenuation_raw", "4_attenuation_raw.log",
+            "Write the raw attenuation of the NP_DS_ATT_BETWEEN_LNAS",
+            "NP_DS_ATT_BETWEEN_LNAS", "sc_rfboard_cli get_attenuation 1",
+            "sc_rfboard_cli set_attenuation_raw 1 123",
+            "sc_rfboard_cli set_attenuation 1 ${attenuation_raw_before_config}", "123"),
+        _raw_write_case(
+            "tilt_raw", "5_tilt_raw.log",
+            "Write the raw tilt of the SP_DS_1.2G_VEQ",
+            "SP_DS_1.2G_VEQ", "sc_rfboard_cli get_var_tilt 2",
+            "sc_rfboard_cli set_var_tilt_raw 2 456",
+            "sc_rfboard_cli set_var_tilt 2 ${tilt_raw_before_config}", "456"),
+        C(
+            "Run the NP DS attenuation adjustment",
+            doc=[
+                "Step 1. Read the three north port attenuations of the RF board",
+                "Step 2. Run the adjustment",
+                "Step 3. Read the result of the adjustment, it has to carry the three attenuations and the change that was asked for",
+                "Step 4. Put the three attenuations that were in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="6_adjust.log",
+            body=[
+                "${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0",
+                "Log    ${before}",
+            ] + _component_config("before", "NP_DS_ATT_BEFORE_LNA", "before") + _component_config(
+                "before", "NP_DS_ATT_BETWEEN_LNAS", "between") + _component_config(
+                "before", "NP_DS_ATT_AFTER_LNA", "after") + [
+                "${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli adjust_np_ds_atts 1.5 35 0    timeout=120",
+                "Log    ${set}",
+                "Should Contain    ${set}    adjust_np_ds_atts...success",
+                "${result}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli adjust_np_ds_atts_result",
+                "Log    ${result}",
+                "Should Contain    ${result}    NP_DS_ATT_BEFORE_LNA",
+                "Should Contain    ${result}    NP_DS_ATT_BETWEEN_LNAS",
+                "Should Contain    ${result}    NP_DS_ATT_AFTER_LNA",
+                "${needed}=    IT COMMON - Get Text After Label    ${result}    ATT Change Total Need",
+                "${needed_value}=    Evaluate    float($needed.split()[0])    modules=builtins",
+                "Should Be True    abs($needed_value - 1.5) <= 0.01    msg=The result of the adjustment does not carry the change that was asked for:\\n${result}",
+                "IF    'Actual ATT Change' in $result",
+                "    ${actual}=    IT COMMON - Get Text After Label    ${result}    Actual ATT Change",
+                "    ${actual_value}=    Evaluate    float($actual.split()[0])    modules=builtins",
+                "    Should Be True    abs($actual_value - $needed_value) <= 0.01    msg=The change of the adjustment and the change that was needed do not agree:\\n${result}",
+                "END",
+                "${back_before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 8 ${before_before}",
+                "Log    ${back_before}",
+                "${back_between}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 1 ${before_between}",
+                "Log    ${back_between}",
+                "${back_after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 7 ${before_after}",
+                "Log    ${back_after}",
+                "${restored}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0",
+            ] + _component_config("restored", "NP_DS_ATT_BEFORE_LNA", "before") + _component_config(
+                "restored", "NP_DS_ATT_BETWEEN_LNAS", "between") + _component_config(
+                "restored", "NP_DS_ATT_AFTER_LNA", "after") + [
+                "Should Be True    abs(float($restored_before) - float($before_before)) <= 0.01    msg=The attenuation of the NP_DS_ATT_BEFORE_LNA was not put back:\\n${restored}",
+                "Should Be True    abs(float($restored_between) - float($before_between)) <= 0.01    msg=The attenuation of the NP_DS_ATT_BETWEEN_LNAS was not put back:\\n${restored}",
+                "Should Be True    abs(float($restored_after) - float($before_after)) <= 0.01    msg=The attenuation of the NP_DS_ATT_AFTER_LNA was not put back:\\n${restored}",
+            ],
+        ),
+        C(
+            "Read the EEPROM partition table and dump a partition",
+            doc=[
+                "Step 1. Read the partition table of the EEPROM",
+                "Step 2. Remove the file of an earlier run",
+                "Step 3. Read the first partition into the file",
+                "Step 4. The file has to be there and it has to hold the dump",
+            ],
+            tags=["CLI", "FILE", "WRITE"],
+            log="7_eeprom.log",
+            body=[
+                "${table}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli eeprom_get_partition_tale",
+                "Log    ${table}",
+                "Should Contain    ${table}    EEPROM Partition Table:",
+                "Should Contain    ${table}    RFB_DATA",
+                "Should Contain    ${table}    S2P_DATA",
+                "Should Contain    ${table}    MD5:",
+                "${clean}=    IT COMMON - Run Dut Command And Return    rm -f /tmp/eeprom_p1.bin",
+                "${read}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli eeprom_partition_read 1 /tmp/eeprom_p1.bin    timeout=120",
+                "Log    ${read}",
+                "Should Contain    ${read}    eeprom_partition_read...success",
+                "${size}=    IT COMMON - Wait For File On Dut    /tmp/eeprom_p1.bin    timeout=60",
+                "Should Be True    int($size) > 0    msg=The dump of the EEPROM partition is empty",
+            ],
+        ),
+        C(
+            "Read the temperature of the RF board",
+            doc=[
+                "Step 1. Read the temperature of the local sensor",
+                "Step 2. Read the temperature of the local sensor and of the three remote channels",
+                "Step 3. The answer has to hold four temperatures",
+            ],
+            tags=["CLI"],
+            log="8_temperature.log",
+            body=[
+                "${local}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_rfboard_temperature 0",
+                "Log    ${local}",
+                "Should Contain    ${local}    CHANNEL LOCAL",
+                "Should Contain    ${local}    degC",
+                "${all}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_rfboard_temperature all",
+                "Log    ${all}",
+                "FOR    ${channel}    IN    LOCAL    1    2    3",
+                "    Should Contain    ${all}    CHANNEL ${channel}",
+                "END",
+                "${count}=    Evaluate    $all.count('degC')    modules=builtins",
+                "Should Be Equal As Integers    ${count}    4    msg=The answer does not hold the four temperatures of the RF board:\\n${all}",
+            ],
+        ),
+        C(
+            "Set the AGC and the FDX US ignore flags and read them back",
+            doc=[
+                "Step 1. Set the flag that ignores the restore of the AGC adjustments and read it back",
+                "Step 2. Set the flag that ignores the reset of the FDX US and read it back",
+                "Step 3. Put both flags back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="9_flags.log",
+            body=[
+                "${restore_before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_restore_agc_adj",
+                "Log    ${restore_before}",
+                "${restore_original}=    IT COMMON - Get Cli Field    ${restore_before}    get_ignore_restore_agc_adj",
+                "Should Be True    ${restore_original} in ('0', '1')    msg=The flag of the RF board is not a 0 or a 1: ${restore_original}",
+                "${restore_target}=    Evaluate    '0' if $restore_original == '1' else '1'    modules=builtins",
+                "${restore_set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_restore_agc_adj ${restore_target}",
+                "Log    ${restore_set}",
+                "Should Contain    ${restore_set}    set_ignore_restore_agc_adj...success",
+                "${restore_after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_restore_agc_adj",
+                "Log    ${restore_after}",
+                "${restore_value}=    IT COMMON - Get Cli Field    ${restore_after}    get_ignore_restore_agc_adj",
+                "Should Be Equal    ${restore_value}    ${restore_target}    msg=The flag did not take",
+                "${reset_before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_reset_fdx_us",
+                "Log    ${reset_before}",
+                "${reset_original}=    IT COMMON - Get Cli Field    ${reset_before}    get_ignore_reset_fdx_us",
+                "Should Be True    ${reset_original} in ('0', '1')    msg=The flag of the RF board is not a 0 or a 1: ${reset_original}",
+                "${reset_target}=    Evaluate    '0' if $reset_original == '1' else '1'    modules=builtins",
+                "${reset_set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_reset_fdx_us ${reset_target}",
+                "Log    ${reset_set}",
+                "Should Contain    ${reset_set}    set_ignore_reset_fdx_us...success",
+                "${reset_after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_reset_fdx_us",
+                "Log    ${reset_after}",
+                "${reset_value}=    IT COMMON - Get Cli Field    ${reset_after}    get_ignore_reset_fdx_us",
+                "Should Be Equal    ${reset_value}    ${reset_target}    msg=The flag did not take",
+                "${restore_back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_restore_agc_adj ${restore_original}",
+                "Log    ${restore_back}",
+                "${restore_restored}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_restore_agc_adj",
+                "${restore_restored_value}=    IT COMMON - Get Cli Field    ${restore_restored}    get_ignore_restore_agc_adj",
+                "Should Be Equal    ${restore_restored_value}    ${restore_original}    msg=The flag was not put back",
+                "${reset_back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_reset_fdx_us ${reset_original}",
+                "Log    ${reset_back}",
+                "${reset_restored}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_reset_fdx_us",
+                "${reset_restored_value}=    IT COMMON - Get Cli Field    ${reset_restored}    get_ignore_reset_fdx_us",
+                "Should Be Equal    ${reset_restored_value}    ${reset_original}    msg=The flag was not put back",
+            ],
+        ),
+        C(
+            "Reset the calibration of the RF board and put the configuration back",
+            doc=[
+                "Step 1. Read the configuration of the three tables of the RF board",
+                "Step 2. Run the calibration reset",
+                "Step 3. Put the configuration that was in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="10_calib_reset.log",
+            body=[
+            ] + _table_values("attenuation", "sc_rfboard_cli get_attenuation", 8)
+            + _table_values("tilt", "sc_rfboard_cli get_var_tilt", 5)
+            + _table_values("pa", "sc_rfboard_cli get_pa_current", 3) + [
+                "${reset}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli calib_reset YES    timeout=120",
+                "Log    ${reset}",
+                "Should Contain    ${reset}    calib_reset...success",
+            ] + _restore_table("attenuation", "sc_rfboard_cli set_attenuation", 8)
+            + _restore_table("tilt", "sc_rfboard_cli set_var_tilt", 5)
+            + _restore_table("pa", "sc_rfboard_cli set_pa_current", 3),
+        ),
+        C(
+            "Check the values of the RF board in rfboard_data.json",
+            doc=[
+                "Step 1. Read rfboard_data.json",
+                "Step 2. The file has to hold the attenuation, the tilt and the bias values",
+            ],
+            tags=["FILE"],
+            log="11_rfboard_data.log",
+            body=[
+                "${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
+                "Log    ${out}",
+                "Should Contain    ${out}    sp_ds_att_attenuation_db",
+                "Should Contain    ${out}    sp_ds_1p2g_veq_tilt_db",
+                "Should Contain    ${out}    ds_driver_bias_ma",
+            ],
+        ),
+    ],
+)
+
+
+# ---------------------------------------------------------------------------
+# CF-019 - the target TCP of the north AFE
+# ---------------------------------------------------------------------------
+S(
+    "CF-019",
+    sheet="CUST_FACING",
+    area=SERCOMM_CLI,
+    comment="The north AFE target TCP",
+    doc="Verify the north AFE target TCP configuration through sc_cli get and "
+        "set_np_soc_target_tcp (User Guide 7.2.2). The value that was in place "
+        "is put back after the test.",
+    cases=[
+        C(
+            "Read and set the north AFE target TCP",
+            doc=[
+                "Step 1. Read the current target TCP",
+                "Step 2. Set it to 36 dBmV",
+                "Step 3. Read it back and check that the value took",
+                "Step 4. Put the value that was in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="1_target_tcp.log",
+            body=[
+                "${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp",
+                "Log    ${before}",
+                "${old}=    IT COMMON - Get Inline Field    ${before}    value",
+                "Should Be True    float($old) > 0    msg=The target TCP of the north AFE is not a positive number: ${old}",
+                "${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp 36",
+                "Log    ${set}",
+                "Should Contain    ${set}    palSetNorthAfeInputTargetTcp success",
+                "${echoed}=    IT COMMON - Get Inline Field    ${set}    value",
+                "Should Be True    abs(float($echoed) - 36.0) <= 0.001    msg=The set command did not report the value that was written: ${echoed}",
+                "${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp",
+                "Log    ${after}",
+                "IT COMMON - Cli Inline Number Should Equal    ${after}    value    36",
+                "${back}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp ${old}",
+                "Log    ${back}",
+                "${restored}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp",
+                "Log    ${restored}",
+                "IT COMMON - Cli Inline Number Should Equal    ${restored}    value    ${old}",
+            ],
+        ),
+    ],
+)
+
+
+# ---------------------------------------------------------------------------
+# CF-020 - the backoff of the north AFE
+# ---------------------------------------------------------------------------
+S(
+    "CF-020",
+    sheet="CUST_FACING",
+    area=SERCOMM_CLI,
+    comment="The north AFE backoff",
+    doc="Verify the north AFE backoff configuration through sc_cli get and "
+        "set_north_afe_back_off (User Guide 10.2). The command that sets the "
+        "backoff prints nothing, so the readback is the only evidence of it. "
+        "The value that was in place is put back after the test.",
+    cases=[
+        C(
+            "Read and set the north AFE backoff",
+            doc=[
+                "Step 1. Read the current backoff",
+                "Step 2. Set it to 16.5 dB",
+                "Step 3. Read it back and check that the value took",
+                "Step 4. Put the value that was in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="1_backoff.log",
+            body=[
+                "${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_afe_back_off",
+                "Log    ${before}",
+                "${old}=    IT COMMON - Get Cli Field    ${before}    afe",
+                "Should Be True    float($old) > 0    msg=The backoff of the north AFE is not a positive number: ${old}",
+                "${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_north_afe_back_off 16.5",
+                "Log    ${set}",
+                "${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_afe_back_off",
+                "Log    ${after}",
+                "IT COMMON - Cli Number Should Equal    ${after}    afe    16.5",
+                "${back}=    IT COMMON - Run Dut Command And Return    sc_cli set_north_afe_back_off ${old}",
+                "Log    ${back}",
+                "${restored}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_afe_back_off",
+                "Log    ${restored}",
+                "IT COMMON - Cli Number Should Equal    ${restored}    afe    ${old}",
+            ],
+        ),
+    ],
+)
+
+
+# ---------------------------------------------------------------------------
+# CF-021 - the management IP of the CLISH
+# ---------------------------------------------------------------------------
+S(
+    "CF-021",
+    bench=True,
+    sheet="CUST_FACING",
+    area=SERCOMM_CLI,
+    comment="The management IP mode",
+    doc="Show the management port IP configuration and change it with the "
+        "CLISH mgmtip commands (User Guide 10.6). Every mgmtip command "
+        "restarts the management port of the DUT, so the management "
+        "connection drops and the suite waits for the DUT to come back. The "
+        "switch to DHCP is a step of the bench procedure, because it takes "
+        "the unit off the management network; the suite runs the static steps "
+        "with the address that is in place and puts the gateway back.",
+    cases=[
+        C(
+            "Show the management IP configuration",
+            doc=[
+                "Step 1. Run mgmtip show",
+                "Step 2. The answer has to hold the mode, the address, the netmask and the gateway",
+                "Step 3. The address and the netmask have to be IPv4 addresses",
+            ],
+            tags=["CLI"],
+            log="1_mgmtip_show.log",
+            body=[
+                "${out}=    IT COMMON - Run Fdx Command And Return    mgmtip show",
+                "Log    ${out}",
+                "${mode}=    IT COMMON - Get Cli Field    ${out}    Mode",
+                "${address}=    IT COMMON - Get Cli Field    ${out}    Address",
+                "${netmask}=    IT COMMON - Get Cli Field    ${out}    Netmask",
+                "${gateway}=    IT COMMON - Get Cli Field Or Default    ${out}    Gateway    ${EMPTY}",
+                "Log    The management port is on ${address}/${netmask} with the gateway ${gateway} in the mode ${mode}",
+                "IT COMMON - Value Should Be One Of    ${mode}    ${modes}",
+                "${octets}=    Evaluate    $address.split('.')    modules=builtins",
+                "${count}=    Evaluate    len($octets)    modules=builtins",
+                "Should Be Equal As Integers    ${count}    4    msg=The address of the management port is not an IPv4 address: ${address}",
+                "FOR    ${octet}    IN    @{octets}",
+                "    Should Be True    $octet.isdigit() and 0 <= int($octet) <= 255    msg=The address of the management port is not an IPv4 address: ${address}",
+                "END",
+                "${mask}=    Evaluate    $netmask.split('.')    modules=builtins",
+                "${mask_count}=    Evaluate    len($mask)    modules=builtins",
+                "Should Be Equal As Integers    ${mask_count}    4    msg=The netmask of the management port is not an IPv4 netmask: ${netmask}",
+                "FOR    ${octet}    IN    @{mask}",
+                "    Should Be True    $octet.isdigit() and 0 <= int($octet) <= 255    msg=The netmask of the management port is not an IPv4 netmask: ${netmask}",
+                "END",
+            ],
+            vars=[("modes", ["static", "dhcp"])],
+        ),
+        C(
+            "Set the static address of the management port and put the gateway back",
+            doc=[
+                "Step 1. Read the management IP configuration",
+                "Step 2. Set the static address with the gateway that is in place",
+                "Step 3. The command drops the management connection, wait for the DUT",
+                "Step 4. Read the configuration again and check that it took",
+                "Step 5. Set the static address without the gateway",
+                "Step 6. Read the configuration again, the gateway has to be gone",
+                "Step 7. Put the gateway back",
+                "Step 8. The switch to DHCP is a step of the bench procedure, the unit would leave the management network",
+            ],
+            tags=["CLI", "WRITE"],
+            log="2_mgmtip_static.log",
+            body=[
+                "${out}=    IT COMMON - Run Fdx Command And Return    mgmtip show",
+                "Log    ${out}",
+                "${mode}=    IT COMMON - Get Cli Field    ${out}    Mode",
+                "Should Be Equal    ${mode}    static    msg=The static steps of the template need a management port that is in the static mode, it is in ${mode}",
+                "${address}=    IT COMMON - Get Cli Field    ${out}    Address",
+                "${netmask}=    IT COMMON - Get Cli Field    ${out}    Netmask",
+                "${gateway}=    IT COMMON - Get Cli Field Or Default    ${out}    Gateway    ${EMPTY}",
+                "${with_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask + ('' if $gateway == '' else ' gateway ' + $gateway)    modules=builtins",
+                "${without_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask    modules=builtins",
+                "TRY",
+                "    ${set}=    IT COMMON - Run Fdx Command And Return Buffer    ${with_gw}",
+                "    Log    ${set}",
+                "    Should Contain    ${set}    Management port set to static ${address}/${netmask}",
+                "    IT COMMON - Wait For Dut To Come Back    timeout=300    interval=5",
+                "    ${after}=    IT COMMON - Run Fdx Command And Return    mgmtip show",
+                "    Log    ${after}",
+                "    IT COMMON - Cli Field Should Equal    ${after}    Mode    static",
+                "    IT COMMON - Cli Field Should Equal    ${after}    Address    ${address}",
+                "    IT COMMON - Cli Field Should Equal    ${after}    Netmask    ${netmask}",
+                "    IT COMMON - Cli Field Should Equal    ${after}    Gateway    ${gateway}",
+                "    ${nogw}=    IT COMMON - Run Fdx Command And Return Buffer    ${without_gw}",
+                "    Log    ${nogw}",
+                "    Should Contain    ${nogw}    Management port set to static ${address}/${netmask} (no gateway)",
+                "    IT COMMON - Wait For Dut To Come Back    timeout=300    interval=5",
+                "    ${after2}=    IT COMMON - Run Fdx Command And Return    mgmtip show",
+                "    Log    ${after2}",
+                "    IT COMMON - Cli Field Should Equal    ${after2}    Mode    static",
+                "    IT COMMON - Cli Field Should Equal    ${after2}    Address    ${address}",
+                "    IT COMMON - Cli Field Should Equal    ${after2}    Netmask    ${netmask}",
+                "    ${left}=    IT COMMON - Get Cli Field Or Default    ${after2}    Gateway    ${EMPTY}",
+                "    Should Be Equal    ${left}    ${EMPTY}    msg=The gateway of the management port is still there:\\n${after2}",
+                "FINALLY",
+                "    ${back}=    IT COMMON - Run Fdx Command And Return Buffer    ${with_gw}",
+                "    Log    ${back}",
+                "    IT COMMON - Wait For Dut To Come Back    timeout=300    interval=5",
+                "    ${restored}=    IT COMMON - Run Fdx Command And Return    mgmtip show",
+                "    Log    ${restored}",
+                "    IT COMMON - Cli Field Should Equal    ${restored}    Mode    static",
+                "    IT COMMON - Cli Field Should Equal    ${restored}    Address    ${address}",
+                "    IT COMMON - Cli Field Should Equal    ${restored}    Netmask    ${netmask}",
+                "    IT COMMON - Cli Field Should Equal    ${restored}    Gateway    ${gateway}",
+                "END",
+            ],
+        ),
+    ],
+)
+
+
+# ---------------------------------------------------------------------------
+# CF-022 - the AGC of the ASC
+# ---------------------------------------------------------------------------
+S(
+    "CF-022",
+    sheet="CUST_FACING",
+    area=SERCOMM_CLI,
+    comment="Enable and disable the AGC",
+    doc="Verify the AGC enable and disable through set_asc_config "
+        "operationMode and the AGC log output (User Guide 8.4). The ASC only "
+        "runs when the calibration required flag is cleared, so the suite "
+        "clears the flag, watches the log of the service and puts the flag, "
+        "the operation mode and the log level back.",
+    vars=[
+        ("CF022_LOG_LEVEL", "${NONE}"),
+        ("CF022_MODE", "${NONE}"),
+        ("CF022_CALIB_FLAG", "${NONE}"),
+    ],
+    cases=[
+        C(
+            "Enable the AGC and watch its log",
+            doc=[
+                "Step 1. Read the log level of the AGC and the AGC configuration",
+                "Step 2. Read the ASC configuration and the calibration required flag",
+                "Step 3. Set the log level of the AGC to debug",
+                "Step 4. Set the operation mode to FreeRun and read the configuration back",
+                "Step 5. Clear the calibration required flag, the ASC only runs without it",
+                "Step 6. The four state machines of the ASC have to report that they are enabled",
+                "Step 7. The log of the AGC has to show that its loop runs",
+            ],
+            tags=["CLI", "WRITE"],
+            log="1_enable.log",
+            vars=[("levels", LOG_LEVELS), ("mode_numbers", MODE_NUMBERS)],
+            body=[
+                "${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli",
+                "${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc",
+                "${level}=    Evaluate    $level_line.split()[0]    modules=builtins",
+                "${level_number}=    Get From Dictionary    ${levels}    ${level}",
+                "Set Suite Variable    ${CF022_LOG_LEVEL}    ${level_number}",
+                "${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config",
+                "Log    ${agc}",
+                "Should Contain    ${agc}    Legacy enable",
+                "Should Contain    ${agc}    Fdx enable",
+                "Should Contain    ${agc}    NP input adjust count",
+                "${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config",
+                "${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode",
+                "Should Be True    $mode in ('Disable', 'FreeRun', 'Monitor')    msg=The operation mode of the ASC is ${mode}",
+                "${mode_number}=    Get From Dictionary    ${mode_numbers}    ${mode}",
+                "Set Suite Variable    ${CF022_MODE}    ${mode_number}",
+                "${flag}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag",
+                "${required}=    IT COMMON - Get Cli Field    ${flag}    flag",
+                "Should Be True    $required in ('true', 'false')    msg=The calibration required flag is ${required}",
+                "Set Suite Variable    ${CF022_CALIB_FLAG}    ${required}",
+                "${cursor}=    IT COMMON - Read Journal Cursor",
+                "TRY",
+                "    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l 7",
+                "    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli",
+                "    ${debug}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc",
+                "    Should Start With    ${debug}    DEBUG",
+                "    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1",
+                "    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config",
+                "    IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun",
+                "    IF    $required == 'true'",
+                "        IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag false",
+                "        ${cleared}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag",
+                "        IT COMMON - Cli Field Should Equal    ${cleared}    flag    false",
+                "    END",
+                "    IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status np_ds    enabled    true    timeout=180    interval=5",
+                "    IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status sp_ds    enabled    true    timeout=180    interval=5",
+                "    IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status np_us    enabled    true    timeout=180    interval=5",
+                "    IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status clipping    enabled    true    timeout=180    interval=5",
+                "    ${journal_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'",
+                "    ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    NP DS loop timer armed    timeout=300    interval=5",
+                "    Log    ${journal}",
+                "FINALLY",
+                "    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode ${mode_number}",
+                "    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l ${level_number}",
+                "    IF    $required == 'true'",
+                "        Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag ${required}",
+                "    END",
+                "END",
+            ],
+        ),
+        C(
+            "Disable the AGC and check that it is refused to start",
+            doc=[
+                "Step 1. Set the operation mode to Disable and read the configuration back",
+                "Step 2. Try to start the AGC control, it has to be refused",
+                "Step 3. Put the log level and the operation mode that were in place back",
+            ],
+            tags=["CLI", "WRITE"],
+            log="2_disable.log",
+            vars=[("levels", LOG_LEVELS), ("mode_numbers", MODE_NUMBERS)],
+            body=[
+                "${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config",
+                "${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode",
+                "${mode_number}=    Get From Dictionary    ${mode_numbers}    ${mode}",
+                "${level_number}=    Get Variable Value    ${CF022_LOG_LEVEL}    default=${NONE}",
+                "IF    $level_number is None",
+                "    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli",
+                "    ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc",
+                "    ${level}=    Evaluate    $level_line.split()[0]    modules=builtins",
+                "    ${level_number}=    Get From Dictionary    ${levels}    ${level}",
+                "END",
+                "TRY",
+                "    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0",
+                "    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config",
+                "    IT COMMON - Cli Field Should Equal    ${config}    operationMode    Disable",
+                "    ${start}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start",
+                "    Log    ${start}",
+                "    Should Contain    ${start}    set_agc_control failed",
+                "FINALLY",
+                "    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode ${mode_number}",
+                "    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l ${level_number}",
+                "    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli",
+                "    ${restored}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc",
+                "    Log    The log level of the AGC is back to ${restored}",
+                "END",
+            ],
+        ),
+    ],
+    teardown=[
+        "${level}=    Get Variable Value    ${CF022_LOG_LEVEL}    default=${NONE}",
+        "IF    $level is not None",
+        "    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l ${level}",
+        "END",
+        "${mode}=    Get Variable Value    ${CF022_MODE}    default=${NONE}",
+        "IF    $mode is not None",
+        "    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode ${mode}",
+        "END",
+        "${flag}=    Get Variable Value    ${CF022_CALIB_FLAG}    default=${NONE}",
+        "IF    $flag is not None",
+        "    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag ${flag}",
+        "END",
+    ],
+)
+
+
+# ---------------------------------------------------------------------------
+# CF-023 - the firmware upgrade
+# ---------------------------------------------------------------------------
+S(
+    "CF-023",
+    bench=True,
+    sheet="CUST_FACING",
+    area=SERCOMM_CLI,
+    comment="The firmware upgrade",
+    doc="Upgrade the firmware through the Comcast CLI over HTTP or through the "
+        "Broadcom brcmupgrade CLI (User Guide 11.1, 11.2). The upgrade itself "
+        "is a step of the bench procedure: the suite checks that the image of "
+        "the release is on the server and that the DUT runs it.",
+    cases=[
+        C(
+            "Check that the image of the release is on the firmware server",
+            doc=[
+                "Step 1. Ask the server for the image of the release under test",
+                "Step 2. The server has to answer with the image, the DUT pulls it over HTTP",
+            ],
+            tags=["FILE"],
+            log="1_image.log",
+            body=[
+                "${head}=    IT COMMON - Firmware Image Should Be On Server    ${FW_IMAGE_NEW}",
+                "Log    ${head}",
+            ],
+        ),
+        C(
+            "Read the firmware version of the DUT",
+            doc=[
+                "Step 1. Read the version file of the DUT",
+                "Step 2. Read the version through the clish",
+                "Step 3. The two have to carry the same software version",
+                "Step 4. The version has to be the one of the release under test and not the one of the release before it",
+            ],
+            tags=["CLI", "FILE"],
+            log="2_version.log",
+            vars=[("image", "${FW_IMAGE_NEW}"), ("old_image", "${FW_IMAGE_OLD}")],
+            body=[
+                "${file}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt",
+                "Log    ${file}",
+                "${version}=    Evaluate    $image.split('-')[2]    modules=builtins",
+                "${old_version}=    Evaluate    $old_image.split('-')[2]    modules=builtins",
+                "Should Contain    ${file}    SW_VERSION=${version}",
+                "Should Contain    ${file}    IMAGE_NAME=Viper_LE-CAMP-${version}",
+                "Should Not Contain    ${file}    SW_VERSION=${old_version}",
+                "${clish}=    IT COMMON - Run Fdx Command And Return    show version",
+                "Log    ${clish}",
+                "Should Contain    ${clish}    Software Version",
+                "Should Contain    ${clish}    ${version}",
+            ],
+        ),
+        C(
+            "Check the sockets of the Broadcom CLI",
+            doc=[
+                "Step 1. Check that the three sockets of the Broadcom CLI are there",
+                "Step 2. The alternative of the template is the upgrade through the Broadcom brcmupgrade CLI. Its wrapper prints its prompt only after an extra newline and IT/README.md records that on this firmware it does not print it at all, so the interactive session of the upgrade cannot be driven by the suite.",
+            ],
+            tags=["FILE"],
+            log="3_cliwrapper.log",
+            body=[
+                "${out}=    IT COMMON - Run Dut Command And Return    ls -l /tmp/brcmsystem.sock /tmp/brcmhal.sock /tmp/brcmupgrade.sock",
+                "Log    ${out}",
+                "Should Not Contain    ${out}    No such file",
+            ],
+        ),
+    ],
+)

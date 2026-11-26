@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: The ICS button, pressed three times
 Documentation    CUST_FACING | LED Tests
-...              Press the ICS button three times: back to the default and no ICS LED turns on (User Guide 1.4).
+...              Press the ICS button three times on the bench: back to the default and no ICS LED turns on (User Guide 1.4). The button is a physical one, so the press is a step of the bench procedure and the suite reads the state of the RF board after it. The LED itself is not readable: the DUT does not report the state of the LEDs and the sc_led CLI can only override them. The suite checks that no entry of the attenuation table of the RF board carries the attenuation of one of the two ICS modes any more.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,15 +13,34 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-028-1]Read the state of the LEDs after three presses of the ICS button
+[CF-028-1]Read the state of the RF board after three presses of the ICS button
     [Documentation]
-    ...              Step 1. The ICS button was pressed three times
-    ...              Step 2. Read the attenuation of the RF board
-    [Tags]    CLI
+    ...              Step 1. The ICS button was pressed three times on the bench, every press held for 1 second (User Guide 1.4)
+    ...              Step 2. Read the attenuation table of the RF board
+    ...              Step 3. No entry of the table may carry the attenuation of an ICS mode
+    ...              Step 4. The LED of the ICS and the timeout of the mode are watched by eye
+    [Tags]    CUST_FACING    CLI
     VAR    ${sc_log}    ${case_name}-1_ics_disable.log    scope=TEST
     ${out}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
     Log    ${out}
-    Should Contain    ${out}    US_FDX_OUT_ATT
+    ${names}=    Evaluate    [l.split('=> ')[1].split(' (')[0] for l in $out.splitlines() if '=> ' in l]    modules=builtins
+    ${entries}=    Get Length    ${names}
+    Should Be True    $entries > 0    msg=The attenuation table of the RF board is empty. The answer of the DUT was: ${out}
+    ${volatiles}=    IT COMMON - Get Inline Values    ${out}    volatile
+    ${configs}=    IT COMMON - Get Inline Values    ${out}    config
+    ${volatile_count}=    Get Length    ${volatiles}
+    Should Be Equal As Integers    ${volatile_count}    ${entries}    msg=The attenuation table does not carry the volatile value of every entry. The answer of the DUT was: ${out}
+    ${config_count}=    Get Length    ${configs}
+    Should Be Equal As Integers    ${config_count}    ${entries}    msg=The attenuation table does not carry the configured value of every entry. The answer of the DUT was: ${out}
+    ${offsets}=    Evaluate    [abs(float($volatiles[i].split()[0]) - float($configs[i].split()[0])) for i in range(len($volatiles))]    modules=builtins
+    ${report}=    Evaluate    ['%s: %.2f dB' % (n, o) for n, o in zip($names, $offsets)]    modules=builtins
+    Log    The difference between the volatile value and the configured value of every entry of the table: ${report}
+    ${hit}=    Evaluate    [n for n, o in zip($names, $offsets) if abs(o - 8.0) < 0.05 or abs(o - 16.0) < 0.05]    modules=builtins
+    ${hits}=    Get Length    ${hit}
+    IF    $hits > 0
+        Fail    The ICS is not disabled: ${hit} still carries the attenuation of an ICS mode. The button has to be pressed three times.
+    END
+    Log    No entry of the table carries the attenuation of an ICS mode, the ICS is disabled
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -33,6 +52,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

@@ -8,11 +8,59 @@
 | --- | --- |
 | 模板 | `Viper_LE-CAMP-00.04.006_IT_20261111.xlsx` (Jira DZ300-1757) |
 | 范围 | ASC / ALIGNMENT / CUST_FACING / PAB 四个表，130 个测试项 / 132 行（ASC-003 和 CF-054 在模板里各占两行；CHANGELIST 不在本次范围） |
-| DUT | 现在用 `172.21.48.233`，序列号 `SCMLSA26200016`，HW `06.05`，SW `00.04.006`（2026-11-20 起） |
+| DUT | 用户提供的 cm0 IPv6；2026-11-24 实测序列号 `SCMLSA26200016`，HW `06.05`，SW `00.04.006`，与历史目标 `.233` 一致 |
 | 换过的 DUT | `172.21.48.230` / `SCMLSA2619005A` / HW 06.05 / SW 00.04.006（被别人占用）→ `172.21.48.226` / `SCMLSC25240006` / HW 04.0 / SW 00.04.006ER3（自己复位过两次）→ **`.233`**。模板是照着**正式版 00.04.006 + HW 06.05** 写的，现在这台正好对上 |
-| 工程 | `3_camp/dz1757_autotest/robot_viper`（不入 git） |
+| 工程 | `viper_robot/viper-IT-Robot`（独立 Git 仓库）；旧项目 `dz1757_autotest/robot_viper` 保留作迁移参考 |
 | 工作流 | `AGENT.md`（逐项复核的步骤、生成器怎么用、实机怎么探、不能做的事） |
 | 复核顺序 | 按模板 sheet 顺序：PAB → ALIGNMENT → ASC → CUST_FACING |
+
+## 2026-11-24 新环境配置与本地验证
+
+- 已在本机找到[旧项目配置](../../dz1757_autotest/robot_viper/variables/)和历史
+  `result/`，模板及 User Guide 也已迁移；用户确认当前没有固件源码。
+- 已将旧项目的三个变量文件迁移到本项目 `variables/`，保留原有 SSH 账号和
+  密码，仅将 SSH host 改为用户提供的 cm0 IPv6。文件权限为 `0600`，已确认被
+  Git 忽略。gNMI/gRPC 仍指向 DUT 内部 loopback。旧文件未改动。
+- 目标 IPv6 的路由查询成功，ping 2/2、0% 丢包；已通过 tether 成功 SSH，并
+  以只读 `show version` 和 DUT 内 loopback gNMI
+  `get --path '/amp-identification/serial-number'` 核对设备身份：序列号
+  `SCMLSA26200016`、HW `06.05`、SW `00.04.006`。设备身份与历史台架 `.233`
+  一致。`TETHER_PASSWORD` 只从忽略的变量文件读出并临时传给本次 tether 进程，
+  未保存为 shell 配置或输出。ASC-002 普通重启及恢复出厂后均通过同一 IPv6
+  成功重连。
+  固件服务器、镜像和 CM SNMP 地址也仍需按实际台架核实。
+- 用户允许只读状态核验后，在 ASC-002 测试前通过 tether 查询到 AGC：
+  `Legacy enable=true`、
+  `Fdx enable=false`、`NP input adjust count=3`、`Track eCM power enable=false`；
+  ASC 为 `FreeRun` / `inputInterval=120`，eCM 为 `Operational`，ADU 为
+  `TRACKING`。这是测试前快照；后续按授权完成了完整 ASC-002 序列。
+- 用 DUT 上无参数 `sc_cli set_agc_config`（只显示用法）实测当前 00.04.006
+  的 18 项 ID：`3=LEGACY_FLAG`、`4=FDX_FLAG`、`8=TRACK_ECM_POWER_FLAG`；
+  与 ASC-002 模板的 `3 1` / `8 1` 一致。无参数调用回答
+  `Invalid number of inputs 0` 后打印帮助，是预期用法输出，不是设置失败。
+  User Guide 10.10 的 13 项 ID 表与这个 DUT 版本不一致。
+- ASC-002 完整实现和实机复核已完成，1/1 通过；测试后的 AGC 工厂默认值已
+  核对，详见下方 ASC-002 记录。
+- 已独立重建 `.venv`：Python **3.12.16**、Robot Framework **7.4.2**、
+  RobotCode **2.8.0**、Robocop **9.4.0**；uv **0.13.9** 位于用户目录，
+  未替换系统 Python。VS Code 已安装 RobotCode 扩展；解释器切换工具虽返回
+  成功，Pylance 回读仍为 `/usr/bin/python3`，编辑器切换尚未确认生效。
+  当前 VS Code 打开的是上级 `DZ300-1757`，需在该工作区选择本项目
+  `.venv/bin/python` 并重载确认；终端验证均显式使用项目解释器。
+  PyPI 直连超时，依赖安装使用清华 PyPI 镜像；Python 运行时来自官方 GitHub
+  发布包，并与官方 `SHA256SUMS` 校验一致。
+- 本地回归：unittest **43/43**；RobotCode 全树分析 **154 文件、0 错误**
+  （17 warnings、27 hints）；全树 dry-run **315 项、305 passed、10 skipped、
+  0 failed**。当前 ASC-003 保留两个用例；ASC-004 因北口信号控制 API 尚未实现而
+  保留 `robot:skip`，测试内容仍完整实现。
+  `uv pip check` 确认 50 个已安装包兼容。
+- ASC-002 已完成实机验证。ASC-003 首轮实机为 **1 passed / 1 failed**；失败是
+  FDX=true 设置后重启，CLI 在 120 秒内仍读到 false。后续重跑在删除 AGC 活动
+  文件并启动重启后被会话中断；只读 `show version` 确认 DUT 已重新上线且身份
+  未变，但中断后的 AGC 文件和标志状态尚未核实。详见下方 ASC-003 记录。
+- tether 首次按默认 `~/.ssh/id_rsa` 认证失败；用户明确授权从 DUT 变量配置
+  读取密码并配置 tether。已仅通过子进程环境传入 `TETHER_PASSWORD` 完成版本
+  与序列号读取；未将密码持久化进 shell 配置、命令参数或 Git。
 
 > ⚠️ **2026-11-20 的一个坑**：脚本走的是 `variables/dut_variables.robot` 里的
 > `SSH_DUT_IT`（`.233`），而 tether 的目标在 **shell 的环境变量**里
@@ -65,18 +113,21 @@ markdown 在 `3_camp/okf-bundle`（`chapters/` 是按章切好的文档，`raw/`
   所以「恢复出厂 → 设管理 IP → 重启」这个顺序在实机上做不到——
   重启发生在设 IP 之前。详见下面的「恢复出厂与管理 IP」
 
-- **AGC 配置项编号**：User Guide 第 10 章给的 `set_agc_config <Id>` 表是 13 项，
-  其中 `6 = LEGACY_FLAG`、`7 = FDX_FLAG`、`9 = ACTIVE_AFE_TCP_MONITOR`、
-  `12 = CLIPPING_GUARDRAIL`。但 DUT 上 `sc_cli get_agc_config` 打印的是 **18 个字段**，
-  顺序也不同，按打印顺序数 `4 = Legacy enable`、`5 = Fdx enable`、
-  `9 = NP Clipping Guardrail`。ASC-002 / ASC-003 用的是 DUT 的编号，
-  到那两条时要确认用哪个为准
+- **AGC 配置项编号**：User Guide 10.10 的 13 项 ID 表称
+  `3 = SP_PSETMAX_MARGIN`、`6 = LEGACY_FLAG`、`8 = NP_INPUT_ADJUST_COUNT`、
+  `11 = TRACK_ECM_POWER_FLAG`；当前台架 00.04.006 的
+  `sc_cli set_agc_config` 无参数帮助实测为 18 项，其中
+  `3 = LEGACY_FLAG`、`4 = FDX_FLAG`、`8 = TRACK_ECM_POWER_FLAG`。
+  ASC-002 模板的 `3 1` / `8 1` 与当前 DUT 的用法一致，不能直接套用 User
+  Guide 的 ID 表。项目旧脚本的说明误写 legacy 为 index 4（4 是 FDX）；
+  必须以当前 DUT 的帮助输出为准。
 
 ## 状态取值
 
 | 状态 | 含义 |
 | --- | --- |
 | 未开始 | 还没有逐项复核过 |
+| 核对中 | 正在逐项审阅；此状态不代表已完成或通过 |
 | 已复核 | 已确认目的、步骤、脚本与实测结果 |
 | 跳过 | 模板条目不自动化，理由写在条目里 |
 
@@ -190,49 +241,174 @@ default=`/card0/amp/ampapp_data.json.default`）。
 | ALN-005 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-005/#ALN-005.robot` | 17 | 历史运行有假通过；修复后 profile、RLSP、spectrum 定向实机通过，待完整复测 |
 | ALN-006 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-006/#ALN-006.robot` | 17 | 历史运行有假通过；修复后 profile、RLSP、spectrum 定向实机通过，待完整复测 |
 
-### ASC（39 项，34 项有脚本）
+### ASC（39 项，36 项有脚本）
 
 | ID | 模块 | 脚本 | 用例 | 状态 |
 | --- | --- | --- | --- | --- |
 | ASC-001 | ASC \| CLI Configuration | `IT/ASC/ASC-001/#ASC-001.robot` | 1 | 已复核；.233 实机 1/1 通过，300 s 轮次、重启保持和恢复已验证 |
-| ASC-002 | ASC \| CLI Configuration | `IT/ASC/ASC-002/#ASC-002.robot` | 2 | 未开始 |
-| ASC-003 | ASC \| CLI Configuration | `IT/ASC/ASC-003/#ASC-003.robot` | 4 | 未开始 |
-| ASC-004 | ASC \| OperationMode | `IT/ASC/ASC-004/#ASC-004.robot` | 1 | 已预留北口信号控制接口并跳过；未实测，待接入台架后验证 |
-| ASC-005 | ASC \| OperationMode | `IT/ASC/ASC-005/#ASC-005.robot` | 1 | 已预留北口信号控制接口并跳过；未实测，待接入台架后验证 |
-| ASC-006 | ASC \| OperationMode | `IT/ASC/ASC-006/#ASC-006.robot` | 2 | 未开始 |
+| ASC-002 | ASC \| CLI Configuration | `IT/ASC/ASC-002/#ASC-002.robot` | 1 | 已复核；cm0 IPv6 DUT 实机 1/1 通过，AGC 读回、NP US 调整、重启持久性和工厂默认旗标已验证 |
+| ASC-003 | ASC \| CLI Configuration | `IT/ASC/ASC-003/#ASC-003.robot` | 2 | 包含 AGC 四步流程及 ASC Disable 控制环检查；当前流程未实测 |
+| ASC-004 | ASC \| OperationMode | `IT/ASC/ASC-004/#ASC-004.robot` | 1 | 测试内容已实现；北口信号控制 API 未实现，按预期保留 `robot:skip`；未实测 |
+| ASC-005 | ASC \| OperationMode | `IT/ASC/ASC-005/#ASC-005.robot` | 1 | 按表格检查北口信号改变后 ATT0 数值变化；接口未实现，按预期 `robot:skip`；未实测 |
+| ASC-006 | ASC \| OperationMode | `IT/ASC/ASC-006/#ASC-006.robot` | 2 | 全自动用例已复核；覆盖 Disable→FreeRun 与 Monitor→Disable→FreeRun，失败时恢复 FreeRun；仅做本地验证，未实测 DUT |
 | ASC-007 | ASC \| Config/Target Data save | `IT/ASC/ASC-007/#ASC-007.robot` | 1 | 已复核；.233 实机 1/1 通过，配置持久化、服务重启及恢复已验证 |
 | ASC-008 | ASC \| Config/Target Data save | `IT/ASC/ASC-008/#ASC-008.robot` | 1 | 已复核；.233 实机 1/1 通过，完成自动标定并核对快照重启持久化 |
 | ASC-009 | ASC \| Config/Target Data save | `IT/ASC/ASC-009/#ASC-009.robot` | 1 | 已复核；.233 实机 1/1 通过，核对快照转储字段及频谱 bin 数 |
-| ASC-010 | ASC \| Config/Target Data clear | `IT/ASC/ASC-010/#ASC-010.robot` | 1 | 未开始 |
+| ASC-010 | ASC \| Config/Target Data clear | `IT/ASC/ASC-010/#ASC-010.robot` | 1 | 按表格实现全自动标定、快照清除及检查；仅本地验证，未实测 DUT |
 | ASC-011 | ASC \| Config/Target Data clear | `IT/ASC/ASC-011/#ASC-011.robot` | 1 | 未开始 |
-| ASC-015 | ASC \| Algorithm flowchart | `IT/ASC/ASC-015/#ASC-015.robot` | 2 | 未开始 |
-| ASC-016 | ASC \| Algorithm flowchart | `IT/ASC/ASC-016/#ASC-016.robot` | 1 | 未开始 |
-| ASC-017 | ASC \| Interval | `IT/ASC/ASC-017/#ASC-017.robot` | 2 | 未开始 |
-| ASC-018 | ASC \| Interval | `IT/ASC/ASC-018/#ASC-018.robot` | 2 | 未开始 |
-| ASC-019 | ASC \| Interval | `IT/ASC/ASC-019/#ASC-019.robot` | 2 | 未开始 |
-| ASC-020 | ASC \| Interval | `IT/ASC/ASC-020/#ASC-020.robot` | 1 | 已复核；.233 实机 1/1 通过，周期和关闭时遥测写入已验证 |
-| ASC-021 | ASC \| Temperature compensation | `IT/ASC/ASC-021/#ASC-021.robot` | 1 | 未开始 |
-| ASC-023 | ASC \| Telemetry | `IT/ASC/ASC-023/#ASC-023.robot` | 1 | 未开始 |
-| ASC-026 | ASC \| Clipping Monitor | `IT/ASC/ASC-026/#ASC-026.robot` | 1 | 未开始 |
-| ASC-027 | ASC \| Clipping Monitor | `IT/ASC/ASC-027/#ASC-027.robot` | 1 | 未开始 |
+| ASC-015 | ASC \| Algorithm flowchart | `IT/ASC/ASC-015/#ASC-015.robot` | 1 | 检查 SP DS 调整、原始正常衰减值和新增遥测；台架接口未实现，`robot:skip`；未实测 |
+| ASC-016 | ASC \| Algorithm flowchart | `IT/ASC/ASC-016/#ASC-016.robot` | 1 | 按用户确认仅检查 eCM 在线分支；北口和 eCM 控制接口未实现，`robot:skip`；未实测 |
+| ASC-017 | ASC \| Interval | `IT/ASC/ASC-017/#ASC-017.robot` | 1 | 已实现 120/300 s 定时日志间隔检查及恢复；仅短周期设备观察和本地模拟，完整脚本待实测 |
+| ASC-018 | ASC \| Interval | `IT/ASC/ASC-018/#ASC-018.robot` | 1 | 已实现 600/900 s 定时日志间隔检查及恢复；仅短周期设备观察和本地模拟，完整脚本待实测 |
+| ASC-019 | ASC \| Interval | `IT/ASC/ASC-019/#ASC-019.robot` | 1 | 已实现 900 s 对齐、未提交衰减及提交检查；北口接口未实现，`robot:skip`；仅短周期设备观察和本地模拟 |
+| ASC-020 | ASC \| Interval | `IT/ASC/ASC-020/#ASC-020.robot` | 1 | 增加连续两次周期 ±5 s 检查；旧版实机通过，新版仅短周期设备观察和本地模拟 |
+| ASC-021 | ASC \| Temperature compensation | `IT/ASC/ASC-021/#ASC-021.robot` | 1 | 已实现 eCM tracking 开关控制温补日志的检查；依据表格历史日志，仅本地模拟，待实机验证 |
+| ASC-023 | ASC \| Telemetry | `IT/ASC/ASC-023/#ASC-023.robot` | 1 | 按用户要求跳过；去重规则不明确，gNMI 和新记录检查未实现 |
+| ASC-026 | ASC \| Clipping Monitor | `IT/ASC/ASC-026/#ASC-026.robot` | 1 | 检查新增 clipping 日志及遥测；台架接口未实现，跳过且未实测 |
+| ASC-027 | ASC \| Clipping Monitor | `IT/ASC/ASC-027/#ASC-027.robot` | 1 | 检查两次 guardrail 告警字段；台架接口未实现，跳过且未实测 |
 | ASC-028 | ASC \| Control & Status | `IT/ASC/ASC-028/#ASC-028.robot` | 1 | 已复核；.233 实机 1/1 通过，停止、恢复和禁用时拒绝均已验证 |
-| ASC-029 | ASC \| Control & Status | `IT/ASC/ASC-029/#ASC-029.robot` | 1 | 已预留北口信号接口并跳过；未实测，待接入台架后验证 |
+| ASC-029 | ASC \| Control & Status | `IT/ASC/ASC-029/#ASC-029.robot` | 2 | 模式切换分支自动化；latch 分支按用户要求跳过，北口接口待接入；新版未实测 |
 | ASC-030 | ASC \| Control & Status | `IT/ASC/ASC-030/#ASC-030.robot` | 1 | 已实现；.233 实测失败：轮次计数 1 → 1，不符合模板累加要求 |
-| ASC-031 | ASC \| Gating | `IT/ASC/ASC-031/#ASC-031.robot` | 2 | 未开始 |
-| ASC-032 | ASC \| Gating | `IT/ASC/ASC-032/#ASC-032.robot` | 2 | 未开始 |
-| ASC-033 | ASC \| Gating | `IT/ASC/ASC-033/#ASC-033.robot` | 1 | 未开始 |
-| ASC-034 | ASC \| Robustness | `IT/ASC/ASC-034/#ASC-034.robot` | 1 | 未开始 |
-| ASC-035 | ASC \| Robustness | `IT/ASC/ASC-035/#ASC-035.robot` | 1 | 未开始 |
-| ASC-036 | ASC \| Robustness | `IT/ASC/ASC-036/#ASC-036.robot` | 1 | 未开始 |
-| ASC-037 | ASC \| Robustness | `IT/ASC/ASC-037/#ASC-037.robot` | 1 | 未开始 |
+| ASC-031 | ASC \| Gating | `IT/ASC/ASC-031/#ASC-031.robot` | 2 | 已编写 MGC 抢占、间隔观察及恢复；拒绝 Notice 单独跳过，未实测 |
+| ASC-032 | ASC \| Gating | `IT/ASC/ASC-032/#ASC-032.robot` | 2 | 已编写 PAB pending/完成时状态检查；指定 Notice 单独跳过，未实测 |
+| ASC-033 | ASC \| Gating | `IT/ASC/ASC-033/#ASC-033.robot` | 2 | 已编写 flag、快照清除和 AUTO 标定恢复；无 store 的 CRIT 分支单独跳过，未实测 |
+| ASC-034 | ASC \| Robustness | `IT/ASC/ASC-034/#ASC-034.robot` | 1 | 已编写三次重启及配置、快照、RF 衰减持久化检查；未实测 |
+| ASC-035 | ASC \| Robustness | `IT/ASC/ASC-035/#ASC-035.robot` | 1 | 已编写损坏配置的关闭重写检查及失败备份恢复；本地模拟，未实测 |
+| ASC-036 | ASC \| Robustness | `IT/ASC/ASC-036/#ASC-036.robot` | 1 | 按用户要求跳过，自动断电上电接口不可用 |
+| ASC-037 | ASC \| Robustness | `IT/ASC/ASC-037/#ASC-037.robot` | 1 | 已编写快照丢失日志及 AUTO 标定恢复；本地检查，未实测 |
 | ASC-038 | ASC \| GRPC Configuration Service | `IT/ASC/ASC-038/#ASC-038.robot` | 1 | 已复核；.233 实机 1/1 通过，gRPC 和 CLI 的全部配置字段及恢复已核对 |
 | ASC-039 | ASC \| AGC with FDX Enablement (Workaround) | `IT/ASC/ASC-039/#ASC-039.robot` | 3 | 未开始 |
-| ASC-012 | ASC \| Algorithm flowchart | — | — | 跳过（需要物理测试台，不自动化） |
-| ASC-013 | ASC \| Algorithm flowchart | `IT/ASC/ASC-013/#ASC-013.robot` | 1 | 已预留北口信号接口并跳过；未实测，待接入台架后验证 |
-| ASC-014 | ASC \| Algorithm flowchart | — | — | 跳过（需要物理测试台，不自动化） |
-| ASC-022 | ASC \| Temperature compensation | — | — | 跳过（需要物理测试台，不自动化） |
-| ASC-024 | ASC \| Simulation | — | — | 跳过（需要物理测试台，不自动化） |
-| ASC-025 | ASC \| Simulation | — | — | 跳过（需要物理测试台，不自动化） |
+| ASC-012 | ASC \| Algorithm flowchart | `IT/ASC/ASC-012/#ASC-012.robot` | 1 | 已实现瞬态轮次、步长和对应遥测检查；北口接口未实现，保留 `robot:skip`；仅本地模拟，未实测 DUT |
+| ASC-013 | ASC \| Algorithm flowchart | `IT/ASC/ASC-013/#ASC-013.robot` | 1 | 检查越界调整、RF 变化、边界及恢复；接口未实现，`robot:skip`；未实测 |
+| ASC-014 | ASC \| Algorithm flowchart | `IT/ASC/ASC-014/#ASC-014.robot` | 1 | 检查低功率日志、RF 标定值及 ON_HOLD；按用户确认恢复时检查 TRACKING；接口未实现，`robot:skip`；未实测 |
+| ASC-022 | ASC \| Temperature compensation | `IT/ASC/ASC-022/` | — | 按用户要求跳过，保留本地空目录；Git 不跟踪空目录 |
+| ASC-024 | ASC \| Simulation | — | — | 按用户要求跳过；SP DS replay 报告预期与历史日志冲突 |
+| ASC-025 | ASC \| Simulation | `IT/ASC/ASC-025/#ASC-025.robot` | 1 | 录制及回放流程待台架接口和实机验证；跳过；AUTO 标定会改变标定状态 |
+
+### ASC-002 — 初步核对与实机验证（2026-11-24）
+
+**测试项目的目的**：通过 `sc_cli` 启用 Legacy AGC 和 eCM power tracking，
+读回配置，并验证下一轮 NP US 调整和重启后的持久性。
+
+**模板步骤**：PAB 和 calibration 完成后，先运行 `sc_log_cli -z 20 -l 7`；
+再用 `sc_cli set_agc_config 3 1` 启用 Legacy、用 `sc_cli set_agc_config 8 1`
+启用 eCM tracking，`get_agc_config` 比对；重启并读回；最后做 Factory reset
+并再次读回。Expected Output 明确描述了 Step 3 的读回与 NP US 下一轮调整，
+以及 Step 4 的重启持久性，**没有给出 Step 5 Factory reset 的判定**。
+
+**编号已由当前 DUT 的只读输出确认**：User Guide 10.10 的 13 项 ID 表把 3
+定义为 `SP_PSETMAX_MARGIN`，8 定义为 `NP_INPUT_ADJUST_COUNT`；但当前设备上
+运行无参数的 `sc_cli set_agc_config` 只显示用法，没有写值，列出 18 项：
+3=`LEGACY_FLAG`、4=`FDX_FLAG`、8=`TRACK_ECM_POWER_FLAG`。因此模板的 3/8
+在这台 SW 00.04.006 设备上分别对应预期的 Legacy / eCM tracking；旧脚本
+“index 4”的描述有误，命令中的参数则正确。
+
+**实机只读结果（cm0 IPv6；序列号 SCMLSA26200016）**：
+
+| 命令 | 结果 | 用时 |
+| --- | --- | --- |
+| `sc_cli get_agc_config` | Legacy=true；FDX=false；NP input adjust count=3；Track eCM power=false | 0.231 s |
+| `sc_cli get_asc_config` | FreeRun；inputInterval=120；inputPowerTransientThreshold=0.5 | 0.226 s |
+| `sc_amphal_cli get_ecm_status` | Operational | 0.229 s |
+| `sc_cli get_adu_status` | `state=1 name=TRACKING` | 0.221 s |
+| `sc_cli set_agc_config`（无参数，仅帮助） | `Invalid number of inputs 0` 后列出当前设备 18 项 ID；未写值 | 未单独计时 |
+
+**初始生成源的问题，现已修复**：原两用例没有正确恢复真实旗标值，也没有断言
+写入结果；恢复用例固定写 0，Legacy 描述错写为 index 4，且模板中的重启与
+Factory reset 未实现、suite 没有 `BENCH` tag。现由生成源改为一个完整、独立的
+bench 用例：检查前置条件，设置并读回 index 3/8，以 journal cursor 验证新一轮
+NP US legacy ATT 调整，普通重启后核对持久性；无论中途断言是否失败，写入后
+都会在 `FINALLY` 执行 factory reset，核对工厂默认旗标并恢复测试前日志等级。
+源文件为 `IT/_generator/sheet_asc.py`，生成输出为
+`IT/ASC/ASC-002/#ASC-002.robot`，未直接编辑生成文件。
+
+**恢复出厂路径**：用户确认目标是预置 factory 配置，不保留测试前的用户配置；
+并授权在序列号 `SCMLSA26200016` 的 DUT 上执行完整 ASC-002。用户指出当前源码
+中的 `restore factory config` 调用 calib reset，各模块分别从下列默认文件恢复：
+calib reset，各模块分别从下列默认文件恢复：
+
+| 配置 | 当前源码指定的默认文件 | 此 DUT 只读检查 |
+| --- | --- | --- |
+| AGC / ASC | `/card0/amp/agc_data.json.default` | 存在 |
+| AMP（含管理 IP） | `/card0/amp/ampapp_data.json.default` | 存在 |
+| RF board | `/mnt/sc_nonvol/rfboard_data.json.default` | 存在 |
+
+`/mnt/sc_nonvol/agc_data.json` 当前也存在。DUT 的
+`/usr/bin/reset.sh` 会向本机 gNMI 发送 `RESET_FACTORY`。用户特别说明 RF
+board reset 保留部分原字段，不是全量覆盖。先前查询缺失的
+`/mnt/sc_factory/*.json.factory` 文件并不是用户指出的当前源码恢复源；此前据此
+判定 reset 无法恢复配置的结论不适用于用户描述的实现，已更正。DUT 固件行为
+不能仅凭默认文件存在推定；本次实际 reset 后以 DUT 读回作为判定。
+
+**实机测试前置状态**：PAB `Completed=Yes`，calibration-required flag=false，
+eCM operational；NP US FSM enabled、Idle。原日志等级为 INFO。AGC 起始旗标为
+Legacy=true、eCM tracking=false；默认 JSON 的两个目标旗标均为 false。
+
+**实机结果**：`result/asc002_20261124_run1/`，RobotCode 结果 **1 test, 1
+passed, 0 failed**，耗时 10 分 32 秒。
+
+1. `sc_cli set_agc_config 3 1` 与 `8 1` 均成功；CLI 读回 Legacy=true、
+   Track eCM power=true。
+2. 设置后 journal 出现新的
+   `[NpUs][Adjust] legacy ATT adjustment complete`，实际调整为
+   `total=2.00 (requested 2.00)`。
+3. 普通 `reset` 后 boot ID 改变，两个旗标仍为 true。DUT 在重启窗口内有数次
+   SSH/gNMI 尚未就绪的重试，最终重连和持久性检查通过。
+4. `restore factory config` 再次重启；其后 CLI 读回 Legacy=false、
+   Track eCM power=false，与 `/card0/amp/agc_data.json.default` 及活动
+   `/mnt/sc_nonvol/agc_data.json` 的两个字段一致。测试恢复了原 INFO 日志等级。
+5. 最终只读核对：同一 IPv6 可用，eCM operational；PAB 为
+   FREERUN/DONE，calibration-required flag=true，NP US FSM disabled/Idle。
+   这些为恢复出厂后的实测状态；本项只验证了 AGC 两个默认旗标，不据此推断
+   AMP 或 RF board 的其他字段全部恢复。
+
+本次结果在连接日志中发现过 SSH 配置对象含凭据的问题；已将本次结果文件中的
+凭据值脱敏，并在 `ViperSSH` / `ViperGnmi` 连接日志中加入 password redaction，
+新增单测覆盖两个入口。若本次会话的运行记录可能被非授权人员访问，建议轮换该
+连接凭据；凭据未写入源码或脱敏后的结果文件。
+
+### ASC-003 — AGC reset 与 ASC Disable（2026-11-24）
+
+**测试项目的目的**：验证活动 AGC 配置文件删除后的恢复、FDX flag 的修改和普通
+重启持久性，以及执行 AGC reset 后恢复工厂默认值；同时验证 ASC Disable 能停止
+控制环并阻止新的 AGC 调整。模板因编号错乱将两个内容块都标为 ASC-003，当前按
+用户确认将它们作为同一 suite 的两个独立用例。
+
+**当前脚本流程（仅本地修改，未实机执行）**：生成器输出 2 个独立用例。AGC 用例
+先执行整机 `restore factory config` 并等待重启；随后删除
+`/mnt/sc_nonvol/agc_data.json`，执行 `sync; sleep 5; reboot`，验证文件及默认
+FDX flag 自动恢复；再通过 `debug sc_cli` 执行 get/set/get，检查活动 JSON，
+重启后复核持久性；最后执行 `debug sc_cli reset_agc_config`，按模板断言活动文件
+立即不存在，再重启并核对文件恢复及 FDX 工厂默认值。PAB/校准前置流程在整机恢复
+出厂后、删除活动文件前完成，之后不在验证重启前插入可能重建文件或改变状态的
+前置操作。默认 flag 从 `/card0/amp/agc_data.json.default` 读取。若中间持久性断言
+失败，流程仍继续执行 reset 和最终默认值检查。ASC Disable 用例先确保 PAB/calibration
+就绪且处于 FreeRun，记录 FSM 轮次和 RF `last_set`，然后禁用 ASC；检查停止日志、
+FSM 状态、AGC start 被拒绝、轮次不再增加且 RF 未变化，最后恢复 FreeRun。前置流程
+按用户要求主动确保 PAB、calibration-required flag 和校准状态；自动校准会改变台架状态。
+
+**旧版流程首轮实机结果**：`result/asc003_233/`，当时的 2 项用例 **1 passed / 1 failed**，
+总耗时 19 分 27 秒。前置自动校准耗时约 2 分 57 秒。
+
+1. 删除活动文件并重启后，默认 FDX 为 false；设置 `sc_cli set_agc_config 4 1`
+   后 CLI 与活动 JSON 都读到 true。
+2. 随后的普通重启中，PAB/calibration 前置流程完成，但
+   `sc_cli get_agc_config` 在 120 秒内仍读到 `Fdx enable: false`，因此 FDX 持久性
+   检查失败。该次失败发生在活动 JSON 的重启后核验之前，不能据此断定 JSON 是否
+   保持 true。
+3. 失败清理执行 `sc_cli reset_agc_config`，并核对活动 JSON 与 CLI 回到默认
+   `fdx_flag=false`；ASC Disable 用例通过，最后恢复 FreeRun。
+4. 为让失败后的测试继续跑完 reset/default 步骤，启动了单项补跑；会话在删除
+   活动 AGC 文件并发起重启后中断。之后只读 `show version` 确认 DUT 为
+   `SCMLSA26200016`、HW `06.05`、SW `00.04.006` 且已启动，但该补跑后的 AGC
+   文件/旗标状态没有核实，也没有完成剩余步骤。
+
+**结论**：旧版实测中 ASC Disable 内容块通过；AGC 内容块发现 FDX flag 普通重启后
+未能从 CLI 读回 true，且 reset 后再次重启的检查尚未完成。当前 AGC 流程已按用户
+最新步骤修订，尚未实测；整体仍不能标记为通过。按用户要求，后续只做本地生成、
+静态分析和 dry-run，整体实机验证留到后续测试。已有 DUT 记录指出
+`reset_agc_config` 后文件曾被截断而非删除；当前脚本仍按模板的“reset 后文件不
+存在”预期断言，并继续执行重启及默认值检查，以便明确暴露固件与模板之间的差异。
 
 ### ASC-007 — ASC saves agc_data.json in nonvol（2026-11-23）
 
@@ -262,7 +438,45 @@ Genesis、FDX 未启用，`fdx_path_gain_cal` 为 0 bins。设备源码允许无
 FDX 启用时必须非空。该改动也应用于 ASC-009 的快照比较，本地模拟覆盖两种
 状态；完整 FDX 状态的实机回归仍待执行。两次实测均重新标定，未恢复出厂。
 
-### ASC-020 — Telemetry persist interval（2026-11-23）
+### ASC-017～020 — Interval 日志观察与脚本
+
+经用户授权在 `SCMLSA26200016`、`00.04.006` 上短暂修改配置：
+
+- `inputInterval=10` 的 `ArmNpDsTimer` 日志相邻约 10 s；
+  `outputInterval=30` 的 `ArmSpDsTimer` 日志相邻约 30 s。
+- RF notify 设为 30 s 时，首次日志显示离启动时间对齐的下一边界仅 1 s；
+  后续边界依次为 uptime 81420、81450、81480、81510 s。
+  三个到期日志均为 `RF commit (commit period ended): nothing adjusted since the last commit`，
+  因而没有观察到待提交调整的实际提交；原 notify 配置已恢复。
+- 遥测 interval 设为 30 s 并重启一次 `sc-asc` 后，INFO 日志 uptime
+  83057.392、83087.414、83117.435，周期约 30 s。恢复配置后等待了已排程的短周期。
+- 最终核对 FreeRun、input 120、output 600、RF notify 86400、telemetry 86400、
+  日志级别 INFO、服务 active；遥测 CLI 和持久配置一致。
+
+用户确认周期容差为 ±5 s。017/018 读取 syslog 中的新日志，以 uptime
+比较完整周期；较早的重新 armed 不当作正常周期，等待新的完整周期。日志
+轮转或截断明确失败。019 的首次等待依照启动时间对齐，不假设完整 900 s；
+北口接口未实现，仍标记 `robot:skip`；有调整时的提交日志格式尚未实测。
+020 检查两个周期写入的时间和文件
+mtime，再检查关闭写入。运行 020 会重启服务两次，应避免短时间重复运行。
+020 要求开始前服务为 active；若测试期间重启使服务进入 failed，清除失败
+状态并尝试启动，再恢复配置；此恢复路径目前仅本地模拟。
+以上设备观察不是完整脚本实测；017/018 的表格周期和 019 的 RF 提交仍待实机验证。
+
+### ASC-021 — Legacy US 温补流程控制
+
+依据表格历史日志：tracking=false 时，NP DS 温补摘要前出现
+`DEBUG CalculateFdxLegacyAtt - TempComp S16`；tracking=true 时温补摘要仍出现，
+但该计算日志不出现。设备只读状态为 FreeRun、inputInterval 120、
+tracking=false、日志 INFO，未为此项生成新设备日志。
+
+脚本要求 FreeRun 和 TRACKING，依次设置 tracking=false/true 并读回；每个
+阶段在新 syslog 观察窗口至少等待一个 inputInterval，再以两条 NP DS 温补
+摘要界定完整轮次，检查计算日志出现或缺失。首次摘要之前的日志视为切换
+过渡，不用于判断；测试后恢复原 tracking 和日志级别。开启 tracking 可能
+调整上行 ATT3/ATT6，仅恢复开关不能保证撤销 RF 调整。完整脚本尚未实机运行。
+
+### ASC-020 — Telemetry persist interval 旧版实测（2026-11-23）
 
 设置间隔 60 s，重启服务并验证周期写入、再重启验证关闭时写入及日志，最后
 恢复原值。`result/asc020_233_retry_20261123/` 实机 **1/1 通过**；
@@ -310,6 +524,20 @@ ON_HOLD 及恢复后 TRACKING 的核对，并在退出时恢复信号和原模�
 信号接口，暂按 ASC-013 的相对标定基准 -6 dB；接口未接入，整项标记跳过，
 仅做本地 dry-run，信号幅度与断言均未实机验证。
 
+### ASC-029、031～037 — 自动流程更新（2026-11-25）
+
+029 拆出 OFF/TRACKING 自动分支；latch 分支及 036 断电用例按用户要求跳过。
+031 用 RF board 写入取得 MGC 控制，观察一个输入间隔，恢复衰减并等待 MGC
+超时；不能替换为 `set_msc_controller`，手册注明该命令无效。032 重跑 PAB，
+检查 pending 时循环关闭、完成后恢复。033 置标定标志、验证快照清除后执行
+AUTO 标定；失败时不强行清标志。034 三次重启并核对配置、快照和 RF 衰减。
+035 构造无效 JSON 并检查服务关闭时重写；失败时保留唯一备份并尝试停服务恢复。
+037 核对无快照日志并重新标定；标定开始后失败时保留备份，避免盲目覆盖新状态。
+
+033 无 store 的 CRIT 分支、031 的拒绝 Notice、032 的 PAB pending Notice 尚未
+实现可靠判定，见 `unfinished_tests/README.md`。032 PAB 及 033/037 标定可能
+改变设备 RF 和标定状态，不能声称恢复原值；本轮没有连接或操作设备。
+
 ### ASC-009 — ASC dump the saved snapshot（2026-11-23）
 
 在 `.233` 完整自动标定恢复后测试；校准四阶段均为 ALIGNED，校准标志为 false，
@@ -342,15 +570,17 @@ TCP、pilot 表、13 项 RF 状态和五类频谱的 bin 数；无快照或字�
 FreeRun、inputInterval=120、阈值=0.5、第三 pilot=1095000000、日志级别 INFO，
 校准标志 false，NP DS enabled=true。
 
-### ASC-004 / ASC-005 — ASC FreeRun / Monitor（2026-11-23）
+### ASC-004 / ASC-005 — ASC FreeRun / Monitor（2026-11-24）
 
-已预留北口信号变化及恢复接口 `IT ASC EXTERNAL - Set North Port Input Delta`
-和 `IT ASC EXTERNAL - Restore North Port Signal`，未接入台架时明确失败。
-用例标记为 `robot:skip`，不会执行套件初始化或设备操作。其余步骤编写了标定与
-PAB 前置检查、FreeRun 状态和 ADU 检查、NP DS 轮次及 RF 衰减变化检查，并在
-退出时恢复信号和原 operation mode。ASC-005 复用接口，检查 Monitor 模式下的
-NP DS 决策日志和 RF 配置未变化，并恢复日志级别。两项仅做 dry-run；**未在实机
-或接入仪表验证**。
+ASC-004 的 `IT ASC EXTERNAL - Set North Port Input Delta` 和
+`IT ASC EXTERNAL - Restore North Port Signal` 是预留给未来北口输入控制 API 的接口，
+当前实现明确失败；用例按预期带 `robot:skip`，因此不会执行测试体。其余测试逻辑已
+实现：检查校准快照、PAB 前置条件、FreeRun、启动日志（原模式为 Disable 时）、
+FSM/ADU 状态、NP DS 轮次及 RF 衰减变化，并在退出时恢复信号和原 operation mode。
+等外部 API 接入并验证后，再去掉 `robot:skip`。ASC-005 按表格设置 Monitor、
+记录 ATT0 数值、改变北口输入，等待一个 inputInterval 后确认数值变化；不额外检查日志、
+`last_set` 或 `config`。它同样保留 `robot:skip`。
+ASC-004 目前只做本地分析和 dry-run；**没有执行人工信号变化，也没有实机验证**。
 
 ### ASC-013 — NP DS FirstOutRange（2026-11-23）
 

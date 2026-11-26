@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Set the AGC configuration and read it back
 Documentation    ASC | CLI Configuration
-...              Verify that the AGC tuning configuration can be set and read back over sc_cli. The reboot and the factory reset are steps of the bench procedure.
+...              Set the Legacy and eCM tracking flags, verify the next NP US adjustment and persistence across reboot, then verify the factory-default flags.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,34 +13,88 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[ASC-002-1]Enable the legacy flag and the eCM tracking of the AGC
+[ASC-002-1]Set AGC flags and verify adjustment, reboot, and factory reset
     [Documentation]
-    ...              Step 1. Read the AGC configuration
-    ...              Step 2. Set the legacy flag (index 4) and the eCM tracking (index 8)
-    ...              Step 3. Read the configuration back and check both flags
-    [Tags]    CLI    WRITE
+    ...              Step 1. Verify PAB, calibration, eCM, and NP US prerequisites
+    ...              Step 2. Set Legacy (index 3) and eCM tracking (index 8), then read back
+    ...              Step 3. Verify that a new NP US legacy adjustment completes
+    ...              Step 4. Reboot and verify that both flags persist
+    ...              Step 5. Restore factory configuration and verify the default flags
+    [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_agc_config.log    scope=TEST
+    VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+    ${pab}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status
+    IT COMMON - Cli Field Should Equal    ${pab}    Completed    Yes
+    ${calib}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
+    Should Contain    ${calib}    flag: false
+    ${cm}=    IT COMMON - Run Dut Command And Return    sc_cli get_snmp_cm_status
+    Should Contain    ${cm}    eCM is OPERATIONAL
+    ${fsm}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_us
+    IT COMMON - Cli Field Should Equal    ${fsm}    fsm    NpUs
+    IT COMMON - Cli Field Should Equal    ${fsm}    enabled    true
+    IT COMMON - Cli Field Should Equal    ${fsm}    running_status    Idle
     ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
-    ${legacy_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 3 1
-    ${ecm_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 8 1
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
-    Log    ${after}
-    Should Contain    ${after}    Legacy enable: true
-    Should Contain    ${after}    Track eCM power enable: true
-
-[ASC-002-2]Put the original AGC configuration back
-    [Documentation]
-    ...              Step 1. Read the values that were in place before the case
-    ...              Step 2. Put the legacy flag and the eCM tracking back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_restore.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
-    ${legacy}=    IT COMMON - Get Cli Field    ${before}    Legacy enable
-    ${ecm}=    IT COMMON - Get Cli Field    ${before}    Track eCM power enable
-    ${legacy_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 3 0
-    ${ecm_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 8 0
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
-    Log    ${after}
+    Log    ${before}
+    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
+    ${level}=    Evaluate    $level_line.split()[0]
+    ${level_number}=    Get From Dictionary    ${levels}    ${level}
+    ${factory_json}=    IT COMMON - Run Dut Root Command And Return    jq -Mce '[.. | objects | select(has("legacy_flag") and has("track_ecm_flag"))] | select(length == 1) | .[0] | {legacy_flag,track_ecm_flag}' /card0/amp/agc_data.json.default
+    ${factory}=    Evaluate    json.loads($factory_json)    modules=json
+    ${factory_legacy_value}=    Get From Dictionary    ${factory}    legacy_flag
+    ${factory_track_value}=    Get From Dictionary    ${factory}    track_ecm_flag
+    ${factory_legacy}=    Evaluate    str($factory_legacy_value).lower()
+    ${factory_track}=    Evaluate    str($factory_track_value).lower()
+    ${factory_reset_started}=    Set Variable    ${False}
+    TRY
+        ${factory_reset_started}=    Set Variable    ${True}
+        ${debug}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l 7
+        ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+        ${debug_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
+        Run Keyword And Continue On Failure    Should Start With    ${debug_level}    DEBUG
+        ${cursor}=    IT COMMON - Read Journal Cursor
+        ${legacy_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 3 1
+        Run Keyword And Continue On Failure    Should Contain    ${legacy_set}    set_agc_config...success
+        ${ecm_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 8 1
+        Run Keyword And Continue On Failure    Should Contain    ${ecm_set}    set_agc_config...success
+        ${agc_fields}=    Create List    Legacy enable=true    Track eCM power enable=true
+        ${read_status}    ${after}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Cli Fields    sc_cli get_agc_config    ${agc_fields}    timeout=120    interval=5
+        Run Keyword And Continue On Failure    Should Be Equal    ${read_status}    PASS    msg=AGC flags did not read back after setting them: ${after}
+        IF    $read_status == 'PASS'
+            Log    ${after}
+        END
+        ${journal_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
+        ${adjust_status}    ${adjust_log}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    [NpUs][Adjust] legacy ATT adjustment complete    timeout=1800    interval=10
+        Run Keyword And Continue On Failure    Should Be Equal    ${adjust_status}    PASS    msg=No new NP US legacy ATT adjustment completed: ${adjust_log}
+        IF    $adjust_status == 'PASS'
+            Log    ${adjust_log}
+        END
+        ${boot_id}=    IT ASC - Get DUT Boot ID
+        Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset
+        Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
+        ${reboot_status}    ${after_reboot}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Cli Fields    sc_cli get_agc_config    ${agc_fields}    timeout=120    interval=5
+        Run Keyword And Continue On Failure    Should Be Equal    ${reboot_status}    PASS    msg=AGC flags did not persist across reboot: ${after_reboot}
+        IF    $reboot_status == 'PASS'
+            Log    ${after_reboot}
+        END
+    FINALLY
+        IF    $factory_reset_started
+            Wait Until Keyword Succeeds    900s    10s    IT COMMON - Wait For Dut To Come Back    timeout=20    interval=5
+            ${factory_boot_id}=    IT ASC - Get DUT Boot ID
+            Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    restore factory config    timeout=30
+            Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${factory_boot_id}
+            ${factory_fields}=    Create List    Legacy enable=${factory_legacy}    Track eCM power enable=${factory_track}
+            ${factory_status}    ${factory_after}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Cli Fields    sc_cli get_agc_config    ${factory_fields}    timeout=120    interval=5
+            Run Keyword And Continue On Failure    Should Be Equal    ${factory_status}    PASS    msg=AGC factory defaults did not read back: ${factory_after}
+            IF    $factory_status == 'PASS'
+                Log    ${factory_after}
+            END
+            ${restore_log}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l ${level_number}
+            ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+            ${restored_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
+            Run Keyword And Continue On Failure    Should Start With    ${restored_level}    ${level}
+        END
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -52,6 +106,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

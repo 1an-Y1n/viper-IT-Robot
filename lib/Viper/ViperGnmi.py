@@ -13,6 +13,8 @@ from robot.api import logger
 import robot.utils.asserts
 from robot.libraries.BuiltIn import BuiltIn
 
+from ViperLogUtils import redact_ssh_setting
+
 
 class ViperGnmi(object):
     """ViperGnmi is a Robot Framework test library for driving gNMI against the Viper eAMP.
@@ -245,7 +247,8 @@ class ViperGnmi(object):
         | Connect | ssh_setting=${SSH_GNMI_CLIENT} | gnmi_setting=${GNMI_DUT_EAMP} |
         | Connect | ssh_setting=${SSH_GNMI_CLIENT} | gnmi_setting=${GNMI_DUT_EAMP} | main_log_name=gnmi.log |
         """
-        arg_info = f"ssh_setting={ssh_setting}, gnmi_setting={gnmi_setting}, main_log_name={main_log_name}"
+        safe_ssh_setting = redact_ssh_setting(ssh_setting)
+        arg_info = f"ssh_setting={safe_ssh_setting}, gnmi_setting={gnmi_setting}, main_log_name={main_log_name}"
         logger.write(f"[Arguments]: {arg_info}", 'INFO')
         logger.console(f"\n\tViperGnmi - Connect : {arg_info}")
 

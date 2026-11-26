@@ -16,14 +16,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [CF-034-1]Read the capabilities of the gNMI server
     [Documentation]
     ...              Step 1. Run gnmic capabilities
-    ...              Step 2. The answer has to list the models of the server
+    ...              Step 2. The answer has to name the version of gNMI, the models and the encodings of the server
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_capabilities.log    scope=TEST
+    VAR    @{markers}    gNMI version    supported models    supported encodings    JSON
     ${raw}=    IT COMMON - Gnmi Capabilities And Return
     Log    ${raw}
-    Should Contain    ${raw}    gNMI version
-    Should Contain    ${raw}    supported models
-    Should Contain    ${raw}    supported encodings
+    FOR    ${marker}    IN    @{markers}
+        Should Contain    ${raw}    ${marker}
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -35,6 +36,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

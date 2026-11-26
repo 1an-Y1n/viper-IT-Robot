@@ -16,8 +16,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [ASC-004-1]Run the ASC in FreeRun mode
     [Documentation]
     ...              Step 1. Check that the calibration snapshot holds data
-    ...              Step 2. Set FreeRun and verify the loops and ADU
-    ...              Step 3. Change the north port signal via the bench adapter
+    ...              Step 2. Set FreeRun and verify the startup log, loops, and ADU
+    ...              Step 3. Change the north port signal via the bench API
     ...              Step 4. Wait for NP DS and check that RF attenuation changed
     ...              Step 5. Restore the signal and original operation mode
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
@@ -34,11 +34,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     ${timeout}=    Evaluate    max(int($interval), 120) + 180
+    ${cursor}=    IT COMMON - Read Journal Cursor
     VAR    ${external_attempted}    ${FALSE}
     TRY
         ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
         ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
+        IF    $mode == 'Disable'
+            ${journal_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
+            IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Control loops starting    timeout=30    interval=2
+        END
         ${sp_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status sp_ds
         ${np_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
         ${clipping}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status clipping

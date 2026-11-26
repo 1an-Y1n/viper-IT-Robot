@@ -16,10 +16,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [ASC-020-1]Verify periodic and shutdown telemetry persistence
     [Documentation]
     ...              Step 1. Save the original interval, set it to 60 s and restart sc-asc
-    ...              Step 2. Verify a periodic write and a write during service restart
+    ...              Step 2. Verify two periodic writes 60 s apart and a write during service restart
     ...              Step 3. Restore the original interval
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_persist.log    scope=TEST
+    IT ASC - Service Should Be Active
     ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
     ${old}=    IT COMMON - Get Cli Field    ${before}    Telemetry persist interval
     VAR    ${path}    /mnt/sc_nonvol/agc_telemetry_data.json
@@ -38,13 +39,17 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Scheduled telemetry persistence completed    timeout=150    interval=5
         ${periodic}=    IT COMMON - Run Dut Root Command And Return    stat -c %Y ${path}
         Should Be True    int($periodic.strip()) > int($initial.strip())    msg=Telemetry file was not updated periodically
+        VAR    ${timer_cmd}    ${journal_cmd} | grep -F 'Scheduled telemetry persistence completed'
+        IT ASC - Wait For Timer Period    ${timer_cmd}    OnTelemetryTick    60    150
+        ${periodic_next}=    IT COMMON - Run Dut Root Command And Return    stat -c %Y ${path}
+        Should Be True    int($periodic_next.strip()) > int($periodic.strip())    msg=Telemetry file was not updated at the next period
         Sleep    2s
         ${cursor}=    IT COMMON - Read Journal Cursor
         ${restart}=    IT COMMON - Run Dut Root Command And Return    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
         Should Contain    ${restart}    SC_ASC_RESTART_OK
         Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
         ${shutdown}=    IT COMMON - Run Dut Root Command And Return    stat -c %Y ${path}
-        Should Be True    int($shutdown.strip()) > int($periodic.strip())    msg=Telemetry file was not written at shutdown
+        Should Be True    int($shutdown.strip()) > int($periodic_next.strip())    msg=Telemetry file was not written at shutdown
         ${journal}=    IT COMMON - Run Dut Root Command And Return    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         Should Contain    ${journal}    Saving telemetry data during shutdown
     FINALLY
@@ -53,6 +58,9 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${active}=    Run Keyword And Continue On Failure    IT COMMON - Run Dut Root Command And Return    systemctl is-active sc-asc
         IF    $active is not None and $active.strip() == 'inactive'
             Run Keyword And Continue On Failure    IT COMMON - Run Dut Root Command And Return    systemctl start sc-asc    timeout=120
+        ELSE IF    $active is not None and $active.strip() == 'failed'
+            ${recovered}=    Run Keyword And Continue On Failure    IT COMMON - Run Dut Root Command And Return    systemctl reset-failed sc-asc && systemctl start sc-asc && echo SC_ASC_RECOVER_OK    timeout=120
+            Run Keyword And Continue On Failure    Should Contain    ${recovered}    SC_ASC_RECOVER_OK
         END
         Run Keyword And Continue On Failure    Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
         ${restored}=    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 15 ${old}

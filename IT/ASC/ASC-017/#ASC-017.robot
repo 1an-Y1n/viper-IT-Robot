@@ -13,34 +13,37 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[ASC-017-1]Read the NP DS interval and change it
+[ASC-017-1]Verify the default and changed loop periods
     [Documentation]
-    ...              Step 1. Read the input interval of the ASC
-    ...              Step 2. Set it to 300 s and read it back
-    ...              Step 3. Read the NP DS state machine, it carries the loop count
-    [Tags]    CLI    WRITE
+    ...              Step 1. Run in FreeRun with inputInterval=120 and check the measured period
+    ...              Step 2. Set inputInterval=300 and check the measured period
+    ...              Step 3. Restore the original interval, mode and log level
+    [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_interval.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    ${old}=    IT COMMON - Get Cli Field    ${before}    inputInterval
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config inputInterval 300
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    IT COMMON - Cli Number Should Equal    ${after}    inputInterval    300
-    ${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
-    Log    ${status}
-    ${loops}=    IT COMMON - Get Cli Field    ${status}    loop_count
-    Should Not Be Equal    ${loops}    ${EMPTY}
-
-[ASC-017-2]Put the original interval back
-    [Documentation]
-    ...              Step 1. Put the input interval back
-    ...              Step 2. Read the configuration
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_restore.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    ${old}=    IT COMMON - Get Cli Field    ${before}    inputInterval
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config inputInterval ${old}
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    IT COMMON - Cli Number Should Equal    ${after}    inputInterval    ${old}
+    VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${old}=    IT COMMON - Get Cli Field    ${config}    inputInterval
+    ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
+    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
+    ${level}=    Evaluate    $level_line.split()[0]
+    ${level_number}=    Get From Dictionary    ${levels}    ${level}
+    TRY
+        IT ASC - Enable Debug Logging
+        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
+        ${cursor}=    IT ASC - Read Syslog Cursor
+        IT ASC - Restore Loop Interval    inputInterval    120
+        IT ASC - Wait For Loop Timer Period    ${cursor}    ArmNpDsTimer    120    300
+        ${cursor}=    IT ASC - Read Syslog Cursor
+        IT ASC - Restore Loop Interval    inputInterval    300
+        IT ASC - Wait For Loop Timer Period    ${cursor}    ArmNpDsTimer    300    660
+    FINALLY
+        Run Keyword And Continue On Failure    IT ASC - Restore Loop Interval    inputInterval    ${old}
+        Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
+        Run Keyword And Continue On Failure    IT ASC - Restore Log Level    ${level}    ${level_number}
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -52,6 +55,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

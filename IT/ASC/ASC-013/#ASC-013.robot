@@ -41,13 +41,20 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
         ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
+        IT ASC - ADU State Should Be    TRACKING
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
+        ${before_att}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${before_tilt}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_var_tilt 0
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -6
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${start}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Start 1st OutRange handler process    timeout=600    interval=10
         ${boundary}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    SOC Input is adjusted to near AGC boundary    timeout=600    interval=10
+        AscTransient.Validate Out Of Range Round    ${boundary}
+        ${after_att}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${after_tilt}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_var_tilt 0
+        AscTransient.Validate Np Ds Rf Changed    ${before_att}    ${before_tilt}    ${after_att}    ${after_tilt}
         ${hold}=    IT COMMON - Wait For Dut Command Contains    sc_cli get_adu_status    name=ON_HOLD    timeout=120    interval=5
         IT ASC EXTERNAL - Restore North Port Signal
         VAR    ${external_attempted}    ${FALSE}

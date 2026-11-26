@@ -20,14 +20,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Read the ADU status
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_disable_to_free_run.log    scope=TEST
-    ${disable}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
-    ${disabled_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    Should Contain    ${disabled_config}    operationMode = Disable
-    ${free_run}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    Should Contain    ${config}    operationMode = FreeRun
-    ${adu}=    IT COMMON - Run Dut Command And Return    sc_cli get_adu_status
-    Log    ${adu}
+    TRY
+        ${disable}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
+        ${disabled_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        Should Contain    ${disabled_config}    operationMode = Disable
+        ${free_run}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        Should Contain    ${config}    operationMode = FreeRun
+        ${adu}=    IT COMMON - Run Dut Command And Return    sc_cli get_adu_status
+        Log    ${adu}
+    FINALLY
+        Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    FreeRun
+    END
 
 [ASC-006-2]Switch from FreeRun to Monitor and back
     [Documentation]
@@ -36,15 +40,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Set the operation mode to FreeRun and read it back
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-2_free_run_to_monitor.log    scope=TEST
-    ${monitor}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 2
-    ${monitor_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    Should Contain    ${monitor_config}    operationMode = Monitor
-    ${disable}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
-    ${disabled_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    Should Contain    ${disabled_config}    operationMode = Disable
-    ${free_run}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    Should Contain    ${config}    operationMode = FreeRun
+    TRY
+        ${monitor}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 2
+        ${monitor_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        Should Contain    ${monitor_config}    operationMode = Monitor
+        ${disable}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
+        ${disabled_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        Should Contain    ${disabled_config}    operationMode = Disable
+        ${free_run}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        Should Contain    ${config}    operationMode = FreeRun
+    FINALLY
+        Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    FreeRun
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -56,6 +64,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

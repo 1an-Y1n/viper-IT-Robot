@@ -18,19 +18,46 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 1. Back up /mnt/sc_nonvol/agc_data.json
     ...              Step 2. Overwrite it with something that is not JSON
     ...              Step 3. Restart the sc-asc daemon
-    ...              Step 4. Check that the daemon runs and that the configuration is back
-    [Tags]    CLI    FILE    WRITE
+    ...              Step 4. Check shutdown rewrites valid JSON and the live configuration survives
+    ...              Step 5. On failure, restore the backup with the service stopped
+    [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_corrupt.log    scope=TEST
-    ${backup}=    IT COMMON - Run Dut Command And Return    cp /mnt/sc_nonvol/agc_data.json /tmp/agc_data_backup.json
-    ${break}=    IT COMMON - Run Dut Command And Return    echo 'this is not json' > /mnt/sc_nonvol/agc_data.json
-    ${restart}=    IT COMMON - Run Dut Command And Return    systemctl restart sc-asc    timeout=60
-    Log    ${restart}
-    ${status}=    IT COMMON - Wait For Dut Command Contains    systemctl is-active sc-asc    active    timeout=60
-    Log    ${status}
-    Should Contain    ${status}    active
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
-    Log    ${config}
-    ${restore}=    IT COMMON - Run Dut Command And Return    cp /tmp/agc_data_backup.json /mnt/sc_nonvol/agc_data.json
+    IT ASC - Service Should Be Active
+    ${asc_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${agc_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${backup}=    IT COMMON - Run Dut Root Command And Return    mktemp /tmp/it_asc035_XXXXXXXX
+    ${backup}=    Evaluate    $backup.strip()
+    Should Match Regexp    ${backup}    ^/tmp/it_asc035_[A-Za-z0-9]+$
+    ${saved}=    IT COMMON - Run Dut Root Command And Return    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null && cp -p /mnt/sc_nonvol/agc_data.json ${backup} && cmp -s /mnt/sc_nonvol/agc_data.json ${backup} && echo BACKUP_OK
+    Should Contain    ${saved}    BACKUP_OK
+    VAR    ${damaged}    ${FALSE}
+    TRY
+        ${cursor}=    IT COMMON - Read Journal Cursor
+        VAR    ${damaged}    ${TRUE}
+        ${write}=    IT COMMON - Run Dut Root Command And Return    printf 'invalid json\\n' > /mnt/sc_nonvol/agc_data.json && echo CORRUPTED
+        Should Contain    ${write}    CORRUPTED
+        ${invalid}=    IT COMMON - Run Dut Root Command And Return    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null 2>&1; s=$?; [ $s -eq 4 ] && echo INVALID_JSON
+        Should Contain    ${invalid}    INVALID_JSON
+        ${restart}=    IT COMMON - Run Dut Root Command And Return    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
+        Should Contain    ${restart}    SC_ASC_RESTART_OK
+        Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
+        ${valid}=    IT COMMON - Run Dut Root Command And Return    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null && echo VALID_JSON
+        Should Contain    ${valid}    VALID_JSON
+        ${asc_after}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        ${agc_after}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+        Should Be Equal    ${asc_after}    ${asc_before}
+        Should Be Equal    ${agc_after}    ${agc_before}
+        ${journal}=    IT COMMON - Run Dut Root Command And Return    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
+        Should Contain    ${journal}    Persisting last-temperature baselines during shutdown
+        Should Contain    ${journal}    WriteToFile: successfully wrote /mnt/sc_nonvol/agc_data.json
+        VAR    ${damaged}    ${FALSE}
+    FINALLY
+        IF    $damaged
+            IT ASC - Restore AGC File Backup    ${backup}
+        END
+        ${removed}=    IT COMMON - Run Dut Root Command And Return    rm -f -- ${backup} && echo BACKUP_REMOVED
+        Should Contain    ${removed}    BACKUP_REMOVED
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -42,6 +69,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

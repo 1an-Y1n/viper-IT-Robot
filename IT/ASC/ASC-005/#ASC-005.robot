@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Run the ASC in Monitor mode and check that it does not write the RF
+# @comment: Run the ASC in Monitor mode and verify that the ATT0 attenuation changes
 Documentation    ASC | OperationMode
-...              Verify that Monitor mode runs the whole decision path without writing the RF (User Guide 10.4). Skipped until north port signal control is implemented.
+...              Verify that a north port input change triggers an NP DS decision and changes the ATT0 attenuation value in Monitor mode (User Guide 10.4). Skipped until north port signal control is implemented.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -16,65 +16,35 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [ASC-005-1]Run the ASC in Monitor mode
     [Documentation]
     ...              Step 1. Set the operation mode to Monitor
-    ...              Step 2. Change the north port signal via the bench adapter
-    ...              Step 3. Verify the NP DS decision and unchanged RF attenuation
-    ...              Step 4. Restore the signal, log level and original operation mode
+    ...              Step 2. Read and record the current ATT0 attenuation value
+    ...              Step 3. Change the north port input to trigger NP DS adjustment
+    ...              Step 4. After one input interval, read ATT0 and verify its value changed
+    ...              Step 5. Restore the signal and original operation mode
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_monitor.log    scope=TEST
-    VAR    @{fsms}    sp_ds    np_ds    clipping    np_us
-    VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
     ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
-    ${timeout}=    Evaluate    max(int($interval), 120) + 180
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
-    ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
-    ${level}=    Evaluate    $level_line.split()[0]
-    ${level_number}=    Get From Dictionary    ${levels}    ${level}
     VAR    ${external_attempted}    ${FALSE}
     TRY
-        ${debug}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l 7
-        ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
-        ${debug_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
-        Should Start With    ${debug_level}    DEBUG
         ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 2
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-        IT COMMON - Cli Field Should Equal    ${config}    operationMode    Monitor
-        ${sp_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status sp_ds
-        ${np_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
-        ${clipping}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status clipping
-        ${np_us}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_us
-        FOR    ${fsm}    IN    @{fsms}
-            ${state}=    IT COMMON - Get Cli Field    ${${fsm}}    enabled
-            Should Be Equal    ${state}    true
-        END
-        Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
         ${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
-        ${written_before}=    IT COMMON - Get Inline Values    ${before}    last_set
-        ${configured_before}=    IT COMMON - Get Inline Values    ${before}    config
-        Should Not Be Empty    ${written_before}
-        Should Not Be Empty    ${configured_before}
-        ${cursor}=    IT COMMON - Read Journal Cursor
+        ${matches_before}=    Evaluate    re.findall(r'NP_DS_ATT_BETWEEN_LNAS \(actual value ([+-]?\d+(?:\.\d+)?) dB', $before)    modules=re
+        Should Not Be Empty    ${matches_before}
+        ${attenuation_before}=    Evaluate    $matches_before[0]
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
-        Wait Until Keyword Succeeds    ${timeout}s    2s    IT ASC - NP DS Should Be Running
-        Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
-        VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
-        ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    [NpDs][Measure] ASC is in monitor mode. Will not adjust RF components    timeout=60    interval=5
+        Sleep    ${interval}s
         ${after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
-        ${written_after}=    IT COMMON - Get Inline Values    ${after}    last_set
-        ${configured_after}=    IT COMMON - Get Inline Values    ${after}    config
-        Should Be Equal    ${written_after}    ${written_before}
-        Should Be Equal    ${configured_after}    ${configured_before}
+        ${matches_after}=    Evaluate    re.findall(r'NP_DS_ATT_BETWEEN_LNAS \(actual value ([+-]?\d+(?:\.\d+)?) dB', $after)    modules=re
+        Should Not Be Empty    ${matches_after}
+        ${attenuation_after}=    Evaluate    $matches_after[0]
+        Should Not Be Equal As Numbers    ${attenuation_after}    ${attenuation_before}    msg=ATT0 attenuation did not change after the north port input changed
     FINALLY
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
-        ${restore_log}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l ${level_number}
-        ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
-        ${restored_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
-        Should Start With    ${restored_level}    ${level}
     END
 *** Keywords ***
 Suite Initialization

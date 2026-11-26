@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Clear the calibration snapshot
 Documentation    ASC | Config/Target Data clear
-...              Verify that asc_calib_snapshot clear removes the calibration snapshot (User Guide 10.4). The calibration that the template asks for is a step of the bench procedure.
+...              Verify that asc_calib_snapshot clear removes the calibration snapshot (User Guide 10.4).
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -15,24 +15,30 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 *** Test Cases ***
 [ASC-010-1]Clear the calibration snapshot and check it
     [Documentation]
-    ...              Step 1. Run sc_cli asc_calib_snapshot show, there has to be data
-    ...              Step 2. Run sc_cli asc_calib_snapshot clear
-    ...              Step 3. Run show again, it has to report no calibration
-    ...              Step 4. Check that the snapshot file is gone
+    ...              Step 1. Run a full automatic calibration
+    ...              Step 2. Run sc_cli asc_calib_snapshot show and confirm data
+    ...              Step 3. Run sc_cli asc_calib_snapshot clear
+    ...              Step 4. Run show again and check that the snapshot file is gone
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_clear.log    scope=TEST
+    IT COMMON - Fdx Enter View    configure calibration    calibration
+    TRY
+        ${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+        IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1
+        IT COMMON - Check Calibration Result    ${start}    0
+    FINALLY
+        IT COMMON - Fdx Exit View    calibration
+    END
     ${before}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
-    Log    ${before}
+    ${end_freq}=    IT COMMON - Get Cli Field    ${before}    ds_end_frequency_hz
+    Should Be True    int($end_freq.split()[0]) > 0    msg=No calibration snapshot was saved
     ${clear}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot clear
-    Log    ${clear}
     Should Contain    ${clear}    asc_calib_snapshot clear done
     ${after}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
-    Log    ${after}
-    ${end_freq}=    IT COMMON - Get Cli Field Or Default    ${after}    ds_end_frequency_hz    0
-    Should Be Equal    ${end_freq}    0
+    ${end_freq}=    IT COMMON - Get Cli Field    ${after}    ds_end_frequency_hz
+    Should Be Equal    ${end_freq.split()[0]}    0
     ${out}=    IT COMMON - Run Dut Command And Return    ls -l /mnt/sc_nonvol/asc_calib_snapshot.json
-    Log    ${out}
-    Should Contain    ${out}    No such file
+    Should Contain    ${out}    ls: /mnt/sc_nonvol/asc_calib_snapshot.json: No such file or directory
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

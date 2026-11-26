@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: The ADU status follows the operation mode
 Documentation    ASC | Control & Status
-...              Verify that the ADU status reflects the operation mode and the guardrail latches (User Guide 10.4). Skipped until external north port signal control is implemented and validated.
+...              Verify that the ADU status reflects the operation mode and the guardrail latches (User Guide 10.4). The latch case is skipped until external north port signal control is implemented and validated.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,7 +13,31 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[ASC-029-1]Check ADU status across operation modes and an out-of-range event
+[ASC-029-1]Check ADU status across operation modes
+    [Documentation]
+    ...              Step 1. Check OFF in Disable and Monitor
+    ...              Step 2. Check TRACKING in FreeRun without a latch
+    ...              Step 3. Restore the original mode
+    [Tags]    CLI    WRITE    BENCH
+    VAR    ${sc_log}    ${case_name}-1_modes.log    scope=TEST
+    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
+    TRY
+        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
+        Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    TRACKING
+        FOR    ${number}    ${name}    ${state}    IN
+        ...    0    Disable    OFF
+        ...    2    Monitor    OFF
+        ...    1    FreeRun    TRACKING
+            IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode ${number}
+            IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_config    operationMode    ${name}    timeout=120    interval=5
+            Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    ${state}
+        END
+    FINALLY
+        Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
+    END
+
+[ASC-029-2]Check ADU status across operation modes and an out-of-range event
     [Documentation]
     ...              Step 1. Check OFF in Disable and Monitor
     ...              Step 2. Check TRACKING in FreeRun

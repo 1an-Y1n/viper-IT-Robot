@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: The downstream spectrum capture before a firmware upgrade
+# @comment: The downstream spectrum capture before and after a firmware upgrade
 Documentation    CUST_FACING | DS Output Spectrum Before and After FW Upgrade
-...              Capture the downstream spectrum with the WBFFT capture of the firmware that is in place (User Guide 13). The firmware upgrade that the template asks for is a step of the bench procedure, so the suite runs the capture and the comparison of the two captures it finds.
+...              Capture the downstream spectrum with the WBFFT capture of the template before and after a firmware upgrade and compare the two captures (User Guide 9.5). The firmware upgrade is a step of the bench procedure, so the suite is run once before the upgrade and once after it: the first run takes the capture of the reference firmware and writes the firmware version next to it, the second run takes the capture of the firmware in place and compares the two captures. The gNMI tree of this image carries no wbfft data at all (GET /wbfft-capture answers NotFound and the feature wbfft-capture-v1 is only advertised in the capabilities), so the capture is taken with the CLI of the template, which writes a dump file. The four metrics of the template (total power, noise floor, linear tilt, flatness) and the deviation between the two captures are computed by the bench script from the two dump files: the format of the dump is not documented in the User Guide, so the suite does not parse it.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,18 +11,120 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-${capture_file}    /mnt/nonvol_active/wbfft_capture_before_fw_upgrade.txt
+${capture_before}    /mnt/nonvol_active/wbfft_capture_before_fw_upgrade.txt
+${capture_after}    /mnt/nonvol_active/wbfft_capture_after_fw_upgrade.txt
+${version_before}    /mnt/nonvol_active/wbfft_capture_before_fw_upgrade.version
+${version_after}    /mnt/nonvol_active/wbfft_capture_after_fw_upgrade.version
+${threshold_total_power_db}    1.0
+${threshold_noise_floor_db}    2.0
+${threshold_slope_db_per_mhz}    0.02
+${threshold_flatness_db}    3.0
 *** Test Cases ***
-[CF-024-1]Run the WBFFT capture of the current firmware
+[CF-024-1]Capture the downstream spectrum of the reference firmware
     [Documentation]
-    ...              Step 1. Run the WBFFT capture and write it to a file
-    ...              Step 2. Check that the file holds the capture
-    [Tags]    CLI    FILE    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-1_capture.log    scope=TEST
+    ...              Step 1. Read the firmware version that is in place
+    ...              Step 2. Run the WBFFT capture of the template and write it to the file of the template
+    ...              Step 3. Check that the file holds a spectrum and not an error
+    ...              Step 4. Write the firmware version next to the capture
+    [Tags]    CUST_FACING    CLI    FILE    WRITE    BENCH
+    VAR    ${sc_log}    ${case_name}-1_capture_before.log    scope=TEST
+    VAR    ${capture_file}    ${capture_before}
+    VAR    ${stamp_file}    ${version_before}
+    ${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt
+    ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
+    Log    The firmware in place is ${label}
+    ${stamp}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
+    IF    $stamp != 'NONE' and $stamp != $label
+        Skip    The reference capture is already there and was taken with ${stamp}. It must not be overwritten: the firmware change happens between the two runs of this suite.
+    END
     ${capture}=    IT COMMON - Run Dut Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
     Log    ${capture}
-    ${size}=    IT COMMON - Wait For File On Dut    ${capture_file}    timeout=120
-    Should Not Be Equal    ${size}    0
+    ${listing}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_file}
+    IF    'No such file' in $listing
+        Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}
+    END
+    ${size}=    IT COMMON - Wait For File On Dut    ${capture_file}    timeout=60
+    ${lines}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_file}
+    ${count}=    Evaluate    int($lines.split()[0])    modules=builtins
+    ${spectrum}=    Evaluate    int($size) > 0 and $count > 1000    modules=builtins
+    IF    not $spectrum
+        Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}
+    END
+    ${written}=    IT COMMON - Run Dut Command And Return    echo ${label} > ${stamp_file}
+    Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines
+
+[CF-024-2]Capture the downstream spectrum of the firmware in place after the upgrade
+    [Documentation]
+    ...              Step 1. Read the firmware version that is in place
+    ...              Step 2. Check that the firmware in place is not the reference firmware any more
+    ...              Step 3. Run the WBFFT capture of the template and write it to the file of the template
+    ...              Step 4. Check that the file holds a spectrum and not an error
+    ...              Step 5. Write the firmware version next to the capture
+    [Tags]    CUST_FACING    CLI    FILE    WRITE    BENCH
+    VAR    ${sc_log}    ${case_name}-2_capture_after.log    scope=TEST
+    VAR    ${capture_file}    ${capture_after}
+    VAR    ${stamp_file}    ${version_after}
+    ${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt
+    ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
+    Log    The firmware in place is ${label}
+    ${stamp}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
+    IF    $stamp == 'NONE'
+        Skip    The reference capture is not there yet: run this suite once before the firmware change, so that the capture of the reference firmware exists.
+    END
+    IF    $stamp == $label
+        Skip    The firmware in place is still ${label}: the firmware upgrade is a step of the bench procedure, it has to be done between the two runs of this suite.
+    END
+    ${capture}=    IT COMMON - Run Dut Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
+    Log    ${capture}
+    ${listing}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_file}
+    IF    'No such file' in $listing
+        Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}
+    END
+    ${size}=    IT COMMON - Wait For File On Dut    ${capture_file}    timeout=60
+    ${lines}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_file}
+    ${count}=    Evaluate    int($lines.split()[0])    modules=builtins
+    ${spectrum}=    Evaluate    int($size) > 0 and $count > 1000    modules=builtins
+    IF    not $spectrum
+        Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}
+    END
+    ${written}=    IT COMMON - Run Dut Command And Return    echo ${label} > ${stamp_file}
+    Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines
+
+[CF-024-3]Compare the two captures
+    [Documentation]
+    ...              Step 1. Read the firmware version of both captures
+    ...              Step 2. The two captures have to come from two different firmware versions
+    ...              Step 3. The two captures have to hold the same number of bins, so that they can be compared
+    ...              Step 4. Report the two versions, the number of bins and the deviation limits of the template
+    [Tags]    CUST_FACING    CLI    FILE    BENCH
+    VAR    ${sc_log}    ${case_name}-3_compare.log    scope=TEST
+    ${stamp_a}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
+    ${stamp_b}=    IT COMMON - Run Dut Command And Return    test -f ${version_after} && cat ${version_after} || echo NONE
+    IF    $stamp_b == 'NONE'
+        Skip    The capture of the firmware in place is not there yet: run this suite once more after the firmware change.
+    END
+    ${different}=    Evaluate    $stamp_a != $stamp_b    modules=builtins
+    IF    not $different
+        Fail    The two captures come from the same firmware (${stamp_a}): the firmware upgrade was not done between the two runs of this suite.
+    END
+    ${listing_a}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_before}
+    IF    'No such file' in $listing_a
+        Fail    The reference capture is not there: ${capture_before}
+    END
+    ${listing_b}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_after}
+    IF    'No such file' in $listing_b
+        Fail    The capture of the firmware in place is not there: ${capture_after}
+    END
+    ${lines_a}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_before}
+    ${lines_b}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_after}
+    ${bins_a}=    Evaluate    int($lines_a.split()[0])    modules=builtins
+    ${bins_b}=    Evaluate    int($lines_b.split()[0])    modules=builtins
+    Should Be Equal As Integers    ${bins_b}    ${bins_a}    msg=The two captures do not hold the same number of bins, so they cannot be compared.
+    Log    FW_A: ${stamp_a}
+    Log    FW_B: ${stamp_b}
+    Log    The two captures hold ${bins_a} bins each
+    Log    The deviation limits of the template: total power ${threshold_total_power_db} dB, noise floor ${threshold_noise_floor_db} dB, slope ${threshold_slope_db_per_mhz} dB/MHz, flatness ${threshold_flatness_db} dB
+    Log    The four metrics of the template and their deviation are computed by the bench script from the two dump files: ${capture_before} and ${capture_after}
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -34,6 +136,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

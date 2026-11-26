@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: The Sercomm master control commands
 Documentation    CUST_FACING | MSC (sc_msc_cli)
-...              Verify the nine sc_msc_cli commands that arbitrate the RF board controller (User Guide 10.14).
+...              Verify the nine sc_msc_cli commands that arbitrate the RF board controller (User Guide 10.14). The setters of the state and of the controller are not implemented in this version, so the values the DUT reports are read again after every set.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -16,57 +16,163 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [CF-061-1]Read the MSC state, the controller, the statistics and the timeout
     [Documentation]
     ...              Step 1. Read the MSC state
-    ...              Step 2. Read the MSC controller
-    ...              Step 3. Read the MSC statistics
-    ...              Step 4. Read the MGC timeout
-    ...              Step 5. Read the bypass controller decision
-    [Tags]    CLI
+    ...              Step 2. The state has to be one of INIT, RUNNING or SUSPEND
+    ...              Step 3. Read the MSC controller
+    ...              Step 4. The controller has to be one of NONE, PAB, ALN, ASC or MGC
+    ...              Step 5. Read the MSC statistics
+    ...              Step 6. Read the MGC timeout
+    ...              Step 7. Read the bypass controller decision
+    [Tags]    CUST_FACING    CLI
     VAR    ${sc_log}    ${case_name}-1_read.log    scope=TEST
+    VAR    @{states}    INIT    RUNNING    SUSPEND
+    VAR    @{controllers}    NONE    PAB    ALN    ASC    MGC
+    VAR    @{decisions}    disabled    enabled
     ${state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
-    ${controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
-    ${stats}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_stats
-    ${timeout}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
-    ${bypass}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
     Log    ${state}
+    ${state_value}=    IT COMMON - Get Cli Field    ${state}    MSC state
+    ${state_name}=    Evaluate    $state_value.split(' ')[0]    modules=builtins
+    IT COMMON - Value Should Be One Of    ${state_name}    ${states}
+    ${state_number}=    Evaluate    int($state_value.split('(')[1].split(')')[0]) if '(' in $state_value else None    modules=builtins
+    ${state_expected}=    Evaluate    {'INIT': 1, 'SUSPEND': 2, 'RUNNING': 3}[$state_name]    modules=builtins
+    IF    $state_number is not None
+        Should Be Equal As Integers    ${state_number}    ${state_expected}
+    END
+    ${controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
     Log    ${controller}
+    ${controller_value}=    IT COMMON - Get Cli Field    ${controller}    MSC controller
+    ${controller_name}=    Evaluate    $controller_value.split(' ')[0]    modules=builtins
+    IT COMMON - Value Should Be One Of    ${controller_name}    ${controllers}
+    ${controller_number}=    Evaluate    int($controller_value.split('(')[1].split(')')[0]) if '(' in $controller_value else None    modules=builtins
+    ${controller_expected}=    Evaluate    {'NONE': 0, 'PAB': 1, 'ALN': 2, 'ASC': 3, 'MGC': 4}[$controller_name]    modules=builtins
+    IF    $controller_number is not None
+        Should Be Equal As Integers    ${controller_number}    ${controller_expected}
+    END
+    ${stats}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_stats
     Log    ${stats}
+    ${forwards}=    IT COMMON - Get Cli Field    ${stats}    successful_forwards
+    ${failures}=    IT COMMON - Get Cli Field    ${stats}    failed_forwards
+    ${are_numbers}=    Evaluate    $forwards.isdigit() and $failures.isdigit()    modules=builtins
+    Should Be True    ${are_numbers}    msg=The MSC statistics report "${forwards}" successful and "${failures}" failed forwards, expected two numbers
+    ${timeout}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
     Log    ${timeout}
+    ${timeout_value}=    IT COMMON - Get Cli Field    ${timeout}    MGC timeout
+    ${seconds}=    Evaluate    float($timeout_value.split()[0])    modules=builtins
+    ${in_range}=    Evaluate    1 <= $seconds <= 3600    modules=builtins
+    Should Be True    ${in_range}    msg=The MGC timeout is "${timeout_value}", expected a number of seconds between 1 and 3600
+    ${bypass}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
     Log    ${bypass}
-    Should Contain    ${state}    MSC state:
-    Should Contain    ${controller}    MSC controller:
-    Should Contain    ${stats}    successful_forwards
-    Should Contain    ${timeout}    MGC timeout:
-    Should Contain    ${bypass}    Bypass controller decision:
+    ${bypass_value}=    IT COMMON - Get Cli Field    ${bypass}    Bypass controller decision
+    IT COMMON - Value Should Be One Of    ${bypass_value}    ${decisions}
 
-[CF-061-2]Set the MGC timeout and put it back
+[CF-061-2]Set the MSC state and the MSC controller
     [Documentation]
-    ...              Step 1. Read the MGC timeout
-    ...              Step 2. Set it to 300 s and read it back
-    ...              Step 3. Put the original value back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_timeout.log    scope=TEST
+    ...              Step 1. Read the state and the controller that are in place now
+    ...              Step 2. Set the state to 3 (RUNNING) and read the state again
+    ...              Step 3. Set the state with the name of the state and read the state again
+    ...              Step 4. Set the controller to 3 (ASC) and read the controller again
+    ...              Step 5. Set the controller with the name of the controller and read it again
+    [Tags]    CUST_FACING    CLI    WRITE
+    VAR    ${sc_log}    ${case_name}-2_set_state.log    scope=TEST
+    VAR    @{states}    INIT    RUNNING    SUSPEND
+    VAR    @{controllers}    NONE    PAB    ALN    ASC    MGC
+    ${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
+    ${state_before}=    IT COMMON - Get Cli Field    ${before}    MSC state
+    ${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_state 3
+    Log    ${set}
+    Should Contain    ${set}    MSC state set to: RUNNING
+    ${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
+    ${state_after}=    IT COMMON - Get Cli Field    ${after}    MSC state
+    Log    The MSC state is "${state_before}" before the set and "${state_after}" after it
+    Should Be Equal    ${state_after}    ${state_before}
+    ${symbolic}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_state RUNNING
+    Log    ${symbolic}
+    ${after_symbolic}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
+    ${state_symbolic}=    IT COMMON - Get Cli Field    ${after_symbolic}    MSC state
+    ${state_name}=    Evaluate    $state_symbolic.split(' ')[0]    modules=builtins
+    IT COMMON - Value Should Be One Of    ${state_name}    ${states}
+    ${controller_before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
+    ${controller_value}=    IT COMMON - Get Cli Field    ${controller_before}    MSC controller
+    ${set_controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_controller 3
+    Log    ${set_controller}
+    Should Contain    ${set_controller}    MSC controller set to: ASC
+    ${controller_after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
+    ${controller_after_value}=    IT COMMON - Get Cli Field    ${controller_after}    MSC controller
+    Log    The MSC controller is "${controller_value}" before the set and "${controller_after_value}" after it
+    Should Be Equal    ${controller_after_value}    ${controller_value}
+    ${symbolic_controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_controller ASC
+    Log    ${symbolic_controller}
+    ${controller_symbolic}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
+    ${controller_symbolic_value}=    IT COMMON - Get Cli Field    ${controller_symbolic}    MSC controller
+    ${controller_name}=    Evaluate    $controller_symbolic_value.split(' ')[0]    modules=builtins
+    IT COMMON - Value Should Be One Of    ${controller_name}    ${controllers}
+
+[CF-061-3]Set the MGC timeout and put it back
+    [Documentation]
+    ...              Step 1. Read the MGC timeout that is in place now
+    ...              Step 2. Set the timeout to 300 s and read it back
+    ...              Step 3. Set the timeout to the two ends of the range and read it back
+    ...              Step 4. Set a timeout out of the range and check that the value does not change
+    ...              Step 5. Put the timeout that was in place before back
+    [Tags]    CUST_FACING    CLI    WRITE
+    VAR    ${sc_log}    ${case_name}-3_timeout.log    scope=TEST
     ${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
     ${old}=    IT COMMON - Get Cli Field    ${before}    MGC timeout
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 300
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
-    Log    ${after}
-    Should Contain    ${after}    300
-    ${back}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout ${old}
+    ${old_seconds}=    Evaluate    int(float($old.split()[0]))    modules=builtins
+    TRY
+        ${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 300
+        Log    ${set}
+        Should Contain    ${set}    MGC timeout set to: 300 seconds.
+        ${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+        ${value}=    IT COMMON - Get Cli Field    ${after}    MGC timeout
+        ${seconds}=    Evaluate    int(float($value.split()[0]))    modules=builtins
+        Should Be Equal As Integers    ${seconds}    300
+        ${low}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 1
+        Log    ${low}
+        Should Contain    ${low}    MGC timeout set to: 1 seconds.
+        ${high}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 3600
+        Log    ${high}
+        Should Contain    ${high}    MGC timeout set to: 3600 seconds.
+        ${bad}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 3700
+        Log    ${bad}
+        Should Contain    ${bad}    invalid timeout 3700
+        Should Contain    ${bad}    valid range: 1-3600 seconds
+        ${still}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+        ${value2}=    IT COMMON - Get Cli Field    ${still}    MGC timeout
+        ${seconds2}=    Evaluate    int(float($value2.split()[0]))    modules=builtins
+        Should Be Equal As Integers    ${seconds2}    3600
+    FINALLY
+        ${back}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout ${old_seconds}
+        Log    The MGC timeout was put back: ${back}
+    END
 
-[CF-061-3]Toggle the bypass controller decision
+[CF-061-4]Toggle the bypass controller decision and put it back
     [Documentation]
-    ...              Step 1. Set the bypass controller decision to 1 and read it back
-    ...              Step 2. Set it back to 0 and read it back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-3_bypass.log    scope=TEST
-    ${on}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 1
-    ${on_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
-    Log    ${on_state}
-    Should Contain    ${on_state}    enabled
-    ${off}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 0
-    ${off_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
-    Log    ${off_state}
-    Should Contain    ${off_state}    disabled
+    ...              Step 1. Read the bypass controller decision that is in place now
+    ...              Step 2. Set the decision to 1 and read it back
+    ...              Step 3. Set the decision to 0 and read it back
+    ...              Step 4. Put the decision that was in place before back
+    [Tags]    CUST_FACING    CLI    WRITE
+    VAR    ${sc_log}    ${case_name}-4_bypass.log    scope=TEST
+    ${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
+    ${old}=    IT COMMON - Get Cli Field    ${before}    Bypass controller decision
+    ${old_argument}=    Evaluate    1 if '${old}'.strip().lower() == 'enabled' else 0    modules=builtins
+    TRY
+        ${on}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 1
+        Log    ${on}
+        Should Contain    ${on}    Bypass controller decision set to: enabled
+        ${on_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
+        ${on_value}=    IT COMMON - Get Cli Field    ${on_state}    Bypass controller decision
+        Should Be Equal    ${on_value}    enabled
+        ${off}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 0
+        Log    ${off}
+        Should Contain    ${off}    Bypass controller decision set to: disabled
+        ${off_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
+        ${off_value}=    IT COMMON - Get Cli Field    ${off_state}    Bypass controller decision
+        Should Be Equal    ${off_value}    disabled
+    FINALLY
+        ${back}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision ${old_argument}
+        Log    The bypass controller decision was put back: ${back}
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -78,6 +184,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

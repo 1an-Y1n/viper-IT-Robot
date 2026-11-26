@@ -16,14 +16,23 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [CF-035-1]Walk the whole data tree
     [Documentation]
     ...              Step 1. GET the whole tree
-    ...              Step 2. The answer has to hold the top level containers
+    ...              Step 2. The answer has to hold every container of the tree
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_walk.log    scope=TEST
+    VAR    @{containers}    adu-status    amp-alignment    amp-generation    amp-identification    configuration-status    ds-profile    north-port    north-port-status    software-upgrade    south-port-status    spectrum-allocation    system-status    us-profile
     ${raw}=    IT COMMON - Gnmi Get Raw    ${EMPTY}    timeout=120
-    Log    ${raw}
-    Should Contain    ${raw}    amp-identification
-    Should Contain    ${raw}    pab-result
-    Should Contain    ${raw}    system-status
+    ${length}=    Get Length    ${raw}
+    Log    The whole data tree is ${length} characters long
+    @{missing}=    Create List
+    FOR    ${name}    IN    @{containers}
+        IF    $name not in $raw
+            Append To List    ${missing}    ${name}
+        END
+    END
+    ${count}=    Get Length    ${missing}
+    IF    ${count} > 0
+        Fail    The whole data tree does not hold these containers: ${missing}
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -35,6 +44,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close
