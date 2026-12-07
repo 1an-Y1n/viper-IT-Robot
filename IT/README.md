@@ -13,8 +13,7 @@ IT/
   PAB/          16 items          PAB-001 .. PAB-016
   ALIGNMENT/    15 items          ALN-001 .. ALN-015
   ASC/          37 items          ASC-001 .. ASC-039, without ASC-022 and ASC-024
-  CUST_FACING/  60 items          CF-001 .. CF-061
-  CHANGELIST/   14 items          the items of the sheet that carry a procedure
+  CUST_FACING/  61 items          CF-001 .. CF-061
 ```
 
 The number of test cases changes as the items are reviewed.
@@ -54,7 +53,7 @@ property of it, so a suite that wants to know which unit it is talking to
 reads the serial number of the DUT and compares it with `${DUT_IT_SERIAL}`.
 
 ```bash
-cd dz1757_autotest/robot_viper
+cd viper_robot/viper-IT-Robot
 .venv/bin/robotcode robot IT
 ```
 
@@ -64,9 +63,71 @@ A run that leaves out the cases that need the bench:
 .venv/bin/robotcode robot -e BENCH IT
 ```
 
+### One sheet at a time
+
+`./run_it.sh` runs the whole campaign. A sheet may be named to run only that
+sheet, which is what a review of one sheet needs:
+
+```bash
+./run_it.sh                # the whole campaign
+./run_it.sh ASC            # only the ASC sheet
+./run_it.sh asc alignment  # two sheets, the name may be in any case
+./run_it.sh -e BENCH ASC   # without the cases that need the bench
+./run_it.sh --sheets       # the sheets and how many items they hold
+```
+
+The name of the sheet is a directory under `IT/`, so the sheets and the
+generator agree by construction. Every argument that is not a sheet is handed
+over to Robot, so the usual options keep working — the value of an option
+belongs to the option, never to the sheet list.
+
+The environment check `IT_ENV` always runs first, whatever the sheets are:
+it puts the firmware of the campaign on the firmware server and tells whether
+the bench can carry the run. The folder of the result carries the sheets of
+the run, so a result of one sheet says so:
+
+```
+result/run_20261126_114456_ASC
+```
+
 The suites drive the DUT over its own management SSH. The gNMI and the gRPC
 servers listen on the loopback of the DUT and `gnmic` / `grpcurl` run on the
 DUT as well, so no second host is needed.
+
+### One item at a time, with the time of every item
+
+`./run_it.sh` runs a whole sheet in one Robot run, so the time of a sheet is
+the sum of the items in it and the time of an item inside it cannot be read
+off the result. `tools/run_items.sh` runs **one item per Robot run** and
+writes one row per item, so the time of every item is the time that item
+really took on the bench:
+
+```bash
+./tools/run_items.sh                    # every item of PAB, ALIGNMENT, CUST_FACING
+./tools/run_items.sh ALIGNMENT          # only that sheet
+./tools/run_items.sh ALN-004 CF-050    # only those items
+```
+
+The rows go to `result/item_timings_<date>.csv`, the runs land under
+`result/run_<time>_<ITEM>/`, and an item that does not pass is recorded and
+the campaign goes on. `tools/campaign_report.py` puts the rows of the day
+into one markdown table with the result, the number of cases and the time of
+every item:
+
+```bash
+python3 tools/campaign_report.py
+python3 tools/campaign_report.py --day 20261127   # only the campaign of that day
+python3 tools/campaign_report.py --day 20261127,20261130   # a campaign over two days
+python3 tools/campaign_report.py --csv out.csv
+```
+
+`--day` keeps the runs of the earlier campaigns and the sheets that are not
+part of the campaign out of the table. An item that was run on more than one
+day counts once: the **last** run of it wins.
+
+The time of an item is its **wall clock**: the time from the start of its
+first keyword to the end of its last one, the setup and the teardown of the
+suite included. It is the time the item really took on the bench.
 
 ## The cases that need the bench
 
@@ -76,11 +137,11 @@ bench without preparation:
 | Suite | Why it needs the bench |
 | --- | --- |
 | CF-004 | `sc_cli factory_default` wipes the configuration of the DUT |
-| CF-006 | the syslog backup only shows up after a reboot |
-| CF-015 | the configuration is compared over a reboot |
-| CF-021 | `mgmtip` drops the management connection |
-| CF-023, CF-024, CF-025, CF-051 | a firmware upgrade or a downgrade |
-| CF-052 | a reset hard over gNMI |
+| CF-005 | the syslog backup only shows up after a reboot |
+| CF-014 | the configuration is compared over a reboot |
+| CF-020 | `mgmtip` drops the management connection |
+| CF-022, CF-023, CF-024, CF-050 | a firmware upgrade or a downgrade |
+| CF-051 | a reset hard over gNMI |
 | CF-058 | the SSH authentication settings can lock the bench out |
 | ALN-002, ALN-003, ALN-004 | the full alignment flows, they reconfigure the DUT and reboot it |
 | ALN-007 | `calib_us_legacy` and a write into `/mnt/sc_factory` |
@@ -109,7 +170,10 @@ that the suite cannot do. The suite automates the rest.
 | Items | The step that is done on the bench |
 | --- | --- |
 | PAB-016 | `restore factory config` restores the factory default and **reboots the DUT on its own**. Wait for the unit to come back, then run the suite: it checks the state that comes out of the restore |
-| CF-021, CF-023, CF-024, CF-025, CF-051, CF-052 | the step that needs the bench is a documented prerequisite, the suite automates the rest |
+| CF-020, CF-022, CF-023, CF-024, CF-050, CF-051 | the step that needs the bench is a documented prerequisite, the suite automates the rest |
+| CF-003 | the configuration migration is checked on a unit that was just upgraded; the upgrade itself is a bench step |
+| CF-025, CF-026, CF-027 | the ICS button is a physical one: the suite reads the attenuation table of the RF board afterwards and checks that the 8 dB, the 16 dB or no ICS difference is in it |
+| CF-032 | the functional LED state machine is watched by eye; the suite checks the CM status over SNMP and the gNMI connection |
 
 ## The items that are not automated
 
@@ -120,9 +184,6 @@ that the suite cannot do. The suite automates the rest.
 | ASC-023, ASC-024 | skipped by request pending clarification; see `../unfinished_tests/README.md` |
 | ASC-004, ASC-005, ASC-012, ASC-013, ASC-014, ASC-015, ASC-016, ASC-019, ASC-025, ASC-026, ASC-027, ASC-029 latch case | scripts have bench-control interfaces but are skipped until the adapters are available and validated |
 | ASC-036 | skipped pending an automated power-cycle interface; reboot is not equivalent to power loss |
-| the 16 items of CHANGELIST without a procedure | the template marks them as "no IT testing is required" or leaves them empty |
-| CF-026, CF-027, CF-028 | the ICS button is a physical one; the suite reads the state of the RF board after the button was pressed |
-| CF-033 | the LED state machine is watched by eye |
 
 ## What the suites found on the bench
 

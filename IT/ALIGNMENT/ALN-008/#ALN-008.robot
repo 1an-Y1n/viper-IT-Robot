@@ -27,8 +27,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              bench: about two minutes.
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-auto.log    scope=TEST
-    ${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration
-    ${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+    ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+    ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
     Log    ${start}
     Should Contain    ${start}    Progress: STAGE_DS1
     Should Contain    ${start}    Progress: STAGE_DS2
@@ -37,7 +37,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${order}=    IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1
     Log    The stages ran at ${order}
     IT COMMON - Check Calibration Result    ${start}    0
-    ${exit}=    IT COMMON - Fdx Exit View    calibration
+    ${exit}=    IT COMMON - Clish Exit View    calibration
 
 [ALN-008-2]Run the calibration in semi-auto mode from the DS1 stage
     [Documentation]
@@ -52,8 +52,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              bench: about two minutes, the same as the auto mode.
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-semi_auto.log    scope=TEST
-    ${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration
-    ${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration semi-auto ds1    timeout=600
+    ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+    ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration semi-auto ds1    timeout=600
     Log    ${start}
     Should Contain    ${start}    Progress: STAGE_DS1
     Should Contain    ${start}    Progress: STAGE_DS2
@@ -62,7 +62,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${order}=    IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1
     Log    The stages ran at ${order}
     IT COMMON - Check Calibration Result    ${start}    0
-    ${exit}=    IT COMMON - Fdx Exit View    calibration
+    ${exit}=    IT COMMON - Clish Exit View    calibration
 
 [ALN-008-3]Run every stage on its own in manual mode
     [Documentation]
@@ -86,36 +86,36 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              of the User Guide (10.13.2 and 10.13.3).
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-manual.log    scope=TEST
-    ${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration
-    ${ds1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds1    timeout=600
+    ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+    ${ds1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds1    timeout=600
     Log    ${ds1}
     Should Contain    ${ds1}    Progress: STAGE_DS1
     Should Not Contain    ${ds1}    Progress: STAGE_DS2
     Should Not Contain    ${ds1}    Progress: STAGE_DS3
     Should Not Contain    ${ds1}    Progress: STAGE_US1
     IT COMMON - Check Calibration Result    ${ds1}    1
-    ${ds2}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds2    timeout=600
+    ${ds2}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds2    timeout=600
     Log    ${ds2}
     Should Contain    ${ds2}    Progress: STAGE_DS2
     Should Not Contain    ${ds2}    Progress: STAGE_DS1
     Should Not Contain    ${ds2}    Progress: STAGE_DS3
     Should Not Contain    ${ds2}    Progress: STAGE_US1
     IT COMMON - Check Calibration Result    ${ds2}    2
-    ${ds3}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds3    timeout=600
+    ${ds3}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds3    timeout=600
     Log    ${ds3}
     Should Contain    ${ds3}    Progress: STAGE_DS3
     Should Not Contain    ${ds3}    Progress: STAGE_DS1
     Should Not Contain    ${ds3}    Progress: STAGE_DS2
     Should Not Contain    ${ds3}    Progress: STAGE_US1
     IT COMMON - Check Calibration Result    ${ds3}    3
-    ${us1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual us1    timeout=600
+    ${us1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual us1    timeout=600
     Log    ${us1}
     Should Contain    ${us1}    Progress: STAGE_US1
     Should Not Contain    ${us1}    Progress: STAGE_DS1
     Should Not Contain    ${us1}    Progress: STAGE_DS2
     Should Not Contain    ${us1}    Progress: STAGE_DS3
     IT COMMON - Check Calibration Result    ${us1}    0
-    ${exit}=    IT COMMON - Fdx Exit View    calibration
+    ${exit}=    IT COMMON - Clish Exit View    calibration
 
 [ALN-008-4]Check the calibration status
     [Documentation]
@@ -130,9 +130,9 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              the flag that says whether a calibration is running.
     [Tags]    CLI    BENCH
     VAR    ${sc_log}    ${case_name}-status.log    scope=TEST
-    ${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration
-    ${status}=    IT COMMON - Run Fdx View Command And Return    calibration    show calibration-status
-    ${exit}=    IT COMMON - Fdx Exit View    calibration
+    ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+    ${status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status
+    ${exit}=    IT COMMON - Clish Exit View    calibration
     Log    ${status}
     Should Contain    ${status}    Stage: STAGE_DS1, Status: ALIGNED
     Should Contain    ${status}    Stage: STAGE_DS2, Status: ALIGNED

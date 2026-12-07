@@ -23,18 +23,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${sc_log}    ${case_name}-1_snapshot_lost.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
     IT ASC - Service Should Be Active
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     IT ASC - All FSMs Should Have State    true
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
-    ${backup}=    IT COMMON - Run Dut Root Command And Return    mktemp /tmp/it_asc037_XXXXXXXX
+    ${backup}=    IT COMMON - Run Linux Command And Return Marked    mktemp /tmp/it_asc037_XXXXXXXX
     ${backup}=    Evaluate    $backup.strip()
     Should Match Regexp    ${backup}    ^/tmp/it_asc037_[A-Za-z0-9]+$
-    ${saved}=    IT COMMON - Run Dut Root Command And Return    jq -e . /mnt/sc_nonvol/asc_calib_snapshot.json >/dev/null && cp -p /mnt/sc_nonvol/asc_calib_snapshot.json ${backup} && cmp -s /mnt/sc_nonvol/asc_calib_snapshot.json ${backup} && echo BACKUP_OK
+    ${saved}=    IT COMMON - Run Linux Command And Return Marked    jq -e . /mnt/sc_nonvol/asc_calib_snapshot.json >/dev/null && cp -p /mnt/sc_nonvol/asc_calib_snapshot.json ${backup} && cmp -s /mnt/sc_nonvol/asc_calib_snapshot.json ${backup} && echo BACKUP_OK
     Should Contain    ${saved}    BACKUP_OK
     VAR    ${snapshot_removed}    ${FALSE}
     VAR    ${calibration_attempted}    ${FALSE}
@@ -43,9 +43,9 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT ASC - Enable Debug Logging
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${snapshot_removed}    ${TRUE}
-        ${remove}=    IT COMMON - Run Dut Root Command And Return    rm -- /mnt/sc_nonvol/asc_calib_snapshot.json && echo SNAPSHOT_REMOVED
+        ${remove}=    IT COMMON - Run Linux Command And Return Marked    rm -- /mnt/sc_nonvol/asc_calib_snapshot.json && echo SNAPSHOT_REMOVED
         Should Contain    ${remove}    SNAPSHOT_REMOVED
-        ${restart}=    IT COMMON - Run Dut Root Command And Return    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
+        ${restart}=    IT COMMON - Run Linux Command And Return Marked    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
         Should Contain    ${restart}    SC_ASC_RESTART_OK
         Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
@@ -53,14 +53,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Can't find calibration target sp_ds_spectrum    timeout=120    interval=5
         ${wait}=    Evaluate    int($interval) + 600
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    NP DS DSIS spectrum is empty    timeout=${wait}    interval=5
-        IT COMMON - Fdx Enter View    configure calibration    calibration
+        IT COMMON - Clish Enter View    configure calibration    calibration
         TRY
             VAR    ${calibration_attempted}    ${TRUE}
-            ${calibration}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+            ${calibration}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
             IT COMMON - Progress Line Order    ${calibration}    DS1    DS2    DS3    US1
             IT COMMON - Check Calibration Result    ${calibration}    0
         FINALLY
-            IT COMMON - Fdx Exit View    calibration
+            IT COMMON - Clish Exit View    calibration
         END
         ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/asc_calib_snapshot.json    timeout=120
         Should Not Be Equal    ${size}    0
@@ -75,7 +75,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         END
         Run Keyword And Continue On Failure    IT ASC - Restore Log Level    ${level}    ${level_number}
         IF    $completed
-            ${removed}=    IT COMMON - Run Dut Root Command And Return    rm -f -- ${backup} && echo BACKUP_REMOVED
+            ${removed}=    IT COMMON - Run Linux Command And Return Marked    rm -f -- ${backup} && echo BACKUP_REMOVED
             Should Contain    ${removed}    BACKUP_REMOVED
         ELSE
             Log    Snapshot backup retained at ${backup}; calibration or recovery requires review.    WARN

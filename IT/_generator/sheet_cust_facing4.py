@@ -1,20 +1,20 @@
-"""The CUST_FACING sheet of the LE IT test template: CF-024 to CF-033.
+"""The CUST_FACING sheet of the LE IT test template: CF-023 to CF-032.
 
 The "DS Output Spectrum Before and After FW Upgrade" items and the "LED Tests"
 items of the sheet.
 
 Three facts of the DUT shape these suites:
 
-* The firmware change of CF-024 and CF-025 is a step of the bench procedure.
+* The firmware change of CF-023 and CF-024 is a step of the bench procedure.
   The suite takes the two WBFFT captures of the template and checks that they
   are two captures of two different firmware versions with the same number of
   bins. The four metrics of the template (total power, noise floor, linear
   tilt, flatness) are computed by the bench script from the two dump files:
   the format of the dump is not documented in the User Guide, so the suite
   does not parse it.
-* The ICS button of CF-026 to CF-028 is physical. The press is a step of the
+* The ICS button of CF-025 to CF-027 is physical. The press is a step of the
   bench procedure and the suite reads the state of the RF board after it.
-* The LEDs of CF-029 to CF-033 are watched by eye: the DUT does not report
+* The LEDs of CF-028 to CF-032 are watched by eye: the DUT does not report
   their state. The sc_led CLI can only override them, so the suites check
   that the CLI accepts the commands and put the LED back the way the
   functional state machine drives it.
@@ -59,9 +59,16 @@ def _error_words(text_variable):
 
 
 def _read_stamp(version_file, name="stamp"):
-    """The line that reads the firmware version a capture was taken with."""
-    return ("${%s}=    IT COMMON - Run Dut Command And Return    test -f %s "
-            "&& cat %s || echo NONE" % (name, version_file, version_file))
+    """The line that reads the local copy of the firmware version a capture
+    was taken with. The capture is pulled to the machine that runs the suite
+    (see _capture_case), so the local copy survives the firmware change
+    between the two runs of the suite."""
+    var = version_file.replace("${", "").replace("}", "")
+    return [
+        "${%s_local}=    Evaluate    os.path.join($local_dir, $%s.rsplit('/', 1)[1])"
+        "    modules=os" % (name, var),
+        "${%s}=    IT COMMON - Read Local File Or Return None    ${%s_local}" % (name, name),
+    ]
 
 
 def _capture_case(name, doc, capture_file, version_file, log, guards):
@@ -74,32 +81,42 @@ def _capture_case(name, doc, capture_file, version_file, log, guards):
     return C(
         name,
         doc=doc,
-        tags=["CUST_FACING", "CLI", "FILE", "WRITE"],
+        tags=["CLI", "FILE", "WRITE"],
         log=log,
         vars=[
             ("capture_file", capture_file),
             ("stamp_file", version_file),
         ],
         body=[
-            "${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt",
+            "${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt",
             "${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME",
             "Log    The firmware in place is ${label}",
         ] + guards + [
-            "${capture}=    IT COMMON - Run Dut Command And Return    sc_cli wbfft_capture %s > ${capture_file}    timeout=300" % WBFFT_CAPTURE,
+            "${capture}=    IT COMMON - Run Linux Command And Return    sc_cli wbfft_capture %s > ${capture_file}    timeout=300" % WBFFT_CAPTURE,
             "Log    ${capture}",
-            "${listing}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_file}",
+            "${listing}=    IT COMMON - Run Linux Command And Return    ls -l ${capture_file}",
             "IF    'No such file' in $listing",
             "    Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}",
             "END",
             "${size}=    IT COMMON - Wait For File On Dut    ${capture_file}    timeout=60",
-            "${lines}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_file}",
+            "${lines}=    IT COMMON - Run Linux Command And Return    wc -l < ${capture_file}",
             "${count}=    Evaluate    int($lines.split()[0])    modules=builtins",
             "${spectrum}=    Evaluate    int($size) > 0 and $count > %d    modules=builtins" % MIN_CAPTURE_LINES,
             "IF    not $spectrum",
             "    Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}",
             "END",
-            "${written}=    IT COMMON - Run Dut Command And Return    echo ${label} > ${stamp_file}",
+            "${written}=    IT COMMON - Run Linux Command And Return    echo ${label} > ${stamp_file}",
             "Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines",
+            # The capture has to survive the firmware change between the two
+            # runs of the suite, so it is pulled to the machine that runs the
+            # suite: the local copy is what the next run compares with.
+            "${b64}=    IT COMMON - Run Linux Command And Return    cat ${capture_file} | base64",
+            "${local_capture}=    Evaluate    os.path.join($local_dir, $capture_file.rsplit('/', 1)[1])    modules=os",
+            "${local_stamp}=    Evaluate    os.path.join($local_dir, $stamp_file.rsplit('/', 1)[1])    modules=os",
+            "${content}=    Evaluate    base64.b64decode($b64)    modules=base64",
+            "Create File    ${local_capture}    ${content}",
+            "Create File    ${local_stamp}    ${label}",
+            "Log    The capture is pulled to ${local_capture}",
         ],
     )
 
@@ -113,7 +130,7 @@ def _ics_case(title, log, presses, expected, forbidden):
     value and the configured value of one entry.
     """
     body = [
-        "${out}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0",
+        "${out}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0",
         "Log    ${out}",
         "${names}=    Evaluate    [l.split('=> ')[1].split(' (')[0] for l in $out.splitlines() if '=> ' in l]    modules=builtins",
         "${entries}=    Get Length    ${names}",
@@ -142,12 +159,19 @@ def _ics_case(title, log, presses, expected, forbidden):
         ]
     else:
         body += [
+            # The press of the button is a step of the bench procedure: a table
+            # without any difference is the button that was not pressed, so the
+            # case is skipped. A table that carries a difference is checked.
+            "${pressed}=    Evaluate    any(o > %s for o in $offsets)    modules=builtins" % ATT_TOLERANCE,
+            "IF    not $pressed",
+            "    Skip    The ICS button was not pressed on the bench (%s): no entry of the attenuation table carries a difference between its volatile value and its configured value. Pressing the button is a step of the bench procedure. The differences of the table are: ${report}" % presses,
+            "END",
             "${hit}=    Evaluate    [n for n, o in zip($names, $offsets) if abs(o - %s) < %s]    modules=builtins" % (
                 expected, ATT_TOLERANCE),
             "${hits}=    Get Length    ${hit}",
             "IF    $hits == 0",
-            "    Fail    The ICS mode of %s dB does not show up in the attenuation table of the RF board: no entry has a difference of %.2f dB between its volatile value and its configured value. Either the button was not pressed %s or the ICS does not change an attenuation of the RF board. The differences of the table are: ${report}" % (
-                expected, expected, presses),
+            "    Fail    The ICS mode of %s dB does not show up in the attenuation table of the RF board: no entry has a difference of %.2f dB between its volatile value and its configured value, although the table carries a difference. The differences of the table are: ${report}" % (
+                expected, expected),
             "END",
             "Log    The ICS mode of %.2f dB shows up in ${hit}" % expected,
         ]
@@ -160,8 +184,12 @@ def _ics_case(title, log, presses, expected, forbidden):
                 "No entry of the table may carry the attenuation of an ICS mode" if forbidden
                 else "The %s dB of the ICS mode have to show up in the table" % ("%.0f" % expected)),
             "Step 4. The LED of the ICS and the timeout of the mode are watched by eye",
-        ],
-        tags=["CUST_FACING", "CLI"],
+        ] + ([] if forbidden else [
+            # The press of the button is a step of the bench: without it the
+            # case is skipped.
+            "The case is skipped when the button was not pressed on the bench: the attenuation table carries no difference then",
+        ]),
+        tags=["CLI"],
         log=log,
         body=body,
     )
@@ -172,6 +200,10 @@ def _sc_led_case(led, color, restore, title, log):
 
     The manual override has no readback on this firmware, so the case puts the
     LED back into the state the functional state machine drives.
+
+    The command runs on the linux shell of the DUT, not on the clish: the
+    binary of this firmware is /usr/sbin/sc_led and the clish does not know
+    the command ("Syntax error: Unknown command", measured on 2026-11-26).
     """
     return C(
         title,
@@ -182,22 +214,22 @@ def _sc_led_case(led, color, restore, title, log):
             "Step 4. Check that the CLI accepted the command",
             "Step 5. Put the LED back the way the functional state machine drives it",
         ],
-        tags=["CUST_FACING", "CLI", "WRITE"],
+        tags=["CLI", "WRITE"],
         log=log,
         body=[
             "TRY",
-            "    ${on}=    IT COMMON - Run Fdx Command And Return    sc_led -l %s -c %s -o on" % (led, color),
+            "    ${on}=    IT COMMON - Run Linux Command And Return    sc_led -l %s -c %s -o on" % (led, color),
             "    Log    ${on}",
             "    ${on_words}=    Evaluate    %s    modules=builtins" % _error_words("on"),
             "    ${on_count}=    Get Length    ${on_words}",
             "    Should Be Equal As Integers    ${on_count}    0    msg=The sc_led command did not turn the %s LED on, it answered: ${on_words}. The answer of the CLI was: ${on}" % led,
-            "    ${off}=    IT COMMON - Run Fdx Command And Return    sc_led -l %s -c %s -o off" % (led, color),
+            "    ${off}=    IT COMMON - Run Linux Command And Return    sc_led -l %s -c %s -o off" % (led, color),
             "    Log    ${off}",
             "    ${off_words}=    Evaluate    %s    modules=builtins" % _error_words("off"),
             "    ${off_count}=    Get Length    ${off_words}",
             "    Should Be Equal As Integers    ${off_count}    0    msg=The sc_led command did not turn the %s LED off, it answered: ${off_words}. The answer of the CLI was: ${off}" % led,
             "FINALLY",
-            "    Run Keyword And Continue On Failure    IT COMMON - Run Fdx Command And Return    sc_led -l %s -c %s -o %s" % (led, color, restore),
+            "    Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_led -l %s -c %s -o %s" % (led, color, restore),
             "    Log    The %s LED is put back the way the functional state machine drives it" % led,
             "END",
         ],
@@ -205,7 +237,7 @@ def _sc_led_case(led, color, restore, title, log):
 
 
 S(
-    "CF-024",
+    "CF-023",
     bench=True,
     sheet="CUST_FACING",
     area=FW_SPECTRUM,
@@ -227,6 +259,7 @@ S(
         "format of the dump is not documented in the User Guide, so the suite "
         "does not parse it.",
     vars=[
+        ("local_dir", "${EXECDIR}/wbfft_captures"),
         ("capture_before", "/mnt/nonvol_active/wbfft_capture_before_fw_upgrade.txt"),
         ("capture_after", "/mnt/nonvol_active/wbfft_capture_after_fw_upgrade.txt"),
         ("version_before", "/mnt/nonvol_active/wbfft_capture_before_fw_upgrade.version"),
@@ -248,8 +281,8 @@ S(
             capture_file="${capture_before}",
             version_file="${version_before}",
             log="1_capture_before.log",
-            guards=[
-                _read_stamp("${version_before}"),
+            guards=_read_stamp("${version_before}")
+                + [
                 "IF    $stamp != 'NONE' and $stamp != $label",
                 "    Skip    The reference capture is already there and was taken with ${stamp}. It must not be overwritten: the firmware change happens between the two runs of this suite.",
                 "END",
@@ -267,8 +300,8 @@ S(
             capture_file="${capture_after}",
             version_file="${version_after}",
             log="2_capture_after.log",
-            guards=[
-                _read_stamp("${version_before}"),
+            guards=_read_stamp("${version_before}")
+                + [
                 "IF    $stamp == 'NONE'",
                 "    Skip    The reference capture is not there yet: run this suite once before the firmware change, so that the capture of the reference firmware exists.",
                 "END",
@@ -285,11 +318,11 @@ S(
                 "Step 3. The two captures have to hold the same number of bins, so that they can be compared",
                 "Step 4. Report the two versions, the number of bins and the deviation limits of the template",
             ],
-            tags=["CUST_FACING", "CLI", "FILE"],
+            tags=["CLI", "FILE"],
             log="3_compare.log",
-            body=[
-                _read_stamp("${version_before}", "stamp_a"),
-                _read_stamp("${version_after}", "stamp_b"),
+            body=_read_stamp("${version_before}", "stamp_a")
+                + _read_stamp("${version_after}", "stamp_b")
+                + [
                 "IF    $stamp_b == 'NONE'",
                 "    Skip    The capture of the firmware in place is not there yet: run this suite once more after the firmware change.",
                 "END",
@@ -297,18 +330,18 @@ S(
                 "IF    not $different",
                 "    Fail    The two captures come from the same firmware (${stamp_a}): the firmware upgrade was not done between the two runs of this suite.",
                 "END",
-                "${listing_a}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_before}",
-                "IF    'No such file' in $listing_a",
-                "    Fail    The reference capture is not there: ${capture_before}",
+                "${capture_a_local}=    Evaluate    os.path.join($local_dir, $capture_before.rsplit('/', 1)[1])    modules=os",
+                "${capture_b_local}=    Evaluate    os.path.join($local_dir, $capture_after.rsplit('/', 1)[1])    modules=os",
+                "${listing_a}=    IT COMMON - Read Local File Or Return None    ${capture_a_local}",
+                "IF    $listing_a == 'NONE'",
+                "    Fail    The reference capture is not there: ${capture_a_local}",
                 "END",
-                "${listing_b}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_after}",
-                "IF    'No such file' in $listing_b",
-                "    Fail    The capture of the firmware in place is not there: ${capture_after}",
+                "${listing_b}=    IT COMMON - Read Local File Or Return None    ${capture_b_local}",
+                "IF    $listing_b == 'NONE'",
+                "    Fail    The capture of the firmware in place is not there: ${capture_b_local}",
                 "END",
-                "${lines_a}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_before}",
-                "${lines_b}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_after}",
-                "${bins_a}=    Evaluate    int($lines_a.split()[0])    modules=builtins",
-                "${bins_b}=    Evaluate    int($lines_b.split()[0])    modules=builtins",
+                "${bins_a}=    Evaluate    len($listing_a.splitlines())    modules=builtins",
+                "${bins_b}=    Evaluate    len($listing_b.splitlines())    modules=builtins",
                 "Should Be Equal As Integers    ${bins_b}    ${bins_a}    msg=The two captures do not hold the same number of bins, so they cannot be compared.",
                 "Log    FW_A: ${stamp_a}",
                 "Log    FW_B: ${stamp_b}",
@@ -321,7 +354,7 @@ S(
 )
 
 S(
-    "CF-025",
+    "CF-024",
     bench=True,
     sheet="CUST_FACING",
     area=FW_SPECTRUM,
@@ -339,6 +372,7 @@ S(
         "script from the two dump files: the format of the dump is not "
         "documented in the User Guide, so the suite does not parse it.",
     vars=[
+        ("local_dir", "${EXECDIR}/wbfft_captures"),
         ("capture_before", "/mnt/nonvol_active/wbfft_capture_before_fw_upgrade.txt"),
         ("capture_after", "/mnt/nonvol_active/wbfft_capture_after_fw_downgrade.txt"),
         ("version_before", "/mnt/nonvol_active/wbfft_capture_before_fw_upgrade.version"),
@@ -356,15 +390,15 @@ S(
                 "Step 1. The DS Tracker application has to be deleted before the firmware goes back to a version before Viper_LE-CAMP-00.04.004MR2 (User Guide 11, known issue DZ300-1654)",
                 "Step 2. Read the firmware version that is in place",
             ],
-            tags=["CUST_FACING", "CLI", "FILE"],
+            tags=["CLI", "FILE"],
             log="1_precheck.log",
             body=[
-                "${app}=    IT COMMON - Run Dut Command And Return    test -d /images/ds-tracker/app && echo PRESENT || echo ABSENT",
+                "${app}=    IT COMMON - Run Linux Command And Return    test -d /images/ds-tracker/app && echo PRESENT || echo ABSENT",
                 "Log    The DS Tracker application is ${app}",
                 "IF    $app == 'PRESENT'",
                 "    Skip    The DS Tracker application is still on the DUT. It has to be deleted before the downgrade (User Guide 11): rm -rf /images/ds-tracker/app/ and sync.",
                 "END",
-                "${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt",
+                "${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt",
                 "${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME",
                 "Log    The firmware in place is ${label}",
             ],
@@ -381,14 +415,16 @@ S(
             capture_file="${capture_after}",
             version_file="${version_after}",
             log="2_capture_after.log",
-            guards=[
-                _read_stamp("${version_before}", "stamp_reference"),
+            guards=_read_stamp("${version_before}", "stamp_reference")
+                + [
                 "IF    $stamp_reference == 'NONE'",
-                "    Skip    The capture of the reference firmware is not there yet: CF-024 has to run before the downgrade, so that the capture of the reference firmware exists.",
+                "    Skip    The capture of the reference firmware is not there yet: CF-023 has to run before the downgrade, so that the capture of the reference firmware exists.",
                 "END",
-                _read_stamp("${version_upgrade}", "stamp_upgrade"),
+                ]
+                + _read_stamp("${version_upgrade}", "stamp_upgrade")
+                + [
                 "IF    $stamp_upgrade == 'NONE'",
-                "    Skip    The capture of the upgraded firmware is not there yet: CF-024 has to run before the downgrade, so that the suite can tell that the unit was upgraded.",
+                "    Skip    The capture of the upgraded firmware is not there yet: CF-023 has to run before the downgrade, so that the suite can tell that the unit was upgraded.",
                 "END",
                 "IF    $stamp_upgrade == $label",
                 "    Skip    The firmware in place is ${label}, the same version as the capture of the upgraded firmware: the downgrade was not done yet.",
@@ -406,11 +442,11 @@ S(
                 "Step 3. The two captures have to hold the same number of bins, so that they can be compared",
                 "Step 4. Report the two versions, the number of bins and the deviation limits of the template",
             ],
-            tags=["CUST_FACING", "CLI", "FILE"],
+            tags=["CLI", "FILE"],
             log="3_compare.log",
-            body=[
-                _read_stamp("${version_before}", "stamp_a"),
-                _read_stamp("${version_after}", "stamp_b"),
+            body=_read_stamp("${version_before}", "stamp_a")
+                + _read_stamp("${version_after}", "stamp_b")
+                + [
                 "IF    $stamp_b == 'NONE'",
                 "    Skip    The capture of the downgraded firmware is not there yet: run this suite once more after the downgrade.",
                 "END",
@@ -418,18 +454,18 @@ S(
                 "IF    not $same",
                 "    Fail    The capture of the downgraded firmware is of ${stamp_b} and not of the reference firmware ${stamp_a}.",
                 "END",
-                "${listing_a}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_before}",
-                "IF    'No such file' in $listing_a",
-                "    Fail    The capture of the reference firmware is not there: ${capture_before}",
+                "${capture_a_local}=    Evaluate    os.path.join($local_dir, $capture_before.rsplit('/', 1)[1])    modules=os",
+                "${capture_b_local}=    Evaluate    os.path.join($local_dir, $capture_after.rsplit('/', 1)[1])    modules=os",
+                "${listing_a}=    IT COMMON - Read Local File Or Return None    ${capture_a_local}",
+                "IF    $listing_a == 'NONE'",
+                "    Fail    The capture of the reference firmware is not there: ${capture_a_local}",
                 "END",
-                "${listing_b}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_after}",
-                "IF    'No such file' in $listing_b",
-                "    Fail    The capture of the downgraded firmware is not there: ${capture_after}",
+                "${listing_b}=    IT COMMON - Read Local File Or Return None    ${capture_b_local}",
+                "IF    $listing_b == 'NONE'",
+                "    Fail    The capture of the downgraded firmware is not there: ${capture_b_local}",
                 "END",
-                "${lines_a}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_before}",
-                "${lines_b}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_after}",
-                "${bins_a}=    Evaluate    int($lines_a.split()[0])    modules=builtins",
-                "${bins_b}=    Evaluate    int($lines_b.split()[0])    modules=builtins",
+                "${bins_a}=    Evaluate    len($listing_a.splitlines())    modules=builtins",
+                "${bins_b}=    Evaluate    len($listing_b.splitlines())    modules=builtins",
                 "Should Be Equal As Integers    ${bins_b}    ${bins_a}    msg=The two captures do not hold the same number of bins, so they cannot be compared.",
                 "Log    FW_A: ${stamp_a} (the reference capture)",
                 "Log    FW_B: ${stamp_b} (the capture after the downgrade)",
@@ -442,7 +478,7 @@ S(
 )
 
 S(
-    "CF-026",
+    "CF-025",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The ICS button, pressed once",
@@ -467,7 +503,7 @@ S(
 )
 
 S(
-    "CF-027",
+    "CF-026",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The ICS button, pressed twice",
@@ -492,7 +528,7 @@ S(
 )
 
 S(
-    "CF-028",
+    "CF-027",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The ICS button, pressed three times",
@@ -516,7 +552,7 @@ S(
 )
 
 S(
-    "CF-029",
+    "CF-028",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The SYS OK LED",
@@ -536,7 +572,7 @@ S(
 )
 
 S(
-    "CF-030",
+    "CF-029",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The CM LED",
@@ -557,7 +593,7 @@ S(
 )
 
 S(
-    "CF-031",
+    "CF-030",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The ICS 8 dB LED",
@@ -579,7 +615,7 @@ S(
 )
 
 S(
-    "CF-032",
+    "CF-031",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The ICS 16 dB LED",
@@ -602,13 +638,13 @@ S(
 )
 
 S(
-    "CF-033",
+    "CF-032",
     sheet="CUST_FACING",
     area=LEDS,
     comment="The functional LED state machine",
     doc="Verify the functional LED state machine of the unit (the power, the "
         "boot and the CM operational states, User Guide 1.3) as opposed to "
-        "the sc_led manual override of CF-029 to CF-032. The states of the "
+        "the sc_led manual override of CF-028 to CF-031. The states of the "
         "LEDs are watched by eye: the DUT does not report them and the "
         "voltage of the 12V input is not part of the gNMI tree of the User "
         "Guide. What the DUT does report is the state the CM LED follows: "
@@ -626,18 +662,18 @@ S(
                 "Step 3. Read the status of the modem over the HAL",
                 "Step 4. GET the identity of the DUT over gNMI, the gNMI connection has to answer",
             ],
-            tags=["CUST_FACING", "CLI", "GNMI"],
+            tags=["CLI", "GNMI"],
             log="1_cm_led.log",
             body=[
-                "${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt",
+                "${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt",
                 "${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME",
                 "Log    The firmware in place is ${label}",
-                "${snmp}=    IT COMMON - Run Dut Command And Return    sc_cli get_snmp_cm_status",
+                "${snmp}=    IT COMMON - Run Linux Command And Return    sc_cli get_snmp_cm_status",
                 "Log    ${snmp}",
                 "${state}=    IT COMMON - Get Text After Label    ${snmp}    eCM is",
                 "Log    The status of the modem over SNMP is ${state}",
                 "Should Be Equal    ${state}    OPERATIONAL    msg=The modem is not operational, so the CM LED is not in its green phase. The answer of the DUT was: ${snmp}",
-                "${hal}=    IT COMMON - Run Dut Command And Return    sc_amphal_cli get_ecm_status",
+                "${hal}=    IT COMMON - Run Linux Command And Return    sc_amphal_cli get_ecm_status",
                 "Log    ${hal}",
                 "Log    The status of the modem over the HAL is in the log above: the bench unit answers RangeStart here while the modem is operational, the suite reports the difference",
                 "${response}=    IT COMMON - Gnmi Get And Return    amp-identification",

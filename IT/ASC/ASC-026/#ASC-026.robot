@@ -20,10 +20,10 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Restore the signal and check the end notice and new telemetry
     [Tags]    CLI    GNMI    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_clipping.log    scope=TEST
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Number Should Equal    ${config}    clippingInterval    2
     IT ASC - FSM Status Should Be Valid    clipping    Clipping    true
-    ${port}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_port_status 0
+    ${port}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_port_status 0
     ${count}=    IT COMMON - Get Cli Field    ${port}    rx_adc_clip_count
     Should Match Regexp    ${count}    ^[0-9]+$
     VAR    ${path}    asc-telemetry/np-ds-clipping-telemetry/telemetry[timestamp=*]
@@ -35,7 +35,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Induce NP Clipping
         IT ASC - Wait For NP Clip Log    ${cursor}    Clipping Event. Clipping count at NP_DS_AFE is increasing
-        ${port}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_port_status 0
+        ${port}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_port_status 0
         ${after}=    IT COMMON - Get Cli Field    ${port}    rx_adc_clip_count
         Should Be True    int($after) > int($count)    msg=NP AFE clipping counter did not grow
         IT ASC EXTERNAL - Restore North Port Signal

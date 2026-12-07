@@ -22,15 +22,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_temp_comp.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     Should Be True    int($interval) > 0    msg=Invalid NP DS interval
     ${timeout}=    Evaluate    2 * int($interval) + 600
-    ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     ${track}=    IT COMMON - Get Cli Field    ${agc}    Track eCM power enable
     Should Be True    $track in ('true', 'false')    msg=Invalid eCM tracking value: ${track}
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
@@ -44,13 +44,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Wait For Legacy US Temperature Compensation    ${cursor}    ${FALSE}    ${interval}    ${timeout}
         IT ASC - Debug Logging Should Be Enabled
-        ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+        ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
         IT COMMON - Cli Field Should Equal    ${agc}    Track eCM power enable    false
         IT ASC - Set ECM Tracking    true
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Wait For Legacy US Temperature Compensation    ${cursor}    ${TRUE}    ${interval}    ${timeout}
         IT ASC - Debug Logging Should Be Enabled
-        ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+        ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
         IT COMMON - Cli Field Should Equal    ${agc}    Track eCM power enable    true
     FINALLY
         IF    $track_attempted

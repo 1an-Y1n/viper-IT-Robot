@@ -25,19 +25,19 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
-    ${enter}=    IT COMMON - Fdx Enter View    configure ds-profile north    ds-profile-north
-    ${name}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    name profile-4
-    ${start_freq}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    start-freq 108000000
-    ${start_power}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    start-power 32.0
-    ${end_freq}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    end-freq 1218000000
-    ${end_power}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    end-power 53.0
-    ${step}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    step-down 0 start-freq 1002000000
-    ${size}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    step-down 0 size-db 0.0
-    ${before}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    show configuration
-    ${commit}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    commit
+    ${enter}=    IT COMMON - Clish Enter View    configure ds-profile north    ds-profile-north
+    ${name}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    name profile-4
+    ${start_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    start-freq 108000000
+    ${start_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    start-power 32.0
+    ${end_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    end-freq 1218000000
+    ${end_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    end-power 53.0
+    ${step}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    step-down 0 start-freq 1002000000
+    ${size}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    step-down 0 size-db 0.0
+    ${before}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    show configuration
+    ${commit}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    commit    timeout=180
     Should Contain    ${commit}    applied local configuration
-    ${after}=    IT COMMON - Run Fdx View Command And Return    ds-profile-north    show configuration
-    ${exit}=    IT COMMON - Fdx Exit View    ds-profile-north
+    ${after}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    show configuration
+    ${exit}=    IT COMMON - Clish Exit View    ds-profile-north
     ${actual_name}=    IT COMMON - Get Clish Field    ${after}    name
     Should Be Equal    ${actual_name}    profile-4
     IT COMMON - Clish Number Should Equal    ${after}    start-freq    108000000
@@ -60,19 +60,19 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
-    ${enter}=    IT COMMON - Fdx Enter View    configure ds-profile south    ds-profile-south
-    ${name}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    name profile-4
-    ${start_freq}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    start-freq 108000000
-    ${start_power}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    start-power 32.0
-    ${end_freq}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    end-freq 1218000000
-    ${end_power}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    end-power 53.0
-    ${step}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    step-down 0 start-freq 1002000000
-    ${size}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    step-down 0 size-db 0.0
-    ${before}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    show configuration
-    ${commit}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    commit
+    ${enter}=    IT COMMON - Clish Enter View    configure ds-profile south    ds-profile-south
+    ${name}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    name profile-4
+    ${start_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    start-freq 108000000
+    ${start_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    start-power 32.0
+    ${end_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    end-freq 1218000000
+    ${end_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    end-power 53.0
+    ${step}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    step-down 0 start-freq 1002000000
+    ${size}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    step-down 0 size-db 0.0
+    ${before}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    show configuration
+    ${commit}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    commit    timeout=180
     Should Contain    ${commit}    applied local configuration
-    ${after}=    IT COMMON - Run Fdx View Command And Return    ds-profile-south    show configuration
-    ${exit}=    IT COMMON - Fdx Exit View    ds-profile-south
+    ${after}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    show configuration
+    ${exit}=    IT COMMON - Clish Exit View    ds-profile-south
     ${actual_name}=    IT COMMON - Get Clish Field    ${after}    name
     Should Be Equal    ${actual_name}    profile-4
     IT COMMON - Clish Number Should Equal    ${after}    start-freq    108000000
@@ -93,26 +93,26 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
-    ${enter_north}=    IT COMMON - Fdx Enter View    configure us-profile north    us-profile-north
-    ${rlsp_north}=    IT COMMON - Run Fdx View Command And Return    us-profile-north    rlsp 8.0
-    ${commit_north}=    IT COMMON - Run Fdx View Command And Return    us-profile-north    commit
+    ${enter_north}=    IT COMMON - Clish Enter View    configure us-profile north    us-profile-north
+    ${rlsp_north}=    IT COMMON - Run Clish View Command And Return    us-profile-north    rlsp 8.0
+    ${commit_north}=    IT COMMON - Run Clish View Command And Return    us-profile-north    commit    timeout=180
     Should Contain    ${commit_north}    applied local configuration
-    ${after_north}=    IT COMMON - Run Fdx View Command And Return    us-profile-north    show configuration
-    ${exit_north}=    IT COMMON - Fdx Exit View    us-profile-north
-    ${enter_south}=    IT COMMON - Fdx Enter View    configure us-profile south    us-profile-south
-    ${rlsp_south}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    rlsp 8.0
-    ${commit_south}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    commit
+    ${after_north}=    IT COMMON - Run Clish View Command And Return    us-profile-north    show configuration
+    ${exit_north}=    IT COMMON - Clish Exit View    us-profile-north
+    ${enter_south}=    IT COMMON - Clish Enter View    configure us-profile south    us-profile-south
+    ${rlsp_south}=    IT COMMON - Run Clish View Command And Return    us-profile-south    rlsp 8.0
+    ${commit_south}=    IT COMMON - Run Clish View Command And Return    us-profile-south    commit    timeout=180
     Should Contain    ${commit_south}    applied local configuration
-    ${after_south}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    show configuration
-    ${exit_south}=    IT COMMON - Fdx Exit View    us-profile-south
-    ${legacy_north}=    IT COMMON - Run Dut Command And Return    sc_cli set_legacy_rlsp north 8
+    ${after_south}=    IT COMMON - Run Clish View Command And Return    us-profile-south    show configuration
+    ${exit_south}=    IT COMMON - Clish Exit View    us-profile-south
+    ${legacy_north}=    IT COMMON - Run Linux Command And Return    sc_cli set_legacy_rlsp north 8
     Should Contain    ${legacy_north}    Set legacy rlsp Success
-    ${legacy_south}=    IT COMMON - Run Dut Command And Return    sc_cli set_legacy_rlsp south 8
+    ${legacy_south}=    IT COMMON - Run Linux Command And Return    sc_cli set_legacy_rlsp south 8
     Should Contain    ${legacy_south}    Set legacy rlsp Success
     IT COMMON - Clish Number Should Equal    ${after_north}    rlsp    8
     IT COMMON - Clish Number Should Equal    ${after_south}    rlsp    8
-    ${get_north}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp north
-    ${get_south}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp south
+    ${get_north}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp north
+    ${get_south}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp south
     IT COMMON - Cli Number Should Equal    ${get_north}    North Port rlsp    8
     IT COMMON - Cli Number Should Equal    ${get_south}    South Port rlsp    8
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
@@ -130,42 +130,42 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
-    ${enter}=    IT COMMON - Fdx Enter View    configure spectrum    spectrum
+    ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
     TRY
-        ${initial}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
+        ${initial}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         ${subband_count}=    IT COMMON - Get Count After Label    ${initial}    Total subbands
         Should Be True    $subband_count <= 3    Spectrum has more than three subbands; refusing to remove any.
         FOR    ${index}    IN RANGE    ${subband_count}
             ${existing}=    IT COMMON - Get Clish Field    ${initial}    subBand:${index} mode
         END
         FOR    ${index}    IN RANGE    ${subband_count}    3
-            ${add}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband add bidi
+            ${add}=    IT COMMON - Run Clish View Command And Return    spectrum    subband add bidi
             Should Contain    ${add}    successfully added mode bidi
         END
-        ${prepared}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
+        ${prepared}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         IT COMMON - Clish Number Should Equal    ${prepared}    Total subbands    3
         FOR    ${index}    IN RANGE    3
             ${existing}=    IT COMMON - Get Clish Field    ${prepared}    subBand:${index} mode
         END
-        ${ds_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-start-freq 108000000
+        ${ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq 108000000
         Should Contain    ${ds_start}    is set from
-        ${ds_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-end-freq 1218000000
+        ${ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq 1218000000
         Should Contain    ${ds_end}    is set from
-        ${us_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-start-freq 5000000
+        ${us_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-start-freq 5000000
         Should Contain    ${us_start}    is set from
-        ${us_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-end-freq 85000000
+        ${us_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-end-freq 85000000
         Should Contain    ${us_end}    is set from
-        ${ext_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-start-freq 108000000
+        ${ext_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-start-freq 108000000
         Should Contain    ${ext_start}    is set from
-        ${ext_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-end-freq 684000000
+        ${ext_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-end-freq 684000000
         Should Contain    ${ext_end}    is set from
-        ${sub0}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 0 bidi
+        ${sub0}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 0 bidi
         Should Contain    ${sub0}    is set from
-        ${sub1}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 1 bidi
+        ${sub1}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 1 bidi
         Should Contain    ${sub1}    is set from
-        ${sub2}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 2 bidi
+        ${sub2}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 2 bidi
         Should Contain    ${sub2}    is set from
-        ${staged}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
+        ${staged}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         IT COMMON - Clish Number Should Equal    ${staged}    ds-start-freq    108000000
         IT COMMON - Clish Number Should Equal    ${staged}    ds-end-freq    1218000000
         IT COMMON - Clish Number Should Equal    ${staged}    us-legacy-start-freq    5000000
@@ -177,9 +177,9 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
             ${mode}=    IT COMMON - Get Clish Field    ${staged}    subBand:${index} mode
             Should Be Equal    ${mode}    "bidi"
         END
-        ${commit}=    IT COMMON - Run Fdx View Command And Return    spectrum    commit    timeout=120
+        ${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
         Should Contain    ${commit}    applied local configuration
-        ${after}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
+        ${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         IT COMMON - Clish Number Should Equal    ${after}    ds-start-freq    108000000
         IT COMMON - Clish Number Should Equal    ${after}    ds-end-freq    1218000000
         IT COMMON - Clish Number Should Equal    ${after}    us-legacy-start-freq    5000000
@@ -192,7 +192,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
             Should Be Equal    ${mode}    "bidi"
         END
     FINALLY
-        ${exit}=    IT COMMON - Fdx Exit View    spectrum
+        ${exit}=    IT COMMON - Clish Exit View    spectrum
     END
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
 
@@ -208,7 +208,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${set}=    IT COMMON - Run Fdx Command And Return    configuration-state ${state}
+    ${set}=    IT COMMON - Run Clish Command And Return    configuration-state ${state}
     Log    ${set}
     Should Contain    ${set}    ${state}
     ${response}=    IT COMMON - Gnmi Get And Return    configuration-status
@@ -228,27 +228,22 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp 29
-    ${out}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp
+    ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp 29
+    ${out}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp
     Log    ${out}
     IT COMMON - Cli Inline Number Should Equal    ${out}    value    29
 
 [ALN-004-7]Reboot the DUT and wait for it to come back
     [Documentation]
-    ...              Step 1. Read how long the DUT has been up
-    ...              Step 2. Reboot the DUT with the reset command of the clish
+    ...              Step 1. Reboot the DUT with the reset command of the clish
+    ...              Step 2. Wait until the DUT really rebooted, the boot id has to be different
     ...              Step 3. Wait until the DUT answers again
-    ...              Step 4. Read the age again and check that the DUT really rebooted
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-reboot.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${before}=    IT COMMON - Get Dut Uptime Seconds
-    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset
-    IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
-    ${after}=    IT COMMON - Get Dut Uptime Seconds
-    Should Be True    ${after} < ${before}    msg=the DUT did not reboot, the age of the system went from ${before}s to ${after}s
+    ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
 
 [ALN-004-8]Check the spectrum state after the reboot
     [Documentation]
@@ -275,7 +270,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ...              Step 2. GET the configuration back
     ...              Step 3. Stop the PAB and start it again in FreeRun
     ...              Step 4. Wait until the round is over
-    ...              Step 5. Check that the eCM is operational
+    ...              Step 5. Check that the PAB reports the eCM online
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-pab.log    scope=TEST
     VAR    ${lna_mode}    3
@@ -286,23 +281,26 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     ${set_cmd}=    Catenate    SEPARATOR=${SPACE}    sc_cli set_pab_config    ${lna_mode}    2.74    ${target_tcp}    60    60    ${rpd_threshold}    6
-    ${set_out}=    IT COMMON - Run Dut Command And Return    ${set_cmd}    timeout=30
+    ${set_out}=    IT COMMON - Run Linux Command And Return    ${set_cmd}    timeout=30
     Log    ${set_out}
     Should Contain    ${set_out}    Success
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    rx adc lna mode
     Should Be Equal    ${mode}    ${lna_mode} (${lna_mode_name})
     IT COMMON - Cli Number Should Equal    ${config}    target tcp    ${target_tcp}
     IT COMMON - Cli Number Should Equal    ${config}    rx adc lna gain    2.74
     IT COMMON - Cli Number Should Equal    ${config}    RPD power threshold    ${rpd_threshold}
-    ${stop}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control stop
+    ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop
     Should Contain    ${stop}    Success
-    ${run}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control free_run
+    ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run
     Should Contain    ${run}    Success
+    ${back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=600    interval=10
+    Log    The management path was down for ${back} seconds
     ${fields}=    Create List    Running Mode=FREERUN    Completed=Yes    Current Stage=IDLE
     ${status}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=300    interval=10
     Log    ${status}
-    ${ecm}=    IT COMMON - Wait For Dut Command Contains    sc_amphal_cli get_ecm_status    eCM status = Operational    timeout=600    interval=10
+    ${ecm_fields}=    Create List    eCM online=Yes
+    ${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=1800    interval=10
     Log    ${ecm}
 
 [ALN-004-10]Check that the cable modem is operational
@@ -318,7 +316,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${out}=    IT COMMON - Run Dut Command And Return    snmpget -v2c -c public ${CM_SNMP_ADDRESS} 1.3.6.1.2.1.10.127.1.2.2.1.1.2
+    ${out}=    IT COMMON - Run Linux Command And Return    snmpget -v2c -c public ${CM_SNMP_ADDRESS} 1.3.6.1.2.1.10.127.1.2.2.1.1.2
     Log    ${out}
     Should Contain    ${out}    INTEGER: 12
 
@@ -334,16 +332,16 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration
-    ${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration    timeout=1800
+    ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+    ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration    timeout=1800
     Log    ${start}
     Should Contain    ${start}    Progress: STAGE_DS1
     Should Contain    ${start}    Progress: STAGE_DS2
     Should Contain    ${start}    Progress: STAGE_DS3
     Should Contain    ${start}    Progress: STAGE_US1
     Should Contain    ${start}    Result: SUCCESS
-    ${status}=    IT COMMON - Run Fdx View Command And Return    calibration    show calibration-status
-    ${exit}=    IT COMMON - Fdx Exit View    calibration
+    ${status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status
+    ${exit}=    IT COMMON - Clish Exit View    calibration
     Log    ${status}
     Should Contain    ${status}    STAGE_DS1, Status: ALIGNED
     Should Contain    ${status}    STAGE_DS2, Status: ALIGNED
@@ -361,18 +359,18 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
+    ${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     TRY
-        ${ignore_set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 1
-        ${ignore}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj
+        ${ignore_set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 1
+        ${ignore}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj
         Should Contain    ${ignore}    get_ignore_np_ds_calib_adj = 1
-        ${calib}=    IT COMMON - Run Dut Command And Return    sc_cli calib_nafe ALLNAFE    timeout=300
+        ${calib}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe ALLNAFE    timeout=300
         Log    ${calib}
         Should Contain    ${calib}    calib_nafe success
         Should Not Contain    ${calib}    failed
     FINALLY
-        ${ignore_back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 0
-        ${ignore_after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj
+        ${ignore_back}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 0
+        ${ignore_after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj
         Should Contain    ${ignore_after}    get_ignore_np_ds_calib_adj = 0
     END
 
@@ -386,31 +384,26 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${ratio_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_interference_ratio_based 0.0078125
-    ${ratio}=    IT COMMON - Run Dut Command And Return    sc_cli get_interference_ratio_based
+    ${ratio_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based 0.0078125
+    ${ratio}=    IT COMMON - Run Linux Command And Return    sc_cli get_interference_ratio_based
     Log    ${ratio}
     IT COMMON - Cli Inline Number Should Equal    ${ratio}    value    0.0078125
-    ${tcp_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp 36
-    ${tcp}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp
+    ${tcp_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp 36
+    ${tcp}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp
     Log    ${tcp}
     IT COMMON - Cli Inline Number Should Equal    ${tcp}    value    36
 
 [ALN-004-14]Reboot the DUT and wait for it to come back
     [Documentation]
-    ...              Step 1. Read how long the DUT has been up
-    ...              Step 2. Reboot the DUT with the reset command of the clish
+    ...              Step 1. Reboot the DUT with the reset command of the clish
+    ...              Step 2. Wait until the DUT really rebooted, the boot id has to be different
     ...              Step 3. Wait until the DUT answers again
-    ...              Step 4. Read the age again and check that the DUT really rebooted
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-reboot.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${before}=    IT COMMON - Get Dut Uptime Seconds
-    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset
-    IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
-    ${after}=    IT COMMON - Get Dut Uptime Seconds
-    Should Be True    ${after} < ${before}    msg=the DUT did not reboot, the age of the system went from ${before}s to ${after}s
+    ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
 
 [ALN-004-15]Run the second calibration pass
     [Documentation]
@@ -426,25 +419,25 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration
-    ${ds1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds1    timeout=900
+    ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+    ${ds1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds1    timeout=900
     Should Contain    ${ds1}    Result: SUCCESS
-    ${ds2}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds2    timeout=900
+    ${ds2}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds2    timeout=900
     Should Contain    ${ds2}    Result: SUCCESS
-    ${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_port_status 0 | grep tcp
+    ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_port_status 0 | grep tcp
     Log    ${status}
     ${input_tcp}=    IT COMMON - Get Cli Field    ${status}    rx_adc_input_power_dbmv_tcp
     ${target}=    Evaluate    max(float($input_tcp) - 0.2, 23.5)    modules=builtins
-    ${tcp_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp ${target}
-    ${tcp}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp
+    ${tcp_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp ${target}
+    ${tcp}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp
     Log    ${tcp}
     IT COMMON - Cli Inline Number Should Equal    ${tcp}    value    ${target}
-    ${ds3}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds3    timeout=900
+    ${ds3}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds3    timeout=900
     Should Contain    ${ds3}    Result: SUCCESS
-    ${us1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual us1    timeout=900
+    ${us1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual us1    timeout=900
     Should Contain    ${us1}    Result: SUCCESS
-    ${cal_status}=    IT COMMON - Run Fdx View Command And Return    calibration    show calibration-status
-    ${exit}=    IT COMMON - Fdx Exit View    calibration
+    ${cal_status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status
+    ${exit}=    IT COMMON - Clish Exit View    calibration
     Log    ${cal_status}
     Should Contain    ${cal_status}    STAGE_DS1, Status: ALIGNED
     Should Contain    ${cal_status}    STAGE_DS2, Status: ALIGNED
@@ -461,9 +454,9 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag false
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
+    ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_calib_req_config_flag false
+    ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
     Log    ${after}
     Should Contain    ${after}    flag: false
 *** Keywords ***

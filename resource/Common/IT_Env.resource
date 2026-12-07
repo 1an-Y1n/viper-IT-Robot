@@ -41,7 +41,9 @@ IT ENV - The Firmware Images Are Uploaded To The Server
     [Documentation]    Put the images of the campaign on the firmware server.
 
     ...              The upload is a PUT to the very URL the DUT asks for, so
-    ...              the image lands where the DUT looks for it.
+    ...              the image lands where the DUT looks for it. An image the
+    ...              server already carries (same size) is skipped: the
+    ...              environment check runs before every campaign.
 
     [Arguments]    ${files}=${EMPTY}
     IF    $files == '' or $files == []
@@ -84,7 +86,7 @@ IT ENV - The Dut Reports Its Firmware Version
     ...              The result of the campaign says which image it ran
     ...              against, so the version is read before the first item.
 
-    ${version}=    IT COMMON - Run Fdx Command And Return    show version
+    ${version}=    IT COMMON - Run Clish Command And Return    show version
     Log    ${version}
     Should Contain    ${version}    Software Version
     RETURN    ${version}
@@ -95,7 +97,7 @@ IT ENV - The Dut Sees The Firmware Server
     ...              The DUT pulls the image over the management port, so it
     ...              has to reach the server from there.
 
-    ${ping}=    IT COMMON - Run Dut Root Command And Return
+    ${ping}=    IT COMMON - Run Linux Command And Return Marked
     ...    ping -c 2 -W 3 ${FW_SERVER}
     Should Contain    ${ping}    0% packet loss
     ...    msg=The DUT cannot reach the firmware server ${FW_SERVER}. The answer was:\n${ping}

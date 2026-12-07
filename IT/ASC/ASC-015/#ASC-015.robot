@@ -23,14 +23,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    GNMI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_sp_ds.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
-    ${snapshot}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     ${timeout}=    Evaluate    max(int($interval), 120) + 600
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
@@ -40,12 +40,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${attenuation_attempted}    ${FALSE}
     TRY
         IT ASC - Enable Debug Logging
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
         IT ASC - ADU State Should Be    TRACKING
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
-        ${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${normal}=    AscTransient.Rf Component Value    ${before}    SP_DS_ATT
         ${old_config}=    AscTransient.Rf Component Value    ${before}    SP_DS_ATT    config
         ${cursor}=    IT COMMON - Read Journal Cursor
@@ -57,19 +57,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status sp_ds    current_stage    Idle    timeout=180    interval=5
         ${telemetry}=    IT COMMON - Gnmi Get And Return    asc-telemetry/sp-ds-cable-loss-compensation-telemetry/telemetry[timestamp=*]
         ${previous}=    AscTransient.Cable Loss Timestamps    ${telemetry}    sp-ds
-        ${current}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${current}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${current_att}=    AscTransient.Rf Component Value    ${current}    SP_DS_ATT
         ${drift}=    Evaluate    $current_att - 1.0
         Should Be True    $drift >= 0    msg=SP DS attenuation is too low to introduce 1 dB drift
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${attenuation_attempted}    ${TRUE}
-        ${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 2 ${drift}
+        ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 2 ${drift}
         Should Contain    ${set}    Success.
         Sleep    300s
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    [SpDs][Adjust] Complete SP DS    timeout=${output_timeout}    interval=5
         AscTransient.Validate Sp Ds Round    ${journal}
-        ${after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${corrected}=    AscTransient.Rf Component Value    ${after}    SP_DS_ATT
         Should Be Equal As Numbers    ${corrected}    ${normal}    precision=2    msg=SP DS attenuation did not return to its original normal value
         Wait Until Keyword Succeeds    60s    5s    IT ASC - SP DS Cable Loss Telemetry Should Be New    ${previous}

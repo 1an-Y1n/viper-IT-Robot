@@ -22,24 +22,24 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_fsm.log    scope=TEST
     VAR    &{fsms}    np_ds=NpDs    sp_ds=SpDs    np_us=NpUs    clipping=Clipping
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     Should Be Equal    ${mode}    FreeRun    msg=This test requires FreeRun
     FOR    ${fsm}    ${name}    IN    &{fsms}
         IT ASC - FSM Status Should Be Valid    ${fsm}    ${name}    true
     END
     Wait Until Keyword Succeeds    180s    2s    IT ASC - NP DS Should Be Idle
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_fsm_status np_ds
     ${before_count}=    IT COMMON - Get Cli Field    ${before}    loop_count
     TRY
         ${inflight}=    Wait Until Keyword Succeeds    600s    1s    IT ASC - NP DS Should Be Running
         ${stage}=    IT COMMON - Get Cli Field    ${inflight}    current_stage
         Should Not Be Equal    ${stage}    Idle
         Wait Until Keyword Succeeds    180s    2s    IT ASC - NP DS Should Be Idle
-        ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
+        ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_fsm_status np_ds
         ${after_count}=    IT COMMON - Get Cli Field    ${after}    loop_count
         Run Keyword And Continue On Failure    Should Be True    int($after_count) > int($before_count)    msg=NP DS loop_count did not accumulate after a completed round (${before_count} -> ${after_count})
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         FOR    ${fsm}    ${name}    IN    &{fsms}
             IT ASC - FSM Status Should Be Valid    ${fsm}    ${name}    false

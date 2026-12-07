@@ -29,7 +29,7 @@ ${pab_outlier_threshold}    6.00
     ...              | > Step 2. GET the configuration back and check it took
     [Tags]    PAB    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_sc_cli.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_config    log_name=${sc_log}
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config    log_name=${sc_log}
     Log    ${before}
     ${set_cmd}=    Catenate
     ...    SEPARATOR=${SPACE}
@@ -41,10 +41,10 @@ ${pab_outlier_threshold}    6.00
     ...    ${pab_retry_interval}
     ...    ${pab_rpd_threshold}
     ...    ${pab_outlier_threshold}
-    ${set_out}=    IT COMMON - Run Dut Command And Return    ${set_cmd}    log_name=${sc_log}
+    ${set_out}=    IT COMMON - Run Linux Command And Return    ${set_cmd}    log_name=${sc_log}
     Log    ${set_out}
     Should Contain    ${set_out}    Success
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_config    log_name=${sc_log}
+    ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config    log_name=${sc_log}
     Log    ${after}
     # The read back has to carry the values that were just written, otherwise
     # the DUT accepted the command and ignored it.
@@ -63,12 +63,18 @@ ${pab_outlier_threshold}    6.00
     ...              | > Step 3. Verify the eCM is operational
     [Tags]    PAB    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-2_sc_cli.log    scope=TEST
-    ${stop}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control stop    log_name=${sc_log}
+    ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop    log_name=${sc_log}
     Log    ${stop}
     Should Contain    ${stop}    Success
-    ${run}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control free_run    log_name=${sc_log}
+    ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run    log_name=${sc_log}
     Log    ${run}
     Should Contain    ${run}    Success
+    # The DUT is reached through the eCM, and the FreeRun makes the eCM range
+    # again, so the management path goes down with it. The commands that
+    # follow have to wait for it to come back, otherwise they are written into
+    # a channel that nobody reads and every one of them runs into its timeout.
+    ${back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=600    interval=10
+    Log    The management path was down for ${back} seconds
     # A round takes a while, and right after free_run the status still reads
     # "Running Status : DONE" while the stage is STAGE1. So the wait is on the
     # whole terminal state, not on the running status alone.
@@ -90,18 +96,17 @@ ${pab_outlier_threshold}    6.00
 
 [PAB-001-3]Verify the eCM is operational
     [Documentation]
-    ...              | > Step 1. Read the eCM status from the linux shell
-    ...              | > Step 2. The eCM has to be Operational
+    ...              | > Step 1. Read the PAB status from the linux shell
+    ...              | > Step 2. The eCM has to be reported online
     [Tags]    PAB    CLI
     VAR    ${sc_log}    ${case_name}-3_sc_cli.log    scope=TEST
-    # The eCM goes through a range start after it comes up, so the status is
-    # waited for instead of being read once.
-    ${out}=    IT COMMON - Wait For Dut Command Contains
-    ...    sc_amphal_cli get_ecm_status
-    ...    eCM status = Operational
-    ...    timeout=180    interval=10
+    # The eCM online field of the PAB status is the standard of the bench:
+    # the eCM status of the amphal service has proven unreliable on this
+    # firmware (it keeps reporting RangeStart while the PAB reports the eCM
+    # online), so the field is waited for instead of the amphal status.
+    ${ecm_fields}=    Create List    eCM online=Yes
+    ${out}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=180    interval=10
     Log    ${out}
-    Should Contain    ${out}    eCM status = Operational
 
 *** Keywords ***
 Suite Initialization

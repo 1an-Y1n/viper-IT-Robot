@@ -20,28 +20,28 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Open a new session and check that the banner is in it
     ...              Step 4. Remove the banner again
     ...              Step 5. Open a new session and check that the banner is gone
-    [Tags]    CUST_FACING    CLI    WRITE
+    [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_banner.log    scope=TEST
     TRY
-        ${enter}=    IT COMMON - Run Fdx Command And Return Buffer    configure banner login    timeout=5
+        ${enter}=    IT COMMON - Run Clish Command And Return Buffer    configure banner login    prompt=End message with /end on a line by itself without leading spaces    timeout=5
         Log    ${enter}
         Should Contain    ${enter}    Enter TEXT message
-        ${line}=    IT COMMON - Run Fdx Command And Return Buffer    This is the login banner of the IT suite    timeout=5
+        ${line}=    IT COMMON - Run Clish Command And Return Buffer    This is the login banner of the IT suite    prompt=This is the login banner of the IT suite    timeout=5
         Log    ${line}
-        ${end}=    IT COMMON - Run Fdx Command And Return    /end
+        ${end}=    IT COMMON - Run Clish Command And Return    /end
         Log    ${end}
         Should Contain    ${end}    Login banner configured.
-        ${file}=    IT COMMON - Run Dut Root Command And Return    cat /mnt/sc_nonvol/ssh/.loginBanner
+        ${file}=    IT COMMON - Run Linux Command And Return Marked    cat /mnt/sc_nonvol/ssh/.loginBanner
         Log    ${file}
         Should Contain    ${file}    This is the login banner of the IT suite
         ${banner}=    IT COMMON - Get Dut Login Banner
         Log    ${banner}
         Should Contain    ${banner}    This is the login banner of the IT suite
     FINALLY
-        ${remove}=    IT COMMON - Run Fdx Command And Return    configure banner login no
+        ${remove}=    IT COMMON - Run Clish Command And Return    configure banner login no
         Log    ${remove}
     END
-    ${after_file}=    IT COMMON - Run Dut Root Command And Return    cat /mnt/sc_nonvol/ssh/.loginBanner
+    ${after_file}=    IT COMMON - Run Linux Command And Return Marked    cat /mnt/sc_nonvol/ssh/.loginBanner
     Log    ${after_file}
     Should Not Contain    ${after_file}    This is the login banner of the IT suite
     ${after}=    IT COMMON - Get Dut Login Banner

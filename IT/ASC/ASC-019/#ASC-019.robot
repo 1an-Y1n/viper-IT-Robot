@@ -22,42 +22,42 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_notify.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
-    ${snapshot}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     ${timeout}=    Evaluate    max(int($interval), 120) + 600
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
-    ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     ${old}=    IT COMMON - Get Cli Field    ${agc}    Rfboard notify interval
     VAR    ${external_attempted}    ${FALSE}
     TRY
         IT ASC - Enable Debug Logging
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
         IT ASC - ADU State Should Be    TRACKING
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Restore RF Notify Interval    900
         ${target}=    IT ASC - Wait For RF Notify Cycle    ${cursor}    900    960
-        ${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${signal_cursor}=    IT ASC - Read Syslog Cursor
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
         IT ASC - Wait For Transient End In Syslog    ${signal_cursor}    ${timeout}
         ${pending}=    Wait Until Keyword Succeeds    30s    5s    IT ASC - RF Adjustment Should Be Pending    ${before}
-        ${uptime}=    IT COMMON - Run Dut Root Command And Return    cut -d ' ' -f 1 /proc/uptime
+        ${uptime}=    IT COMMON - Run Linux Command And Return Marked    cut -d ' ' -f 1 /proc/uptime
         Should Be True    float($uptime.strip()) < int($target)    msg=The RF commit deadline passed before the uncommitted adjustment was observed
         IT ASC - Wait For RF Notify Cycle    ${cursor}    900    960    ${target}
         ${commit_log}=    IT ASC - Read Syslog Since    ${cursor}    TryCommitRf
         AscTransient.Validate Rf Commit At Deadline    ${commit_log}    ${target}    5
-        ${after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         AscTransient.Validate Rf Adjustment Committed    ${pending}    ${after}
     FINALLY
         IF    $external_attempted

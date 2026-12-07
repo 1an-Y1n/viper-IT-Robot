@@ -194,6 +194,11 @@ def write(sheet_root, spec):
     folder = os.path.join(sheet_root, spec["id"])
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "#%s.robot" % spec["id"])
-    with open(path, "w") as handle:
+    # The file is written through a temporary name and moved into place, so
+    # that a reader (the dry run, the static analysis, another agent that
+    # regenerates the sheet) never sees a half written suite.
+    tmp = path + ".tmp"
+    with open(tmp, "w") as handle:
         handle.write(render(spec))
+    os.replace(tmp, path)
     return path

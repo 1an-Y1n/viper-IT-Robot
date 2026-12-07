@@ -20,9 +20,9 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Wait for PAB completion and ASC recovery
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_pab_gate.log    scope=TEST
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
-    ${pab}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status
+    ${pab}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
     IT COMMON - Cli Field Should Equal    ${pab}    Enabled    Yes
     IT COMMON - Cli Field Should Equal    ${pab}    Completed    Yes
     IT COMMON - Cli Field Should Equal    ${pab}    Running Mode    FREERUN
@@ -31,24 +31,25 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${pab_attempted}    ${FALSE}
     TRY
         VAR    ${pab_attempted}    ${TRUE}
-        ${stop}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control stop
+        ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop
         Should Contain    ${stop}    Success
-        ${run}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control free_run
+        ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run
         Should Contain    ${run}    Success
+        ${back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=600    interval=10
         ${pending}=    IT COMMON - Wait For Dut Cli Field    sc_cli get_pab_status    Completed    No    timeout=60    interval=1
         IT COMMON - Cli Field Should Equal    ${pending}    Enabled    Yes
         Wait Until Keyword Succeeds    30s    1s    IT ASC - All FSMs Should Have State    false
-        ${pending}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status
+        ${pending}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
         IT COMMON - Cli Field Should Equal    ${pending}    Completed    No
         VAR    @{pab_fields}    Running Mode=FREERUN    Completed=Yes    Current Stage=IDLE
         IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${pab_fields}    timeout=600    interval=5
         Wait Until Keyword Succeeds    180s    5s    IT ASC - All FSMs Should Have State    true
     FINALLY
         IF    $pab_attempted
-            ${pab}=    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status
+            ${pab}=    Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
             ${mode}=    Run Keyword And Continue On Failure    IT COMMON - Get Cli Field    ${pab}    Running Mode
             IF    $mode == 'STOP'
-                ${run}=    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli pab_control free_run
+                ${run}=    Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run
                 Run Keyword And Continue On Failure    Should Contain    ${run}    Success
             END
             VAR    @{pab_fields}    Running Mode=FREERUN    Completed=Yes    Current Stage=IDLE

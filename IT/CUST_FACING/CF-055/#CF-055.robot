@@ -21,7 +21,7 @@ ${disabled_payload}    {"mode": "DISABLED"}
     [Documentation]
     ...              Step 1. Call GetUsFdxDacPowerModeVolatile
     ...              Step 2. The answer has to report the current mode
-    [Tags]    CUST_FACING    GRPC
+    [Tags]    GRPC
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     Log    ${response}
@@ -36,7 +36,7 @@ ${disabled_payload}    {"mode": "DISABLED"}
     ...              Step 2. SET the mode to ENABLED and GET it again
     ...              Step 3. SET the mode to DISABLED and GET it again
     ...              Step 4. Put the mode that was in place before back
-    [Tags]    CUST_FACING    GRPC    WRITE
+    [Tags]    GRPC    WRITE
     VAR    ${sc_log}    ${case_name}-2_set.log    scope=TEST
     ${before}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     ${original}=    Evaluate    $before.get('mode') or ($before.get('success') or {}).get('mode')    modules=builtins

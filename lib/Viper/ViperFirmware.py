@@ -1,5 +1,6 @@
 import base64
 import os
+import urllib.error
 import urllib.request
 
 from robot.api import logger
@@ -48,8 +49,49 @@ class ViperFirmware(object):
             found.append({'name': name, 'path': path, 'size': size})
         return found
 
+    @staticmethod
+    def _url(server, name):
+        """The URL the DUT asks for. An IPv6 address has to be written in
+        brackets in a URL (http://[2001:...]/image); an IPv4 address does
+        not take them. The bench firmware server lives on IPv6."""
+        host = f"[{server}]" if ':' in server else server
+        return f"http://{host}/{name}"
+
+    def is_on_server(self, server, name, size, timeout=30):
+        """Check whether the server already carries an image, from the control
+        machine: the same path the upload takes.
+
+        Returns True when the server answers 200 and the size it reports for
+        the file is the size of the local one. A partial upload answers 200
+        with a smaller file, so it is not taken for the whole image.
+
+        ``server:``    the address of the firmware server
+        ``name:``      the name of the image, as the DUT asks for it
+        ``size:``      the size of the local file, in bytes
+        ``timeout:``   the timeout of the request in seconds
+        """
+        url = self._url(server, name)
+        try:
+            request = urllib.request.Request(url, method='HEAD')
+            with urllib.request.urlopen(request, timeout=timeout) as answer:
+                remote = answer.headers.get('Content-Length')
+                same_size = remote is not None and int(remote) == size
+                logger.write(
+                    f"{url} is on the server ({answer.status}, {remote} bytes)", 'INFO')
+                return answer.status == 200 and same_size
+        except urllib.error.HTTPError as error:
+            logger.write(f"{url} is not on the server ({error.code})", 'INFO')
+            return False
+        except Exception as error:  # URLError, timeout, connection refused
+            logger.write(f"{url} could not be checked: {error}", 'WARN')
+            return False
+
     def upload(self, server, files, user='', password='', timeout=1800):
         """Put the images on the firmware server.
+
+        An image the server already carries (same size, checked with a HEAD
+        from the control machine) is not uploaded again: the images are about
+        288 MB, and the environment check runs before every campaign.
 
         ``server:``    the address of the firmware server, e.g. 172.21.48.86
         ``files:``     the list of the local files, as returned by
@@ -60,7 +102,11 @@ class ViperFirmware(object):
                        about 288 MB, so it needs a generous one.
         """
         for entry in files:
-            url = f"http://{server}/{entry['name']}"
+            url = self._url(server, entry['name'])
+            if self.is_on_server(server, entry['name'], entry['size']):
+                logger.write(
+                    f"{url} is already on the server, the upload is skipped", 'INFO')
+                continue
             logger.write(f"uploading {entry['path']} to {url}", 'INFO')
             with open(entry['path'], 'rb') as image:
                 request = urllib.request.Request(url, data=image, method='PUT')

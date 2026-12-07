@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Read the ds-profile of the south port over gNMI
+# @comment: Set the rlsp of the north port over gNMI
 Documentation    CUST_FACING | GNMI Tests
-...              Read the ds-profile of the south port over gNMI and compare it with the north port (User Guide 9.3). The guide asks for the two ports to carry the same configuration.
+...              Read the us-profile of the north port and set its rlsp-dbmv over gNMI (User Guide 9.3.2). The rlsp is the configuration of the unit, so the value that was in place is put back at the end of the suite.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,36 +11,40 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-${north_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]
-${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
+${restore}    ${EMPTY}
 *** Test Cases ***
-[CF-038-1]GET the ds-profile of the south port and compare it with the north port
+[CF-038-1]SET the rlsp of the north port
     [Documentation]
-    ...              Step 1. GET the ds-profile of the south port
-    ...              Step 2. GET the ds-profile of the north port
-    ...              Step 3. The two have to carry the same values
-    ...              Step 4. Check the ampapp_data.json of the unit
-    [Tags]    GNMI    FILE
-    VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
-    VAR    @{port_leaves}    data-set-name    ds-power-min-freq-dbmv    ds-power-max-freq-dbmv    min-frequency-hertz    max-frequency-hertz
-    ${south}=    IT COMMON - Gnmi Get And Return    ${south_path}
-    ${south_value}=    IT COMMON - Gnmi Get Leaf Value    ${south}    ${south_path}
-    ${south_port}=    Evaluate    $south_value.get('AMP_PORT_SOUTH', $south_value) if isinstance($south_value, dict) else $south_value    modules=builtins
-    Log    ${south_port}
-    IT COMMON - Gnmi Leaves Should Exist    ${south_port}    ${port_leaves}
-    ${north}=    IT COMMON - Gnmi Get And Return    ${north_path}
-    ${north_value}=    IT COMMON - Gnmi Get Leaf Value    ${north}    ${north_path}
-    ${north_port}=    Evaluate    $north_value.get('AMP_PORT_NORTH', $north_value) if isinstance($north_value, dict) else $north_value    modules=builtins
-    Log    ${north_port}
-    IT COMMON - Gnmi Leaves Should Exist    ${north_port}    ${port_leaves}
-    FOR    ${field}    IN    @{port_leaves}
-        ${north_field}=    IT COMMON - Get Dict Field    ${north_port}    ${field}
-        ${south_field}=    IT COMMON - Get Dict Field    ${south_port}    ${field}
-        Should Be Equal    ${south_field}    ${north_field}    msg=The south port carries ${south_field} in ${field}, the north port carries ${north_field}
-    END
-    ${json}=    IT COMMON - Run Dut Command And Return    jq -r .south_port_configuration.transmit_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json
-    Log    ${json}
-    Should Not Be Equal    ${json}    null    msg=The ampapp_data.json holds no south_port_configuration
+    ...              Step 1. GET the us-profile of the north port
+    ...              Step 2. SET the rlsp-dbmv
+    ...              Step 3. GET it again and check that it took
+    ...              Step 4. Check the value in ampapp_data.json
+    [Tags]    GNMI    FILE    WRITE
+    VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
+    VAR    @{updates}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]/rlsp-dbmv:::float:::10
+    ${before}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
+    ${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
+    ${before_port}=    Evaluate    $before_value.get('AMP_PORT_NORTH', $before_value) if isinstance($before_value, dict) else $before_value    modules=builtins
+    Log    ${before_port}
+    IT COMMON - Gnmi Leaf Should Exist    ${before_port}    rlsp-dbmv
+    ${before_rlsp}=    IT COMMON - Get Dict Field    ${before_port}    rlsp-dbmv
+    ${restore}=    Create List    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]/rlsp-dbmv:::float:::${before_rlsp}
+    VAR    ${restore}    ${restore}    scope=SUITE
+    ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
+    Log    ${set}
+    Should Contain    ${set}    UPDATE
+    Should Not Contain    ${set}    internal set failed
+    Should Not Contain    ${set}    Invalid input param
+    Should Contain    ${set}    us-port-configuration[port=AMP_PORT_NORTH]/rlsp-dbmv
+    ${after}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
+    ${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /us-profile/us-port-configuration[port=AMP_PORT_NORTH]
+    ${after_port}=    Evaluate    $after_value.get('AMP_PORT_NORTH', $after_value) if isinstance($after_value, dict) else $after_value    modules=builtins
+    ${rlsp}=    IT COMMON - Get Dict Field    ${after_port}    rlsp-dbmv
+    Should Be Equal As Numbers    ${rlsp}    10
+    IT COMMON - Wait For Dut Command Contains    jq -Mr .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json    10    timeout=120
+    ${saved}=    IT COMMON - Run Linux Command And Return    jq -Mr .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json
+    Log    ${saved}
+    Should Be Equal As Numbers    ${saved}    10
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -52,7 +56,12 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
-    # the suite has nothing to clean up
+    # Put the rlsp of the north port back.
+    ${count}=    Get Length    ${restore}
+    IF    ${count} > 0
+        ${set}=    IT COMMON - Gnmi Set And Return    ${restore}
+        Log    ${set}
+    END
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

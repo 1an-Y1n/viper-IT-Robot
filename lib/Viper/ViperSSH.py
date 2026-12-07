@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import os
 import re
 import socket
@@ -19,6 +21,40 @@ DUT_DISABLED_KEX = (
     "mlkem768x25519-sha256",
     "sntrup761x25519-sha512@openssh.com",
 )
+
+# The width of one line of the base64 payload that is written to the DUT. Every
+# line of a here-document goes through the line discipline of the PTY, which
+# cuts a line that is longer than 4095 characters, so the payload is wrapped
+# well below that.
+WRITE_LINE_WIDTH = 76
+# The tag that ends the here-document of a file that is written. It is not a
+# word of the base64 alphabet, so no line of a payload can be taken for it.
+WRITE_HEREDOC_TAG = "IT_WRITE_EOF"
+# One line of base64, used to cut the read back of a file out of the buffer of
+# the shell.
+BASE64_LINE = re.compile(r'[A-Za-z0-9+/=]+')
+# What a terminal may put in front of the output of a command: the escape
+# sequences that readline prints when it hands the terminal to the command and
+# takes it back (bracketed paste from bash 5.1 on), and a carriage return.
+TERMINAL_NOISE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\r')
+# The line that ends a script that was sent to the shell. The number comes out
+# of $RANDOM, so the line can only be what the command printed: the echo of
+# the command line carries "$RANDOM" and never a number, whatever the terminal
+# makes of the echo.
+SCRIPT_END = re.compile(r'IT_END_[0-9]+')
+
+
+def _printed_line(text, name):
+    """Find the line "<name>=<number>" that a script printed.
+
+    Returns the text in front of the line and the number, or the whole text and
+    None when the line is not there. Only a printed line matches: the echo of
+    the command line carries the name with "$?" in it, never a number.
+    """
+    match = re.search(r'%s=(-?[0-9]+)' % re.escape(name), text)
+    if match is None:
+        return text, None
+    return text[:match.start()], int(match.group(1))
 
 
 class _LineStamper(object):
@@ -251,7 +287,37 @@ class ViperSSH(object):
             return
         logger.write("SSH connection is down, reconnecting.", 'WARN')
         # _open_session navigates back to self._level for us
-        self._open_session()
+        self._open_session_with_retry()
+
+    def _open_session_with_retry(self, attempts=6, pause=10):
+        """Open the session and wait for the DUT to take the connections again.
+
+        The DUT stops taking new connections for a while when it is busy with
+        something on the RF board: a raw write there, or a write of 0.00 dB
+        on the attenuation in front of the LNA of the north port, leaves the
+        unit unreachable for a minute or two, and the connect gives up after
+        the timeout of the setting (10 s). A command that runs into that
+        gives up with it, and so does every command after it, because each
+        of them finds the DUT just as busy. One busy minute turned the rest
+        of a test item into a row of "connect time out".
+
+        So the connect waits for the DUT here: six attempts of 10 s each,
+        which covers the outage that was measured (100 s). The attempt that
+        succeeds is the one that is used; when none of them succeeds, the
+        error of the last one is the error of the command.
+        """
+        last = None
+        for attempt in range(1, attempts + 1):
+            try:
+                self._open_session()
+                return
+            except AssertionError as error:
+                last = error
+                logger.write(
+                    f"the DUT does not take the connection yet ({error}),"
+                    f" trying again in {pause}s ({attempt}/{attempts})", 'WARN')
+                time.sleep(float(pause))
+        raise last
 
     def ensure_level(self, level):
         """Navigate to the given interface level, whichever level we are on now.
@@ -277,6 +343,53 @@ class ViperSSH(object):
         self._goto_level(level)
         self._level = level
         logger.write(f"PASS<>Now at level {level}", 'INFO')
+
+    def is_alive(self, timeout=5):
+        """Say whether the DUT takes a connection right now.
+
+        The answer comes fast on purpose. A keyword that waits for the DUT
+        takes a minute, and this one is asked every few seconds while the
+        unit is on its way down: the difference between "the DUT is still up"
+        and "the DUT is gone" decides whether a reset has to be sent again.
+
+        The connection is opened and closed again, so the session of the suite
+        is not touched.
+
+        *Arguments Detail*
+
+        ``timeout:``    how long the connect may take in seconds
+
+        RETURN => True when the DUT takes the connection, False when it does not
+
+        *Examples:*
+        | ${alive}= | Is Alive | timeout=5 |
+        """
+        logger.console("\n\tViperSSH - Is Alive")
+        setting = self._setting
+        if setting is None:
+            logger.write("there is no session setting, the DUT cannot be reached", 'WARN')
+            return False
+        connection = paramiko.SSHClient()
+        connection.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            connection.connect(
+                hostname=setting['host'],
+                port=int(setting['port']),
+                username=setting['username'],
+                password=setting['password'],
+                timeout=float(timeout),
+                disabled_algorithms={"kex": DUT_DISABLED_KEX},
+            )
+            logger.write("the DUT takes the connection", 'INFO')
+            return True
+        except Exception as error:
+            logger.write(f"the DUT does not take the connection: {error}", 'INFO')
+            return False
+        finally:
+            try:
+                connection.close()
+            except Exception:
+                pass
 
     def wait_for_connection(self, timeout=300, interval=10):
         """Wait until the DUT answers on the SSH channel again.
@@ -442,6 +555,172 @@ class ViperSSH(object):
         logger.write(f"Send \"{cmd_str}\" => {flag}", 'INFO')
         return buff
 
+    def write_file(self, remote_path, data, mode="644", resp_timeout=60, log_name=None):
+        """Write bytes on the DUT over the linux shell and prove that they landed.
+
+        The bytes travel as base64 inside a here-document, so nothing in them
+        has to be quoted for the shell and the file on the DUT is the data that
+        was handed in, byte for byte. The data is decoded under a name of its
+        own, read back as base64 and compared with what was sent; only then it
+        is moved to ``remote_path``. A transfer that was cut short therefore
+        never replaces the file that is in place, and the keyword fails with
+        what the DUT answered.
+
+        The DUT needs ``base64`` for it, everything else is a shell builtin.
+        The whole payload goes out in one go, so this is for the small files
+        of a suite (a few KB), not for a firmware image.
+
+        *Arguments Detail*
+
+        ``remote_path:``   where the file goes on the DUT, an absolute path
+
+        ``data:``          the bytes of the file, a ``str`` is encoded as UTF-8
+
+        ``mode:``          the mode of the file on the DUT, e.g. "755"
+
+        ``resp_timeout:``  seconds to wait for the prompt of each step
+
+        ``log_name:``      file name to append the received buffers to
+
+        RETURN => a line that says what was written, with its size and its SHA-256
+
+        *Examples:*
+        | ${report}= | Write File | /data/Sanity_test/test-alignment_fix.sh | ${data} | mode=755 |
+        """
+        if self._level != "ROOT":
+            robot.utils.asserts.fail(
+                "FAIL<>A file is written on the linux shell of the DUT,"
+                f" this session is pinned to {self._level}")
+        try:
+            mode_bits = int(str(mode), 8)
+        except ValueError:
+            robot.utils.asserts.fail(
+                f"FAIL<>The mode {mode!r} of {remote_path} is not an octal mode like 755")
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        payload = base64.b64encode(data).decode("ascii")
+        lines = [payload[start:start + WRITE_LINE_WIDTH]
+                 for start in range(0, len(payload), WRITE_LINE_WIDTH)] or [""]
+        tmp_path = remote_path + ".it_tmp"
+        # The markers are written as IT""_BEGIN so that the echo of a command
+        # line does not hold the marker text itself (see IT COMMON - Run Linux
+        # Command And Return Marked). The echo of a line is not to be trusted
+        # though: a terminal may print it without the quotes, so every value
+        # that is read out of the buffer is read from a line that only the
+        # output of a command can carry.
+        body = self._send_script("\n".join(
+            ['echo IT""_BEGIN',
+             "base64 -d > %s <<'%s'" % (tmp_path, WRITE_HEREDOC_TAG)]
+            + lines
+            + [WRITE_HEREDOC_TAG,
+               'echo IT""_WRITE_RC=$?',
+               # The read is on the line of its marker, so the echo of the read
+               # comes before the marker and not into the answer.
+               'echo IT""_READ_BEGIN; base64 %s' % tmp_path,
+               'echo IT""_READ_RC=$?',
+               'echo IT""_END_$RANDOM$RANDOM']), resp_timeout, log_name)
+        _, write_rc = _printed_line(body, "IT_WRITE_RC")
+        before_read_rc, read_rc = _printed_line(body, "IT_READ_RC")
+        if write_rc != 0 or read_rc != 0:
+            self._remove_quietly(tmp_path)
+            robot.utils.asserts.fail(
+                f"FAIL<>The DUT did not write {remote_path}: base64 -d answered {write_rc}"
+                f" and the read back answered {read_rc}. Received: {body!r}")
+        # The read back is the base64 of the file that is on the DUT. Only the
+        # lines that carry nothing but base64 characters are kept: the echo of
+        # a command line is no part of it, and a line of base64 never carries a
+        # blank, a quote or a path.
+        read_back = "".join(
+            line
+            for line in before_read_rc.split("IT_READ_BEGIN")[-1].splitlines()
+            if BASE64_LINE.fullmatch(TERMINAL_NOISE.sub("", line)))
+        if read_back != payload:
+            self._remove_quietly(tmp_path)
+            robot.utils.asserts.fail(
+                f"FAIL<>The file {remote_path} on the DUT is not the data that was sent:"
+                f" {len(read_back)} of {len(payload)} base64 characters came back."
+                f" Received: {body!r}")
+        # The bytes are on the DUT under the temporary name, so the file is
+        # given its mode and moved to its name. The temporary name is already
+        # gone when the session died under the move and the library sent it a
+        # second time, so the file that is in place is what is checked.
+        check = "-x" if mode_bits & 0o100 else "-f"
+        body = self._send_script("\n".join([
+            'echo IT""_BEGIN',
+            "test -f %s && chmod %s %s && mv -f %s %s; test %s %s"
+            % (tmp_path, mode, tmp_path, tmp_path, remote_path, check, remote_path),
+            'echo IT""_MOVE_RC=$?',
+            'echo IT""_END_$RANDOM$RANDOM']), resp_timeout, log_name)
+        _, move_rc = _printed_line(body, "IT_MOVE_RC")
+        if move_rc != 0:
+            robot.utils.asserts.fail(
+                f"FAIL<>The file {tmp_path} on the DUT could not be moved to {remote_path}"
+                f" as mode {mode}. Received: {body!r}")
+        return ("%s: %d bytes written to %s as mode %s, sha256 %s"
+                % (os.path.basename(remote_path), len(data), remote_path, mode,
+                   hashlib.sha256(data).hexdigest()))
+
+    def write_local_file(self, local_path, remote_path, mode="644", resp_timeout=60,
+                         log_name=None):
+        """Write a file of the machine that runs the suite on the DUT.
+
+        The file is read as bytes, so the file on the DUT is the file on this
+        side whatever its line endings are. See "Write File" for how it is
+        transferred and how it is proven.
+
+        *Arguments Detail*
+
+        ``local_path:``    the file on this machine
+
+        ``remote_path:``   where the file goes on the DUT, an absolute path
+
+        ``mode:``          the mode of the file on the DUT, e.g. "755"
+
+        ``resp_timeout:``  seconds to wait for the prompt of each step
+
+        ``log_name:``      file name to append the received buffers to
+
+        RETURN => a line that says what was written, with its size and its SHA-256
+
+        *Examples:*
+        | ${report}= | Write Local File | resource/Sanity_test/test-alignment_fix.sh | /data/Sanity_test/test-alignment_fix.sh | mode=755 |
+        """
+        try:
+            with open(local_path, "rb") as handle:
+                data = handle.read()
+        except OSError as error:
+            robot.utils.asserts.fail(f"FAIL<>The file {local_path} cannot be read: {error}")
+        return self.write_file(remote_path, data, mode=mode, resp_timeout=resp_timeout,
+                               log_name=log_name)
+
+    def _send_script(self, script, resp_timeout, log_name):
+        """Send several lines to the shell as they are and return what came back.
+
+        The answer is everything behind the line that opens the script and in
+        front of the line that ends it, so the echo of the script is not part
+        of it. The shell prints its prompt after every line that ran, so the
+        read waits for the end line as well as for the prompt: the prompt of
+        the first line must not end it.
+        """
+        self._ensure_connected()
+        flag, buff, stamped = self._cmd_recv_with_retry(
+            script, None, resp_timeout, marker=SCRIPT_END, send_all=True)
+        self._save_log(log_name, stamped)
+        end = SCRIPT_END.search(buff)
+        if not flag.startswith("PASS<>") or end is None:
+            robot.utils.asserts.fail(
+                "FAIL<>Timeout while waiting for the prompt of the shell after sending"
+                f" {len(script)} characters. Received: {buff!r}")
+        return buff[:end.start()].split("IT_BEGIN")[-1]
+
+    def _remove_quietly(self, path):
+        """Remove a file of the DUT without failing when the DUT does not answer."""
+        try:
+            self._ensure_connected()
+            self._cmd_recv("rm -f %s" % path, None, 15)
+        except Exception as error:
+            logger.write(f"the temporary file {path} was not removed: {error}", 'WARN')
+
     def connect_and_return_banner(self, ssh_setting, timeout=10):
         """Open an SSH connection and return the login banner of the DUT.
 
@@ -539,11 +818,15 @@ class ViperSSH(object):
                 return one_prompt
         return None
 
-    def _read_until(self, prompts, timeout):
+    def _read_until(self, prompts, timeout, marker=None):
         # Read until the buffer ends with any prompt in "prompts".
         # Returns (matched_prompt or None, raw_buff, timestamped_text). An EOF
         # means the remote closed the session, so the connection is dropped to
         # force a rebuild next time.
+        #
+        # When a marker is given, the buffer has to carry the marker as well.
+        # A script of several lines is answered with a prompt after every line
+        # that ran, and the prompt of the first line must not end the read.
         buff = ''
         stamper = _LineStamper()
         matched = None
@@ -551,9 +834,10 @@ class ViperSSH(object):
         self._channel.settimeout(float(timeout))
         try:
             while True:
-                matched = self._matched_prompt(buff, prompts)
-                if matched is not None:
-                    break
+                if marker is None or marker.search(buff):
+                    matched = self._matched_prompt(buff, prompts)
+                    if matched is not None:
+                        break
                 resp = self._channel.recv(2048)
                 if not resp:  # remote closed the connection
                     logger.write("SSH remote closed the connection (EOF).", 'WARN')
@@ -619,7 +903,7 @@ class ViperSSH(object):
             logger.write(f"Entering level {target}", 'INFO')
             self._send_raw(self.LEVELS[target]["enter"], self.LEVELS[target]["prompt"])
 
-    def _cmd_recv(self, cmd_str, prompt=None, resp_timeout=5):
+    def _cmd_recv(self, cmd_str, prompt=None, resp_timeout=5, marker=None, send_all=False):
         if self._channel is None:
             robot.utils.asserts.fail("FAIL<>SSH channel not established, call Connect first")
         if prompt is None:
@@ -627,8 +911,13 @@ class ViperSSH(object):
 
         logger.write(f"\n\tSend \"{cmd_str}\"\n\tWait for prompt \"{prompt}\"\n\tTimeout : {resp_timeout}", 'DEBUG')
         self._connection_lost = False
-        self._channel.send(cmd_str + "\n")
-        matched, buff, stamped = self._read_until([prompt], resp_timeout)
+        if send_all:
+            # send() hands back how much of the data the channel took and drops
+            # the rest, so a script of several KB has to be sent with sendall().
+            self._channel.sendall((cmd_str + "\n").encode("utf-8"))
+        else:
+            self._channel.send(cmd_str + "\n")
+        matched, buff, stamped = self._read_until([prompt], resp_timeout, marker=marker)
         if matched is None:
             flag = f"FAIL<>Timeout reached while waiting for prompt: {prompt}"
             logger.write(flag, 'WARN')
@@ -636,7 +925,8 @@ class ViperSSH(object):
             flag = f"PASS<>Get expected prompt: {prompt}"
         return flag, buff, stamped
 
-    def _cmd_recv_with_retry(self, cmd_str, prompt=None, resp_timeout=5):
+    def _cmd_recv_with_retry(self, cmd_str, prompt=None, resp_timeout=5, marker=None,
+                             send_all=False):
         """Run a command and run it again when the session died under it.
 
         The DUT drops the SSH session from time to time, and the command that
@@ -644,15 +934,54 @@ class ViperSSH(object):
         rebuilt and the command is sent once more, which is what a person
         would do. The reboot is not repeated: a second "reset" would reboot
         the DUT twice.
+
+        A command that runs into its timeout leaves the session in a state
+        that is worse than broken: the transport of a session the DUT dropped
+        does not report itself as broken. It stays open while nothing comes
+        back, so the next command is written into a channel that nobody
+        reads and it reads the leftovers of the command before it. Every
+        command after that runs into its timeout as well, so one command that
+        the DUT did not answer takes the whole rest of the suite with it.
+        The session is therefore rebuilt when a command times out. The
+        command is not sent again: it has already failed, and a command that
+        changes the state of the DUT must not run twice.
         """
-        flag, buff, stamped = self._cmd_recv(cmd_str, prompt, resp_timeout)
-        if not self._connection_lost or cmd_str.strip() == "reset":
+        flag, buff, stamped = self._cmd_recv(cmd_str, prompt, resp_timeout, marker, send_all)
+        if cmd_str.strip() == "reset":
+            # the reset takes the session down on purpose and it must not be
+            # sent a second time, so the session is left alone here
             return flag, buff, stamped
-        logger.write(
-            "the SSH session died during the command, the session is rebuilt"
-            " and the command is sent again", 'WARN')
-        self._ensure_connected()
-        return self._cmd_recv(cmd_str, prompt, resp_timeout)
+        if self._connection_lost:
+            logger.write(
+                "the SSH session died during the command, the session is rebuilt"
+                " and the command is sent again", 'WARN')
+            self._ensure_connected()
+            return self._cmd_recv(cmd_str, prompt, resp_timeout, marker, send_all)
+        if not flag.startswith("PASS<>"):
+            logger.write(
+                "the command did not come back in time, the session is rebuilt"
+                " so that the next command does not read the leftovers of this one",
+                'WARN')
+            self._rebuild_session()
+        return flag, buff, stamped
+
+    def _rebuild_session(self):
+        """Open a new session, whatever the state of the old one is.
+
+        A session whose transport is still open but whose peer is gone cannot
+        be repaired, it can only be replaced. The old one is closed and a new
+        one is opened, which lands back on the level of this instance.
+
+        A DUT that is still booting refuses the connection, so a failure here
+        is not raised over the failure of the command that came before it:
+        the caller already has the error of that command and gets a session
+        that works on the next try.
+        """
+        try:
+            self._open_session_with_retry()
+        except Exception as error:
+            logger.write(
+                f"the session could not be rebuilt yet: {error}", 'WARN')
 
     def _save_log(self, log_name, log_content):
         # Append to the given log file, or to the main log when no name is given.

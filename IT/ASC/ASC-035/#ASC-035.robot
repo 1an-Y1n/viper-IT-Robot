@@ -23,31 +23,31 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_corrupt.log    scope=TEST
     IT ASC - Service Should Be Active
-    ${asc_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    ${agc_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
-    ${backup}=    IT COMMON - Run Dut Root Command And Return    mktemp /tmp/it_asc035_XXXXXXXX
+    ${asc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
+    ${agc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
+    ${backup}=    IT COMMON - Run Linux Command And Return Marked    mktemp /tmp/it_asc035_XXXXXXXX
     ${backup}=    Evaluate    $backup.strip()
     Should Match Regexp    ${backup}    ^/tmp/it_asc035_[A-Za-z0-9]+$
-    ${saved}=    IT COMMON - Run Dut Root Command And Return    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null && cp -p /mnt/sc_nonvol/agc_data.json ${backup} && cmp -s /mnt/sc_nonvol/agc_data.json ${backup} && echo BACKUP_OK
+    ${saved}=    IT COMMON - Run Linux Command And Return Marked    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null && cp -p /mnt/sc_nonvol/agc_data.json ${backup} && cmp -s /mnt/sc_nonvol/agc_data.json ${backup} && echo BACKUP_OK
     Should Contain    ${saved}    BACKUP_OK
     VAR    ${damaged}    ${FALSE}
     TRY
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${damaged}    ${TRUE}
-        ${write}=    IT COMMON - Run Dut Root Command And Return    printf 'invalid json\\n' > /mnt/sc_nonvol/agc_data.json && echo CORRUPTED
+        ${write}=    IT COMMON - Run Linux Command And Return Marked    printf 'invalid json\\n' > /mnt/sc_nonvol/agc_data.json && echo CORRUPTED
         Should Contain    ${write}    CORRUPTED
-        ${invalid}=    IT COMMON - Run Dut Root Command And Return    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null 2>&1; s=$?; [ $s -eq 4 ] && echo INVALID_JSON
+        ${invalid}=    IT COMMON - Run Linux Command And Return Marked    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null 2>&1; s=$?; [ $s -eq 4 ] && echo INVALID_JSON
         Should Contain    ${invalid}    INVALID_JSON
-        ${restart}=    IT COMMON - Run Dut Root Command And Return    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
+        ${restart}=    IT COMMON - Run Linux Command And Return Marked    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
         Should Contain    ${restart}    SC_ASC_RESTART_OK
         Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
-        ${valid}=    IT COMMON - Run Dut Root Command And Return    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null && echo VALID_JSON
+        ${valid}=    IT COMMON - Run Linux Command And Return Marked    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null && echo VALID_JSON
         Should Contain    ${valid}    VALID_JSON
-        ${asc_after}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-        ${agc_after}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+        ${asc_after}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
+        ${agc_after}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
         Should Be Equal    ${asc_after}    ${asc_before}
         Should Be Equal    ${agc_after}    ${agc_before}
-        ${journal}=    IT COMMON - Run Dut Root Command And Return    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
+        ${journal}=    IT COMMON - Run Linux Command And Return Marked    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         Should Contain    ${journal}    Persisting last-temperature baselines during shutdown
         Should Contain    ${journal}    WriteToFile: successfully wrote /mnt/sc_nonvol/agc_data.json
         VAR    ${damaged}    ${FALSE}
@@ -55,7 +55,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IF    $damaged
             IT ASC - Restore AGC File Backup    ${backup}
         END
-        ${removed}=    IT COMMON - Run Dut Root Command And Return    rm -f -- ${backup} && echo BACKUP_REMOVED
+        ${removed}=    IT COMMON - Run Linux Command And Return Marked    rm -f -- ${backup} && echo BACKUP_REMOVED
         Should Contain    ${removed}    BACKUP_REMOVED
     END
 *** Keywords ***

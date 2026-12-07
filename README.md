@@ -124,3 +124,28 @@ A run that leaves out the cases that need the bench:
 The suites drive the DUT over its own management SSH. The gNMI and the gRPC
 servers listen on the loopback of the DUT and `gnmic` / `grpcurl` run on the
 DUT as well, so no second host is needed. `IT/README.md` has the details.
+
+## Live view
+
+Every run keeps a browsable view of itself under `result/<run>/live/`, written
+by the zero-dependency listener `lib/Viper/ViperLiveListener.py`:
+
+| File | What it shows |
+|------|---------------|
+| `live/live.html` | The run as it goes: statistics with status icons (✓ ✗ ⊘ ⟳ ○), the command keyword running right now, the flow of the current test, the recent message feed. The page reloads itself every second |
+| `live/sessions/<test>.html` | One transcript per test: the template steps (the expected flow) on top, then the executed flow — one card per command keyword with its status icon, the command line, 期望 (expected) / 实际 (actual) for every assertion, the DUT answers, and the failure detail for a failed test |
+| `live/index.html` | The summary of the run: totals, every suite and test, links to the transcripts and to the raw SSH sessions |
+| `<suite>/_ssh_*.html` | The raw SSH sessions that `ViperSSH` records as `_ssh_*.log`, rendered to HTML next to the logs |
+
+Everything is a plain static file: open `result/<run>/live/live.html` in a
+browser and the run is visible as it goes (the page reloads itself every
+second). `log.html` of the run links every finished test to its transcript.
+Secrets (the passwords of the SSH settings) are redacted before they reach any
+page.
+
+The listener is on by default; `./run_it.sh --no-live` (or handing Robot a
+`--listener` of one's own) turns it off. It can also be attached by hand:
+
+```bash
+.venv/bin/robot --listener lib/Viper/ViperLiveListener.py --outputdir result/run_... IT/...
+```

@@ -38,6 +38,34 @@ live nonvol service can be read at full double precision with
 is debounced; read the live value before changing it, not just the file.
 Changing and reading the gain delta does not prove its effect on RLSP accuracy.
 
+### The factory default does not reboot the DUT
+
+`sc_cli factory_default` is one of the commands of the `sc_cli` of this
+firmware, and it is **not** the same thing as the `restore factory config` of
+the clish (that one reboots the DUT, see the section about the management IP
+below). Measured on the bench unit, image 00.04.006ER3, on 2026-11-30:
+
+- The command answers with **nothing at all** and the unit keeps running.
+  The age of the system kept counting: 236633 s at the call and 237316 s
+  twenty minutes later. The command does not reboot the DUT.
+- The journal of the DUT says what the command does: `sc_asc: Calib Reset
+  triggered`, `sc-nonvol: ResetConfig - Performing action 'Calib Reset'`,
+  `Read ScNonVolData data from /card0/amp/ampapp_data.json.default` and
+  `sc_rfboard: Read RfBoardNonVolData data from
+  /mnt/sc_nonvol/rfboard_data.json.default`. So it reloads the **factory
+  default configuration** into the running system: the AMP takes
+  `/card0/amp/ampapp_data.json.default` and the RF board takes
+  `/mnt/sc_nonvol/rfboard_data.json.default`.
+- The running system writes its state back into `/mnt/sc_nonvol`, so the
+  files of the non-volatile directory carry the default values a moment
+  later (`np_ds_inverse_eq_tilt_db` went from -0.79 dB of the bench to
+  -0.05 dB of the default file, `station_mode` from `single` to
+  `cascading`).
+- The configuration is read at the boot of the DUT, so a unit that has to
+  get its configuration of the bench back has to be **rebooted** after the
+  files were written back. A suite that waits for a reboot after the
+  command itself waits for 20 minutes and fails.
+
 ### PAB
 
 ```
@@ -455,6 +483,114 @@ EEPROM Partition Table:
 Note `get_auto_adj_legacy_vatt` and the other flag getters print the value on a
 line of their own and `...success` on the next one.
 
+### A value of the NP_DS_INVERSE_EQ cannot be written
+
+```
+$ sc_rfboard_cli get_var_tilt 5
+  5 => NP_DS_INVERSE_EQ (actual value -0.79 dB, raw 193) [volatile = -0.79 dB, last_set = -0.79 dB, config = -0.79 dB, default = -0.05 dB] [minimum = -17.29 dB, maximum = -0.79 dB]
+
+$ sc_rfboard_cli set_var_tilt 5 -0.05
+Success.
+$ sc_rfboard_cli get_var_tilt 5
+  5 => NP_DS_INVERSE_EQ (actual value -0.79 dB, raw 193) [volatile = -0.79 dB, last_set = -0.79 dB, config = -0.79 dB, default = -0.05 dB] [minimum = -17.29 dB, maximum = -0.79 dB]
+```
+
+The **default of that equalizer (-0.05 dB) is above the maximum that the set
+command accepts (-0.79 dB)**, so every write of it is capped to the maximum
+and the answer is `Success.` all the same. A value of -0.05 dB for that
+equalizer cannot be written, and a suite that reads a config value of -0.05 dB
+and writes it back has to expect -0.79 dB.
+
+`calib_reset YES` writes the value the board really runs with (-0.79 dB) into
+the config, so after a calibration reset the config of that equalizer is
+-0.79 dB and it cannot be put back to -0.05 dB either. The value of the board
+itself does not change, so the **actual** value is the one that says whether
+the table is back.
+
+### A write on the north port takes the DUT offline for a while
+
+A write of a value on the north port (the attenuation or the tilt in front of
+the LNA, `adjust_np_ds_atts`) makes the AMP update the coefficients of the
+line equalizer gradually:
+
+```
+sc_rfboard[385]: [206.038] INFO SetVariableTilt - Setting equalizer 2 (SP_DS_1.2G_VEQ) to 456
+sc_rfboard[385]: [206.040] WARN SetVariableTilt - Tilt 999.99 dB above maximum 19.71 dB for equalizer 2 - capping to maximum
+amphal[597]: [215.737] INFO ChipUsrptr::SetDsNorthLineEqCoeffTable() - Update gradually the DS north line EQ coefficients table
+```
+
+The unit does not take any connection while that runs: it was unreachable for
+**about 100 seconds**, and the session that was open when the write started
+was closed. The command itself is fast (0.24 s when it is measured on its
+own), so the time belongs to the AMP and not to the command.
+
+Writing 0.00 dB on the attenuation in front of the LNA (index 8) is the
+worst of them: the DUT was unreachable for 100 s and the answer of the
+command never came back, although the write itself was made (the journal of
+the DUT shows it).
+
+### `ds-output-eq-db` is a leaf on this firmware, not a list
+
+The template (and the release it was recorded on) treats the two equalization
+nodes of the downstream output as a list of equalizers:
+
+```
+gnmic get --path '/rf-components/ds-output-eq-db[index=*]' --values-only
+```
+
+On this firmware the answer is a **single value**, so the node is a leaf and
+not a list:
+
+```
+$ gnmic -a 127.0.0.1:9339 --insecure get --path '/rf-components/ds-output-eq-db[index=*]' --values-only
+[
+  11.7
+]
+```
+
+The path of the template, `/rf-components/ds-output-eq-db[index=0]/equalization-db`,
+is therefore **not in the tree of this firmware**, and a SET on it does not
+land. A SET on the **leaf** path instead
+(`--update /rf-components/ds-output-eq-db:::float:::19.0`) is accepted and
+takes effect: `sc_rfboard_cli get_var_tilt 2` shows
+`config = 19.00 dB` and the file follows (measured 2026-12-02, CF-044).
+`north-afe-equalization-db[index=0]/equalization-db` does exist and
+answers (it is the NP_DS_INVERSE_EQ, -0.79 dB).
+
+Two behaviors of this subtree measured on 2026-12-02 (CF-044):
+
+- The volatile leaf `ds-output-eq-volatile-db` **reads the config value
+  back**, not the volatile one: a SET of the volatile leaf to 11.0 makes
+  `sc_rfboard_cli` report `volatile = 11.00 dB`, but a GET of the leaf still
+  answers with the config value (19.0). The volatile value can only be
+  verified through `sc_rfboard_cli`.
+- `rfboard_data.json` is written **slowly by mechanism**: after a SET the
+  file can take many minutes to show the new value. A **reboot forces the
+  DUT to save the file** (the shutdown write flushes the pending values), so
+  the file checks of the RF-board suites read the file after a reboot.
+
+The node `north-afe-attenuation-db` is the one that carries the list of
+indexed equalizers on this firmware:
+
+```
+  1 => NP_DS_ATT_BETWEEN_LNAS ...
+  "north-afe-attenuation-db": {
+    "0": { "attenuation-db": 0, "index": 0 },
+    "1": { "attenuation-db": 2.048091, "index": 1 },
+```
+
+### The `jq` of the DUT prints the value with colour codes
+
+```
+$ jq -r .south_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json
+\x1b[0;39m8\x1b[0m
+```
+
+The value comes back between two ANSI escape sequences (`ESC[0;39m` and
+`ESC[0m`), so a suite that compares the value has to cut them out: a check
+that looks for a number can match a number of the escape sequence itself.
+(The raw log of the session keeps the bytes as they came in.)
+
 ## sc_amphal_cli
 
 ```
@@ -516,6 +652,20 @@ MGC timeout: 300 seconds
 $ sc_msc_cli get_bypass_controller_decision
 Bypass controller decision: disabled
 ```
+
+On 007ER5 the setters behave differently from 00.04.006 (CF-061):
+
+- `set_msc_state` is still a no-op: it answers `MSC state set to: SUSPEND` but
+  `get_msc_state` keeps reporting the same state.
+- `set_msc_controller` is implemented, but the MSC hands the amplifier only
+  **up its priority** (`NONE < ASC < MGC < PAB = ALN`): a set to a controller
+  of higher priority works (`NONE -> ASC`, `ASC -> MGC`), a set to one of
+  lower priority is refused with `ERROR: Failed to set <NAME> controller.`
+  and the value stays. `NONE (0)` can therefore not be set at all — it is
+  the value of a boot (or of a service release).
+- `set_mgc_timeout` answers `MGC timeout set to 300 seconds.` (no colon) and
+  accepts 1..3600 s.
+- `set_bypass_controller_decision 0/1` toggles disabled/enabled.
 
 ## The Broadcom HAL (`debug hal`)
 
@@ -635,8 +785,14 @@ software-upgrade
 software-upgrade-status[file-name=*]
 south-port-status
 system-status
-wbfft-capture
 ```
+
+`wbfft-capture` is **not** in the tree: the YANG models of this firmware carry
+no wbfft module, so a GET of `/wbfft-capture` answers `NotFound`. WBFFT is a
+gNOI RPC service on this firmware (`gnoi.wbfft.v1.WbfftCapture/GetWbfftCapture`
+on port 9338), so the wbfft-capture gNMI table of the User Guide 9.x is a
+model the firmware does not implement; the capture is exercised by the gRPC
+case of CF-053.
 
 `amp-identification` carries the components and the identity of the DUT:
 
@@ -836,7 +992,8 @@ The answers:
 }
 ```
 
-A failed call carries a `failure` object instead of a `success` one:
+A failed call carries a `failure` object instead of a `success` one (measured
+on 00.04.006; on 007ER5 the capture answers with real results, CF-053):
 
 ```json
 { "failure": { "status": "FAILURE", "message": "failed RfiHalCfg::startWbfftMeasurement" } }
@@ -859,6 +1016,33 @@ to be named with `-proto`.
 /etc/amp/proto/
 /sc_versions.txt
 ```
+
+### The file and the HAL serialize the same value with different float precision
+
+Measured on the bench unit, image 00.04.007ER5 (`run_20261202_111637`). The
+`north_port_configuration` / `south_port_configuration` / `spectrum_allocation`
+sections of `ampapp_data.json` carry the same schema and the same values as the
+matching `cliwrapper_client -c <port>` blocks of the HAL, but a value appears
+with different float precision in the two:
+
+| field | in `ampapp_data.json` | in the HAL |
+|---|---|---|
+| `start_downstream_psd_dbmv_per_6mhz` | `31.8` | `31.799999237060547` |
+| `rx_adc_lna_gain_db` | `2.740000009536743` | `2.74` |
+
+The two sides are the same value (float32 vs float64 serialization), so a
+comparison of the JSON texts as strings fails on fields that look equal. The
+cross-source checks use `IT COMMON - Dicts Should Match Numerically`, which
+compares every number rounded to two decimals (and recurses into the nested
+dicts and lists).
+
+A value that lives in the file but has not been applied to the HAL yet (the
+`commit` of the clish says "saved in non-vol memory, please reboot the eAMP to
+apply changes") shows up as a file/HAL mismatch **before** a reboot; after the
+reboot the HAL has loaded it and the two agree. `downstream_plus_interference_to_downstream_ratio_db`
+is one such value (north only, 1/256 dB fixed point): on 12-02 the file held
+`3.03515625` while the HAL still reported `3` before a reboot, and `3.03515625`
+after it.
 
 ## The management IP and the factory default
 
@@ -904,7 +1088,7 @@ Measured on the bench unit, image 00.04.006.
   of 225 characters still works, one of 226 characters is cut and the shell
   answers `sh: -c: line 0: unexpected EOF while looking for matching '"'`.
   The ROOT session is a real bash and takes the whole line, so a long
-  command is sent there. `IT COMMON - Run Dut Exec Command And Return` does
+  command is sent there. `IT COMMON - Run Exec Command And Return` does
   that on its own.
 - `sc_cli set_agc_config <index> <value>` is **one based**: the index is the
   number of the row in `sc_cli get_agc_config`, so index 4 is "Legacy
@@ -921,7 +1105,7 @@ Measured on the bench unit, image 00.04.006.
   `LIBSC_CFG_ERES_ERROR`, the answer of the MSC with an error). The PAB
   holds the amplifier for about a minute and gives it back, so a suite that
   needs it runs the command again until it is not refused
-  (`IT COMMON - Run Dut Command Until Not Refused`).
+  (`IT COMMON - Run Linux Command Until Not Refused`).
 - **The banner of the clish has no prompt of its own.** `configure banner
   login` asks for the text and waits for the line that holds only `/end`, so
   a suite sends the text without waiting for a prompt and reads the answer
@@ -947,19 +1131,19 @@ not bugs of the suites, they are the limits of the image.
 | What | What the DUT answers |
 | --- | --- |
 | `GET /rf-components/...` | `internal set failed: ... missing "index" key in map[]`, the server cannot render the tree because of the list node below `rf-components` |
-| `SET /spectrum-allocation/...` | `internal set failed: Invalid input param` |
-| `SET /ds-profile/.../data-set-name` | `internal set failed: Invalid input param` |
-| `SET /amp-identification/device-location/...` | `internal set failed: Invalid input param` |
+| `SET /spectrum-allocation/...` | `internal set failed: Invalid input param`（**命令 bug 的假象，非固件限制**：`IT COMMON - Gnmi Set And Return` 只写一次 `--update`，gnmic 静默丢弃裸 path，设备侧只收到 1 个 update；2026-12-02 修复包装层，CF-040 实测 1/1 通过，SET 被接受） |
+| `SET /ds-profile/.../data-set-name` | `internal set failed: Invalid input param`（**同上**，命令 bug 假象；修复后 CF-036 实测 2/2 通过，原子 SET 被接受） |
+| `SET /amp-identification/device-location/...` | `internal set failed: Invalid input param`（**命令 bug 假象**；2026-12-02 修复后 CF-035 实测 2/2 通过，SET 被接受） |
 | `SET /software-upgrade/update-type` | `SetRequest not valid` |
-| `SET /rf-components/north-port-switch-path` | `failed RfiPalCfg::setNorthPortSwitch` |
+| `SET /rf-components/north-port-switch-path` | `failed RfiPalCfg::setNorthPortSwitch`（00.04.006ER3；**007ER5 已修复**——CF-049 实测 UPSTREAM/DOWNSTREAM SET 均成功） |
 | `GET /us-profile/us-port-configuration` | `NotFound`, the container has to be read through `/us-profile` |
 | `GET /ds-profile/ds-port-configuration` | `NotFound`, the container has to be read through `/ds-profile` |
 | `sc_cli get_amp_generation`, `sc_cli get_legacy_us_output_atten` | the command does not exist |
-| `dstracker` | not deployed |
+| `dstracker` | not deployed on 00.04.006; **007ER5 已部署且运行中（v0.7.20）**——SET 需等 dstracker 的 Ready 事件（rfimgr `m_is_ds_tracker_ready`，ampRfiMgr.cpp:793-806），就绪前回 `Dstracker is not ready.`；CF-056 已加进程就绪轮询 |
 | `/card0/...` | the path does not exist |
 | `asc_calib_snapshot.json` | never written on this unit |
-| `HwInstallation/SetInitialConfiguration` | the answer is a failure, `Failed to set NorthPortConfiguration to HAL` or `Failed to set SouthPortConfiguration to HAL`, depending on the port that is written |
-| `HwInstallation/StartCalibration` | the stream reports the progress of the stage and then a failure, `Alignment failed for stage:1`; the bench unit has no signal source |
+| `HwInstallation/SetInitialConfiguration` | the answer is a failure, `Failed to set NorthPortConfiguration to HAL` or `Failed to set SouthPortConfiguration to HAL`, depending on the port that is written（00.04.006；**007ER5 已成功**——CF-054 实测 SUCCESS，会改写 ds/us-profile，需恢复） |
+| `HwInstallation/StartCalibration` | the stream reports the progress of the stage and then a failure, `Alignment failed for stage:1`; the bench unit has no signal source（00.04.006；**007ER5 已完整跑完并 SUCCESS**——CF-054 实测） |
 | the Broadcom CLI wrappers | they connect to their socket and print `Trying to connect... Connected. Press Ctrl-D to exit`. Their prompt (`hal>`, `brcmsystem>`, `brcmupgrade>`) only shows up **after an extra newline**: the wrapper prints the banner and then waits for a line, so the session has to be nudged with an empty line before the prompt appears. With that nudge the prompt comes and the command runs (`/leap/np_dac_power_mode_set 0 0` answers `Successfully set NP-DAC power mode`). Ctrl-D leaves them (`Exiting ...`). The three sockets are there. The `TERM` of the session makes no difference, the DUT has no terminfo at all |
 
 The gNMI trees that are there:

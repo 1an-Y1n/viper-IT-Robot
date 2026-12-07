@@ -96,7 +96,7 @@ if log_name is not None:
 
 | 檔名 | 前綴 | keyword 全名 |
 |------|------|--------------|
-| `IT_Common.resource` | `IT COMMON` | `IT COMMON - Run Dut Command And Return` |
+| `IT_Common.resource` | `IT COMMON` | `IT COMMON - Run Linux Command And Return` |
 | `IT_Common.resource` | `IT COMMON` | `IT COMMON - Wait For Dut Cli Field` |
 
 內部用 keyword:

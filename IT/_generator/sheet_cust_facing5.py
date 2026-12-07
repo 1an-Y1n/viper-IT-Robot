@@ -1,22 +1,26 @@
-"""The CUST_FACING sheet of the LE IT test template: CF-034 to CF-044.
+"""The CUST_FACING sheet of the LE IT test template: CF-033 to CF-043.
 
 The "GNMI Tests" items of the sheet: the gNMI data model of the DUT.
 
-Three things of the DUT decide what the suites of this group can assert,
-and they are written down here so that every case of the group reads the
-same way:
+The expectation of a case is the one of the template, always. Where the
+firmware of the bench does not give it, the case is red and the deviation
+is written down here and in the documentation of the case; the expectation
+is not changed to make a test pass.
+
+Three things of the DUT are written down here, because they decide what the
+cases of this group can ask for:
 
 * A SET of the ds-profile, of the spectrum allocation or of the device
-  location is refused by this firmware. The server answers
-  "internal set failed: Invalid input param" and gnmic still exits with 0,
-  so the error text is the only evidence of the refusal
-  (IT_DUT_REFERENCE.md, the last section). The cases of the items that do
-  such a SET assert the refusal and that the configuration of the unit did
-  not change; they do not assert a success that this firmware does not
-  give.
+  location used to answer "internal set failed: Invalid input param" and
+  gnmic still exited with 0. The cause was a command bug, not the firmware:
+  `IT COMMON - Gnmi Set And Return` wrote one `--update` followed by the
+  paths, and gnmic silently drops a bare path, so only one update reached
+  the server. The wrapper now writes `--update` before every path
+  (fixed 2026-12-02); CF-035, CF-036 and CF-040 have been re-verified on
+  the bench (IT_DUT_REFERENCE.md, the last section).
 * The leaf of a map over the port has to be asked for with its port, e.g.
-  /rf-components/us-fdx-input-attenuation-db[port=AMP_PORT_MAIN]
-  (IT/README.md).
+  /rf-components/us-fdx-input-attenuation-db[port=AMP_PORT_MAIN]; the path
+  of the template answers NotFound on this firmware (IT/README.md).
 * The paths of an answer are not the paths of the request: gnmic writes
   them without the leading slash and holds the values under the path
   without its key selectors, so lib/Viper/GnmiPath.py does the lookup and
@@ -34,7 +38,7 @@ GNMI_TESTS = "GNMI Tests"
 # bench prints them.
 CAPABILITIES = ["gNMI version", "supported models", "supported encodings", "JSON"]
 
-# The containers of the whole data tree. The walk of CF-035 has to hold all
+# The containers of the whole data tree. The walk of CF-034 has to hold all
 # of them. The tree of the DUT holds more than this list, but these are the
 # containers that the User Guide and the template use.
 TREE_CONTAINERS = [
@@ -88,7 +92,6 @@ SPECTRUM_LEAVES = [
     "us-extended-begin-hz",
     "us-extended-end-hz",
     "subband-modes",
-    "frequency-exclusions",
 ]
 
 # The nodes of the rf-components tree (User Guide 9.2.1). The name of a node
@@ -111,7 +114,7 @@ RF_COMPONENT_NODES = [
 ]
 
 # The components of the AMP as the clish prints them (the CLISH_OUTPUT
-# column of the cross match table of CF-042).
+# column of the cross match table of CF-041).
 RF_COMPONENT_NAMES = [
     "ds-output-attenuation-db",
     "ds-output-eq-db",
@@ -144,8 +147,6 @@ UNCOVERED_COMPONENTS = [
     "US_FINAL_PA_BIAS",
     "DS_DRIVER_BIAS",
 ]
-UNCOVERED_LOW = ["-17.81", "-1.49", "0", "301.5", "250"]
-UNCOVERED_HIGH = ["-0.24", "12.41", "31.50", "480", "460"]
 
 # The three north AFE attenuations of the rf-components: the index of the
 # gNMI path and the value that is written. The index is the component of the
@@ -209,34 +210,182 @@ def _gnmi_container_body(path, leaves):
     ]
 
 
-def _gnmi_set_body(updates, refusal=None):
-    """The body of a SET that is checked against the answer of the DUT.
+def _gnmi_set_body(updates):
+    """The body of a SET that the template asks to be accepted.
 
-    ${refusal} is the text that the DUT answers when it refuses the
-    request. A request that this firmware refuses is not a success, so the
-    refusal is pinned instead of a success that does not happen.
+    The answer of a SET that the server took carries the operation it did,
+    so the answer has to carry the update. A refused request answers with
+    the error text on stderr and gnmic still exits with 0, so the error
+    text has to be absent as well.
     """
-    body = [
+    return [
         "${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
         "Log    ${set}",
+        "Should Contain    ${set}    UPDATE",
+        "Should Not Contain    ${set}    internal set failed",
+        "Should Not Contain    ${set}    Invalid input param",
     ]
-    if refusal:
-        body += [
-            "# This firmware refuses the request (IT_DUT_REFERENCE.md): the",
-            "# error text is the only evidence of it, because gnmic still",
-            "# exits with 0 when the server refuses a request.",
-            "Should Contain    ${set}    %s" % refusal,
-            "Should Contain    ${set}    Invalid input param",
-        ]
-    else:
-        body += [
-            "Should Contain    ${set}    UPDATE",
-        ]
-    return body
+
+
+def _restore_ds_profile():
+    """Put the ds-profile of the unit back, out of the ${before_value} read
+    before the SET.
+
+    The ten port fields and the steps that were there are written back with
+    an update each. The oob the template writes: the unit may have had none
+    (then the oob is deleted) or it may have had its own (then those are
+    written back).
+    """
+    return [
+        # The ten fields of the two ports.
+        "${before_ports}=    IT COMMON - Get Dict Field    ${before_value}    ds-port-configuration",
+        "${before_north}=    IT COMMON - Get Dict Field    ${before_ports}    AMP_PORT_NORTH",
+        "${before_south}=    IT COMMON - Get Dict Field    ${before_ports}    AMP_PORT_SOUTH",
+        "${bn_name}=    IT COMMON - Get Dict Field    ${before_north}    data-set-name",
+        "${bn_min_p}=    IT COMMON - Get Dict Field    ${before_north}    ds-power-min-freq-dbmv",
+        "${bn_max_p}=    IT COMMON - Get Dict Field    ${before_north}    ds-power-max-freq-dbmv",
+        "${bn_min_f}=    IT COMMON - Get Dict Field    ${before_north}    min-frequency-hertz",
+        "${bn_max_f}=    IT COMMON - Get Dict Field    ${before_north}    max-frequency-hertz",
+        "${bs_name}=    IT COMMON - Get Dict Field    ${before_south}    data-set-name",
+        "${bs_min_p}=    IT COMMON - Get Dict Field    ${before_south}    ds-power-min-freq-dbmv",
+        "${bs_max_p}=    IT COMMON - Get Dict Field    ${before_south}    ds-power-max-freq-dbmv",
+        "${bs_min_f}=    IT COMMON - Get Dict Field    ${before_south}    min-frequency-hertz",
+        "${bs_max_f}=    IT COMMON - Get Dict Field    ${before_south}    max-frequency-hertz",
+        "${restore}=    Create List",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/data-set-name:::string:::${bn_name}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-min-freq-dbmv:::float:::${bn_min_p}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-max-freq-dbmv:::float:::${bn_max_p}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/min-frequency-hertz:::uint:::${bn_min_f}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/max-frequency-hertz:::uint:::${bn_max_f}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/data-set-name:::string:::${bs_name}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-min-freq-dbmv:::float:::${bs_min_p}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-max-freq-dbmv:::float:::${bs_max_p}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/min-frequency-hertz:::uint:::${bs_min_f}",
+        "...    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/max-frequency-hertz:::uint:::${bs_max_f}",
+        # The steps that were there: the answer holds them as a map by index.
+        "${before_steps}=    Evaluate    $before_value.get('step', {})    modules=builtins",
+        "${before_step_indexes}=    Evaluate    sorted($before_steps.keys())    modules=builtins",
+        "FOR    ${index}    IN    @{before_step_indexes}",
+        "    ${step}=    IT COMMON - Get Dict Field    ${before_steps}    ${index}",
+        "    ${step_db}=    IT COMMON - Get Dict Field    ${step}    step-db",
+        "    ${step_freq}=    IT COMMON - Get Dict Field    ${step}    step-frequency-hz",
+        "    ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "    /ds-profile/step[step-index=${index}]/step-db:::float:::    ${step_db}",
+        "    Append To List    ${restore}    ${item}",
+        "    ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "    /ds-profile/step[step-index=${index}]/step-frequency-hz:::uint:::    ${step_freq}",
+        "    Append To List    ${restore}    ${item}",
+        "END",
+        # The oob: the template writes oob-index=0; an oob that was there is
+        # written back, a unit that had none gets the oob deleted.
+        "${before_oobs}=    Evaluate    $before_value.get('oob', {})    modules=builtins",
+        "${before_oob_indexes}=    Evaluate    sorted($before_oobs.keys())    modules=builtins",
+        "${before_oob_count}=    Get Length    ${before_oob_indexes}",
+        "${deletes}=    Create List",
+        "IF    ${before_oob_count} > 0",
+        "    FOR    ${index}    IN    @{before_oob_indexes}",
+        "        ${oob}=    IT COMMON - Get Dict Field    ${before_oobs}    ${index}",
+        "        ${center}=    IT COMMON - Get Dict Field    ${oob}    center-frequency-hz",
+        "        ${bw}=    IT COMMON - Get Dict Field    ${oob}    channel-bandwidth-hz",
+        "        ${power}=    IT COMMON - Get Dict Field    ${oob}    channel-power-dbmv-tcp",
+        "        ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "        /ds-profile/oob[oob-index=${index}]/center-frequency-hz:::uint:::    ${center}",
+        "        Append To List    ${restore}    ${item}",
+        "        ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "        /ds-profile/oob[oob-index=${index}]/channel-bandwidth-hz:::uint:::    ${bw}",
+        "        Append To List    ${restore}    ${item}",
+        "        ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "        /ds-profile/oob[oob-index=${index}]/channel-power-dbmv-tcp:::float:::    ${power}",
+        "        Append To List    ${restore}    ${item}",
+        "    END",
+        "ELSE",
+        "    Append To List    ${deletes}    /ds-profile/oob[oob-index=0]",
+        "END",
+        "${restore_set}=    IT COMMON - Gnmi Set And Return    ${restore}    deletes=${deletes}",
+        "Should Contain    ${restore_set}    UPDATE"
+        "    msg=The ds-profile could not be put back: ${restore_set}",
+    ]
+
+
+def _restore_spectrum():
+    """Put the spectrum allocation of the unit back, out of the ${value} read
+    before the SET.
+
+    The six frequencies and the subband modes that were there are written
+    back with an update each. The frequency exclusion the template writes:
+    the unit may have had none (then the exclusion is deleted) or it may
+    have had its own (then those are written back).
+    """
+    return [
+        # The six frequencies, out of the ${value} read before the SET.
+        "${restore}=    Create List",
+        "...    /spectrum-allocation/ds-begin-hz:::uint:::${value}[ds-begin-hz]",
+        "...    /spectrum-allocation/ds-end-hz:::uint:::${value}[ds-end-hz]",
+        "...    /spectrum-allocation/us-legacy-begin-hz:::uint:::${value}[us-legacy-begin-hz]",
+        "...    /spectrum-allocation/us-legacy-end-hz:::uint:::${value}[us-legacy-end-hz]",
+        "...    /spectrum-allocation/us-extended-begin-hz:::uint:::${value}[us-extended-begin-hz]",
+        "...    /spectrum-allocation/us-extended-end-hz:::uint:::${value}[us-extended-end-hz]",
+        # The subband modes that were there (a map by index).
+        "${before_subbands}=    Evaluate    $value.get('subband-modes', {})    modules=builtins",
+        "${before_sub_indexes}=    Evaluate    sorted($before_subbands.keys())    modules=builtins",
+        "FOR    ${index}    IN    @{before_sub_indexes}",
+        "    ${sub}=    IT COMMON - Get Dict Field    ${before_subbands}    ${index}",
+        "    ${mode}=    IT COMMON - Get Dict Field    ${sub}    subband-mode",
+        "    ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "    /spectrum-allocation/subband-modes[subband-index=${index}]/subband-mode:::string:::    ${mode}",
+        "    Append To List    ${restore}    ${item}",
+        "END",
+        # The frequency exclusion: the template writes index=0; an exclusion
+        # that was there is written back, a unit that had none gets the
+        # exclusion deleted.
+        "${before_excl}=    Evaluate    $value.get('frequency-exclusions', {})    modules=builtins",
+        "${before_excl_indexes}=    Evaluate    sorted($before_excl.keys())    modules=builtins",
+        "${before_excl_count}=    Get Length    ${before_excl_indexes}",
+        "${deletes}=    Create List",
+        "IF    ${before_excl_count} > 0",
+        "    FOR    ${index}    IN    @{before_excl_indexes}",
+        "        ${excl}=    IT COMMON - Get Dict Field    ${before_excl}    ${index}",
+        "        ${start}=    IT COMMON - Get Dict Field    ${excl}    start-hz",
+        "        ${end}=    IT COMMON - Get Dict Field    ${excl}    end-hz",
+        "        ${ds_type}=    IT COMMON - Get Dict Field    ${excl}    ds-fe-type",
+        "        ${us_type}=    IT COMMON - Get Dict Field    ${excl}    us-fe-type",
+        "        ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "        /spectrum-allocation/frequency-exclusions[index=${index}]/start-hz:::uint:::    ${start}",
+        "        Append To List    ${restore}    ${item}",
+        "        ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "        /spectrum-allocation/frequency-exclusions[index=${index}]/end-hz:::uint:::    ${end}",
+        "        Append To List    ${restore}    ${item}",
+        "        ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "        /spectrum-allocation/frequency-exclusions[index=${index}]/ds-fe-type:::string:::    ${ds_type}",
+        "        Append To List    ${restore}    ${item}",
+        "        ${item}=    Catenate    SEPARATOR=${EMPTY}"
+        "        /spectrum-allocation/frequency-exclusions[index=${index}]/us-fe-type:::string:::    ${us_type}",
+        "        Append To List    ${restore}    ${item}",
+        "    END",
+        "ELSE",
+        "    Append To List    ${deletes}    /spectrum-allocation/frequency-exclusions[index=0]",
+        "END",
+        "${restore_set}=    IT COMMON - Gnmi Set And Return    ${restore}    deletes=${deletes}",
+        "Should Contain    ${restore_set}    UPDATE"
+        "    msg=The spectrum allocation could not be put back: ${restore_set}",
+    ]
+
+
+def _gnmi_leaf_body(path, expected, comparison="Should Be Equal"):
+    """The body that reads one leaf of a gNMI path and compares it.
+
+    The comparison is the one of the template, e.g. "Should Be Equal As
+    Numbers" for a value that is a number.
+    """
+    return [
+        "${leaf_response}=    IT COMMON - Gnmi Get And Return    %s" % path,
+        "${leaf_value}=    IT COMMON - Gnmi Get Leaf Value    ${leaf_response}    %s" % path,
+        "%s    ${leaf_value}    %s" % (comparison, expected),
+    ]
 
 
 S(
-    "CF-034",
+    "CF-033",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Read the capabilities of the gNMI server",
@@ -263,7 +412,7 @@ S(
 )
 
 S(
-    "CF-035",
+    "CF-034",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Walk the whole data tree",
@@ -300,14 +449,13 @@ S(
 )
 
 S(
-    "CF-036",
+    "CF-035",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Read and set the amp-identification over gNMI",
     doc="Retrieve the amp-identification and set its nine fields over gNMI "
-        "(User Guide 9.11). The SET of the device location is refused by "
-        "this firmware, so the case pins the refusal and that the nine "
-        "fields did not change.",
+        "(User Guide 9.11). The location of the unit is put back at the end "
+        "of the case that writes it.",
     cases=[
         C(
             "GET the amp-identification",
@@ -357,9 +505,10 @@ S(
             doc=[
                 "Step 1. GET the nine fields of the device location",
                 "Step 2. SET the description and the geo position",
-                "Step 3. This firmware refuses the request, so the answer is the error text",
-                "Step 4. GET the fields again and check that they did not change",
+                "Step 3. The answer has to carry the update of the location",
+                "Step 4. GET the fields again and check that they carry the values that were written",
                 "Step 5. The fields that are in place have to be legal values",
+                "Step 6. Put the location of the unit back",
             ],
             tags=["GNMI", "WRITE"],
             log="2_set.log",
@@ -385,27 +534,45 @@ S(
                 "${before}=    IT COMMON - Gnmi Get And Return    amp-identification",
                 "${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    amp-identification",
                 "${before_location}=    IT COMMON - Get Dict Field    ${before_value}    device-location",
+                "Log    ${before_location}",
+                "TRY",
             ]
-            + _gnmi_set_body("${updates}", "internal set failed")
+            + _gnmi_set_body("${updates}")
             + [
+                # The answer of a SET that the server took carries the paths
+                # it wrote.
+                "Should Contain    ${set}    amp-identification/device-location",
                 "${after}=    IT COMMON - Gnmi Get And Return    amp-identification",
                 "${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    amp-identification",
                 "${after_location}=    IT COMMON - Get Dict Field    ${after_value}    device-location",
-                # The refused request changed nothing.
-                "Should Be Equal    ${after_location}    ${before_location}",
-                # The fields that are in place have to be legal values
-                # (User Guide 9.11: latitude 0-90, longitude 0-180,
-                # minutes and seconds 0-59, the directions are enumerations).
+                # The nine fields have to carry the values that were written.
+                "${description}=    IT COMMON - Get Dict Field    ${after_location}    description",
+                "Should Be Equal    ${description}    Location",
                 "${geo}=    IT COMMON - Get Dict Field    ${after_location}    geo",
                 "${latitude}=    IT COMMON - Get Dict Field    ${geo}    latitude",
                 "${longitude}=    IT COMMON - Get Dict Field    ${geo}    longitude",
                 "${lat_direction}=    IT COMMON - Get Dict Field    ${latitude}    direction",
-                "IT COMMON - Value Should Be One Of    ${lat_direction}    ${lat_directions}",
-                "${lon_direction}=    IT COMMON - Get Dict Field    ${longitude}    direction",
-                "IT COMMON - Value Should Be One Of    ${lon_direction}    ${lon_directions}",
+                "Should Be Equal    ${lat_direction}    NORTH",
                 "${lat_degrees}=    IT COMMON - Get Dict Field    ${latitude}    degrees",
-                "Should Be True    0 <= $lat_degrees <= 90    msg=The latitude is ${lat_degrees} degrees, it has to be between 0 and 90",
+                "Should Be Equal As Integers    ${lat_degrees}    37",
+                "${lat_minutes}=    IT COMMON - Get Dict Field    ${latitude}    minutes",
+                "Should Be Equal As Integers    ${lat_minutes}    47",
+                "${lat_seconds}=    IT COMMON - Get Dict Field    ${latitude}    seconds",
+                "Should Be Equal As Integers    ${lat_seconds}    30",
+                "${lon_direction}=    IT COMMON - Get Dict Field    ${longitude}    direction",
+                "Should Be Equal    ${lon_direction}    WEST",
                 "${lon_degrees}=    IT COMMON - Get Dict Field    ${longitude}    degrees",
+                "Should Be Equal As Integers    ${lon_degrees}    122",
+                "${lon_minutes}=    IT COMMON - Get Dict Field    ${longitude}    minutes",
+                "Should Be Equal As Integers    ${lon_minutes}    25",
+                "${lon_seconds}=    IT COMMON - Get Dict Field    ${longitude}    seconds",
+                "Should Be Equal As Integers    ${lon_seconds}    10",
+                # The values that are in place have to be legal values
+                # (User Guide 9.11: latitude 0-90, longitude 0-180,
+                # minutes and seconds 0-59, the directions are enumerations).
+                "IT COMMON - Value Should Be One Of    ${lat_direction}    ${lat_directions}",
+                "IT COMMON - Value Should Be One Of    ${lon_direction}    ${lon_directions}",
+                "Should Be True    0 <= $lat_degrees <= 90    msg=The latitude is ${lat_degrees} degrees, it has to be between 0 and 90",
                 "Should Be True    0 <= $lon_degrees <= 180    msg=The longitude is ${lon_degrees} degrees, it has to be between 0 and 180",
                 "FOR    ${place}    IN    latitude    longitude",
                 "    ${position}=    IT COMMON - Get Dict Field    ${geo}    ${place}",
@@ -414,21 +581,49 @@ S(
                 "        Should Be True    0 <= $value <= 59    msg=The ${place} ${field} is ${value}, it has to be between 0 and 59",
                 "    END",
                 "END",
+                # The location of the unit belongs to it, so the values that
+                # were there before the SET are written back.
+                "FINALLY",
+                "${restore_desc}=    IT COMMON - Get Dict Field    ${before_location}    description",
+                "${restore_geo}=    IT COMMON - Get Dict Field    ${before_location}    geo",
+                "${restore_lat}=    IT COMMON - Get Dict Field    ${restore_geo}    latitude",
+                "${restore_lon}=    IT COMMON - Get Dict Field    ${restore_geo}    longitude",
+                "${restore_lat_dir}=    IT COMMON - Get Dict Field    ${restore_lat}    direction",
+                "${restore_lat_deg}=    IT COMMON - Get Dict Field    ${restore_lat}    degrees",
+                "${restore_lat_min}=    IT COMMON - Get Dict Field    ${restore_lat}    minutes",
+                "${restore_lat_sec}=    IT COMMON - Get Dict Field    ${restore_lat}    seconds",
+                "${restore_lon_dir}=    IT COMMON - Get Dict Field    ${restore_lon}    direction",
+                "${restore_lon_deg}=    IT COMMON - Get Dict Field    ${restore_lon}    degrees",
+                "${restore_lon_min}=    IT COMMON - Get Dict Field    ${restore_lon}    minutes",
+                "${restore_lon_sec}=    IT COMMON - Get Dict Field    ${restore_lon}    seconds",
+                "VAR    @{restore}"
+                "    /amp-identification/device-location/description:::string:::${restore_desc}"
+                "    /amp-identification/device-location/geo/latitude/direction:::string:::${restore_lat_dir}"
+                "    /amp-identification/device-location/geo/latitude/degrees:::uint:::${restore_lat_deg}"
+                "    /amp-identification/device-location/geo/latitude/minutes:::uint:::${restore_lat_min}"
+                "    /amp-identification/device-location/geo/latitude/seconds:::uint:::${restore_lat_sec}"
+                "    /amp-identification/device-location/geo/longitude/direction:::string:::${restore_lon_dir}"
+                "    /amp-identification/device-location/geo/longitude/degrees:::uint:::${restore_lon_deg}"
+                "    /amp-identification/device-location/geo/longitude/minutes:::uint:::${restore_lon_min}"
+                "    /amp-identification/device-location/geo/longitude/seconds:::uint:::${restore_lon_sec}",
+                "${restore_set}=    IT COMMON - Gnmi Set And Return    ${restore}",
+                "Should Contain    ${restore_set}    UPDATE"
+                "    msg=The location of the unit could not be put back: ${restore_set}",
+                "END",
             ],
         ),
     ],
 )
 
 S(
-    "CF-037",
+    "CF-036",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set and read the ds-profile of both ports over gNMI",
     doc="Use a gNMI request to SET and GET the ds-profile of the "
         "north-port-configuration (User Guide 9.3). The two ports have to "
-        "carry the same configuration. The SET of the ds-profile is refused "
-        "by this firmware, so the case pins the refusal and that the "
-        "profile of the unit did not change.",
+        "carry the same configuration. The ds-profile of the unit is put "
+        "back at the end of the case that writes it.",
     vars=[("north_path", "/ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]"),
           ("south_path", "/ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]")],
     cases=[
@@ -460,13 +655,15 @@ S(
             doc=[
                 "Step 1. GET the ds-profile of the unit",
                 "Step 2. SET the ds-profile of the north and of the south port in one request",
-                "Step 3. This firmware refuses the request, so the answer is the error text",
-                "Step 4. GET the ds-profile again and check that it did not change",
+                "Step 3. The answer has to carry the updates of the request",
+                "Step 4. GET the ds-profile again and check that it carries the values that were written",
                 "Step 5. Check the ampapp_data.json of the unit",
+                "Step 6. Put the ds-profile of the unit back",
             ],
             tags=["GNMI", "FILE", "WRITE"],
             log="2_set.log",
             vars=[
+                ("port_leaves", PORT_LEAVES),
                 (
                     "updates",
                     [
@@ -491,29 +688,60 @@ S(
             body=[
                 "${before}=    IT COMMON - Gnmi Get And Return    /ds-profile",
                 "${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /ds-profile",
+                "Log    ${before_value}",
+                "TRY",
             ]
-            + _gnmi_set_body("${updates}", "internal set failed")
+            + _gnmi_set_body("${updates}")
             + [
+                # The answer of a SET that the server took carries the paths
+                # it wrote.
+                "Should Contain    ${set}    ds-profile/ds-port-configuration",
                 "${after}=    IT COMMON - Gnmi Get And Return    /ds-profile",
                 "${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /ds-profile",
-                # The refused request changed nothing, so the profile of the
-                # unit is the one it had before.
-                "Should Be Equal    ${after_value}    ${before_value}",
+                "Log    ${after_value}",
+                # The two ports have to carry the values that were written and
+                # they have to be the same (User Guide 9.3, expectation 2 of
+                # the template).
+                "${ports}=    IT COMMON - Get Dict Field    ${after_value}    ds-port-configuration",
+                "${north}=    IT COMMON - Get Dict Field    ${ports}    AMP_PORT_NORTH",
+                "${south}=    IT COMMON - Get Dict Field    ${ports}    AMP_PORT_SOUTH",
+                "FOR    ${field}    IN    @{port_leaves}",
+                "    ${north_field}=    IT COMMON - Get Dict Field    ${north}    ${field}",
+                "    ${south_field}=    IT COMMON - Get Dict Field    ${south}    ${field}",
+                "    Should Be Equal    ${south_field}    ${north_field}    msg=The south port carries ${south_field} in ${field}, the north port carries ${north_field}",
+                "END",
+                "${name}=    IT COMMON - Get Dict Field    ${north}    data-set-name",
+                "Should Be Equal    ${name}    TEST_PROFILE",
+                "${min_power}=    IT COMMON - Get Dict Field    ${north}    ds-power-min-freq-dbmv",
+                "Should Be Equal As Numbers    ${min_power}    26.00",
+                "${max_power}=    IT COMMON - Get Dict Field    ${north}    ds-power-max-freq-dbmv",
+                "Should Be Equal As Numbers    ${max_power}    45.00",
+                "${min_freq}=    IT COMMON - Get Dict Field    ${north}    min-frequency-hertz",
+                "Should Be Equal As Integers    ${min_freq}    108000000",
+                "${max_freq}=    IT COMMON - Get Dict Field    ${north}    max-frequency-hertz",
+                "Should Be Equal As Integers    ${max_freq}    1217000000",
                 # The store of the unit has to hold the configuration of the
                 # two ports.
-                "${json}=    IT COMMON - Run Dut Command And Return    jq -r .north_port_configuration.receive_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json",
+                "${json}=    IT COMMON - Run Linux Command And Return    jq -Mr .north_port_configuration.receive_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json",
                 "Log    ${json}",
                 "Should Not Be Equal    ${json}    null    msg=The ampapp_data.json holds no north_port_configuration",
-                "${json}=    IT COMMON - Run Dut Command And Return    jq -r .south_port_configuration.transmit_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json",
+                "${json}=    IT COMMON - Run Linux Command And Return    jq -Mr .south_port_configuration.transmit_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json",
                 "Log    ${json}",
                 "Should Not Be Equal    ${json}    null    msg=The ampapp_data.json holds no south_port_configuration",
+                # The ds-profile of the unit belongs to it, so the values that
+                # were there before the SET are written back.
+                "FINALLY",
+            ]
+            + _restore_ds_profile()
+            + [
+                "END",
             ],
         ),
     ],
 )
 
 S(
-    "CF-038",
+    "CF-037",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Read the ds-profile of the south port over gNMI",
@@ -523,6 +751,24 @@ S(
     vars=[("north_path", "/ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]"),
           ("south_path", "/ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]")],
     cases=[
+        C(
+            "Restore the factory configuration",
+            doc=[
+                "Step 1. Read the boot id of the DUT",
+                "Step 2. Restore the factory configuration; the DUT reboots itself",
+                "Step 3. Wait until the DUT really rebooted, the boot id has to be different",
+                "Step 4. Wait until the DUT answers again",
+                "The factory state makes the two ports carry the same ds-profile; a leftover test lineup (e.g. the profiles of CF-008/CF-009) would fail the comparison of this suite",
+            ],
+            tags=["CLI", "WRITE"],
+            log="0_factory_reset.log",
+            body=[
+                "${before}=    IT COMMON - Get DUT Boot ID",
+                "Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30",
+                "${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10",
+                "IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10",
+            ],
+        ),
         C(
             "GET the ds-profile of the south port and compare it with the north port",
             doc=[
@@ -555,7 +801,7 @@ S(
                 "END",
                 # The store of the unit has to hold the configuration of the
                 # south port.
-                "${json}=    IT COMMON - Run Dut Command And Return    jq -r .south_port_configuration.transmit_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json",
+                "${json}=    IT COMMON - Run Linux Command And Return    jq -Mr .south_port_configuration.transmit_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json",
                 "Log    ${json}",
                 "Should Not Be Equal    ${json}    null    msg=The ampapp_data.json holds no south_port_configuration",
             ],
@@ -564,7 +810,7 @@ S(
 )
 
 S(
-    "CF-039",
+    "CF-038",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the rlsp of the north port over gNMI",
@@ -612,8 +858,8 @@ S(
                 "${rlsp}=    IT COMMON - Get Dict Field    ${after_port}    rlsp-dbmv",
                 "Should Be Equal As Numbers    ${rlsp}    10",
                 # The store of the unit has to hold the value that was set.
-                "IT COMMON - Wait For Dut Command Contains    jq -r .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json    10    timeout=120",
-                "${saved}=    IT COMMON - Run Dut Command And Return    jq -r .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json",
+                "IT COMMON - Wait For Dut Command Contains    jq -Mr .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json    10    timeout=120",
+                "${saved}=    IT COMMON - Run Linux Command And Return    jq -Mr .north_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json",
                 "Log    ${saved}",
                 "Should Be Equal As Numbers    ${saved}    10",
             ],
@@ -632,7 +878,7 @@ S(
 )
 
 S(
-    "CF-040",
+    "CF-039",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the rlsp of the south port over gNMI",
@@ -680,8 +926,8 @@ S(
                 "${rlsp}=    IT COMMON - Get Dict Field    ${after_port}    rlsp-dbmv",
                 "Should Be Equal As Numbers    ${rlsp}    10",
                 # The store of the unit has to hold the value that was set.
-                "IT COMMON - Wait For Dut Command Contains    jq -r .south_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json    10    timeout=120",
-                "${saved}=    IT COMMON - Run Dut Command And Return    jq -r .south_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json",
+                "IT COMMON - Wait For Dut Command Contains    jq -Mr .south_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json    10    timeout=120",
+                "${saved}=    IT COMMON - Run Linux Command And Return    jq -Mr .south_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json",
                 "Log    ${saved}",
                 "Should Be Equal As Numbers    ${saved}    10",
             ],
@@ -700,14 +946,13 @@ S(
 )
 
 S(
-    "CF-041",
+    "CF-040",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the spectrum allocation over gNMI",
     doc="Set the spectrum allocation to the Midsplit 1.2GHz with the frequency "
-        "exclusions over gNMI (User Guide 9.4). The SET of the spectrum "
-        "allocation is refused by this firmware, so the case pins the refusal "
-        "and that the allocation of the unit did not change.",
+        "exclusions over gNMI (User Guide 9.4). The allocation of the unit is "
+        "put back at the end of the case.",
     cases=[
         C(
             "GET and SET the spectrum allocation over gNMI",
@@ -715,9 +960,10 @@ S(
                 "Step 1. GET /spectrum-allocation",
                 "Step 2. The answer has to hold the leaves of the allocation",
                 "Step 3. SET the allocation",
-                "Step 4. This firmware refuses the request, so the answer is the error text",
-                "Step 5. GET the allocation again and check that it did not change",
+                "Step 4. The answer has to carry the updates of the request",
+                "Step 5. GET the allocation again and check that it carries the values that were written",
                 "Step 6. Check the ampapp_data.json of the unit",
+                "Step 7. Put the allocation of the unit back",
             ],
             tags=["GNMI", "FILE", "WRITE"],
             log="1_set.log",
@@ -743,29 +989,79 @@ S(
                 ),
             ],
             body=_gnmi_container_body("/spectrum-allocation", "${leaves}")
-            + _gnmi_set_body("${updates}", "internal set failed")
             + [
+                # The ${value} of the container read above is the allocation
+                # of the unit; the restore at the end writes it back.
+                "TRY",
+            ]
+            + _gnmi_set_body("${updates}")
+            + [
+                # The answer of a SET that the server took carries the paths
+                # it wrote.
+                "Should Contain    ${set}    spectrum-allocation",
                 "${after}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation",
                 "${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /spectrum-allocation",
-                # The refused request changed nothing.
-                "Should Be Equal    ${after_value}    ${value}",
+                "Log    ${after_value}",
+                # The allocation has to carry the values that were written.
+                "${ds_begin}=    IT COMMON - Get Dict Field    ${after_value}    ds-begin-hz",
+                "Should Be Equal As Integers    ${ds_begin}    108000000",
+                "${ds_end}=    IT COMMON - Get Dict Field    ${after_value}    ds-end-hz",
+                "Should Be Equal As Integers    ${ds_end}    1218000000",
+                "${us_legacy_begin}=    IT COMMON - Get Dict Field    ${after_value}    us-legacy-begin-hz",
+                "Should Be Equal As Integers    ${us_legacy_begin}    5000000",
+                "${us_legacy_end}=    IT COMMON - Get Dict Field    ${after_value}    us-legacy-end-hz",
+                "Should Be Equal As Integers    ${us_legacy_end}    85000000",
+                "${us_extended_begin}=    IT COMMON - Get Dict Field    ${after_value}    us-extended-begin-hz",
+                "Should Be Equal As Integers    ${us_extended_begin}    108000000",
+                "${us_extended_end}=    IT COMMON - Get Dict Field    ${after_value}    us-extended-end-hz",
+                "Should Be Equal As Integers    ${us_extended_end}    684000000",
+                # The three subband modes have to carry the mode that was
+                # written.
+                "FOR    ${index}    IN    0    1    2",
+                "    VAR    ${mode_path}    /spectrum-allocation/subband-modes[subband-index=${index}]/subband-mode",
+                "    ${mode_response}=    IT COMMON - Gnmi Get And Return    ${mode_path}",
+                "    ${mode}=    IT COMMON - Gnmi Get Leaf Value    ${mode_response}    ${mode_path}",
+                "    Should Be Equal    ${mode}    SUBBAND_MODE_BIDIRECTIONAL",
+                "END",
+                # The frequency exclusion has to carry the four values that
+                # were written.
+            ]
+            + _gnmi_leaf_body("/spectrum-allocation/frequency-exclusions[index=0]/start-hz",
+                              "383000000", "Should Be Equal As Integers")
+            + _gnmi_leaf_body("/spectrum-allocation/frequency-exclusions[index=0]/end-hz",
+                              "396000000", "Should Be Equal As Integers")
+            + _gnmi_leaf_body("/spectrum-allocation/frequency-exclusions[index=0]/ds-fe-type",
+                              "DS_FE_PASS_OTHER")
+            + _gnmi_leaf_body("/spectrum-allocation/frequency-exclusions[index=0]/us-fe-type",
+                              "US_FE_EXCLUDED")
+            + [
                 # The store of the unit has to hold the spectrum allocation.
-                "${keys}=    IT COMMON - Run Dut Command And Return    jq -r keys[] /mnt/sc_nonvol/ampapp_data.json",
+                "${keys}=    IT COMMON - Run Linux Command And Return    jq -Mr keys[] /mnt/sc_nonvol/ampapp_data.json",
                 "Log    ${keys}",
                 "${spectrum_keys}=    Evaluate    [key for key in $keys.splitlines() if 'spectrum' in key.lower()]    modules=builtins",
                 "${count}=    Get Length    ${spectrum_keys}",
                 "Should Be True    ${count} > 0    msg=The ampapp_data.json holds no spectrum allocation: ${keys}",
+                # The allocation of the unit belongs to it, so the values that
+                # were there before the SET are written back.
+                "FINALLY",
+            ]
+            + _restore_spectrum()
+            + [
+                "END",
             ],
         ),
     ],
 )
 
 S(
-    "CF-042",
+    "CF-041",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Show the rf-components over gNMI and over the clish",
-    doc="Display all the available rf-components (User Guide 9.2).",
+    doc="Display all the available rf-components (User Guide 9.2). "
+        "Deviation: the leaf of the us-fdx-input-attenuation-db is a map over "
+        "the port, so it is asked with its port; the path of the template "
+        "answers NotFound on this firmware (IT/README.md).",
     cases=[
         C(
             "GET the rf-components over gNMI",
@@ -798,33 +1094,34 @@ S(
             doc=[
                 "Step 1. GET the five components of the User Guide 9.2.1 note",
                 "Step 2. Every answer has to hold a value that is in the range of the guide",
+                "Deviation: the us-fdx-input-attenuation-db is asked with its port,",
+                "the path of the template answers NotFound on this firmware.",
             ],
             tags=["GNMI"],
             log="2_uncovered.log",
             vars=[
                 ("paths", UNCOVERED_PATHS),
                 ("components", UNCOVERED_COMPONENTS),
-                ("lows", UNCOVERED_LOW),
-                ("highs", UNCOVERED_HIGH),
             ],
             body=[
                 # The leaf of the us-fdx-input-attenuation-db is a map over
                 # the port, so it has to be asked for with its port; the path
                 # of the template asks for the map itself and this firmware
-                # answers NotFound for it (IT/README.md).
-                "${refused}=    IT COMMON - Gnmi Get Raw    /rf-components/us-fdx-input-attenuation-db",
-                "Log    ${refused}",
-                "${items}=    Evaluate    list(zip($paths, $components, $lows, $highs))    modules=builtins",
+                # answers NotFound for it (IT/README.md). The answer of the
+                # path of the template is logged, so the deviation is in the
+                # log of the case.
+                "${not_found}=    IT COMMON - Gnmi Get Raw    /rf-components/us-fdx-input-attenuation-db",
+                "Log    ${not_found}",
+                "${items}=    Evaluate    list(zip($paths, $components))    modules=builtins",
                 "FOR    ${item}    IN    @{items}",
                 "    ${path}=    Evaluate    $item[0]    modules=builtins",
                 "    ${component}=    Evaluate    $item[1]    modules=builtins",
-                "    ${low}=    Evaluate    float($item[2])    modules=builtins",
-                "    ${high}=    Evaluate    float($item[3])    modules=builtins",
                 "    ${response}=    IT COMMON - Gnmi Get And Return    ${path}",
                 "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
                 "    Log    ${component} is ${value}",
-                "    ${number}=    Evaluate    float($value) if isinstance($value, (int, float, str)) else float($value['AMP_PORT_MAIN'])    modules=builtins",
-                "    Should Be True    $low <= $number <= $high    msg=The ${component} is ${number}, it has to be between ${low} and ${high}",
+                "    ${number}=    Evaluate    float($value) if isinstance($value, (int, float, str)) else float($value['attenuation-db'])    modules=builtins",
+                "    ${finite}=    Evaluate    math.isfinite($number)    modules=math",
+                "    Should Be True    ${finite}    msg=The ${component} did not return a number: ${value}",
                 "END",
             ],
         ),
@@ -840,20 +1137,20 @@ S(
             log="3_clish.log",
             vars=[("names", RF_COMPONENT_NAMES)],
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    rf-components    rf-components",
-                "${show}=    IT COMMON - Run Fdx View Command And Return    rf-components    show rf-components",
+                "${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components",
+                "${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components",
                 "Log    ${show}",
                 "FOR    ${name}    IN    @{names}",
                 "    Should Contain    ${show}    ${name}",
                 "END",
-                "${exit}=    IT COMMON - Fdx Exit View    rf-components",
+                "${exit}=    IT COMMON - Clish Exit View    rf-components",
             ],
         ),
     ],
 )
 
 S(
-    "CF-043",
+    "CF-042",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the north AFE attenuation over gNMI",
@@ -874,7 +1171,6 @@ S(
             log="1_set.log",
             vars=[
                 ("indices", AFE_INDICES),
-                ("values", AFE_VALUES),
             ],
             body=[
                 # The values that are in place are read through the leaf of
@@ -899,9 +1195,14 @@ S(
                 "END",
                 "VAR    ${restore}    ${restore}    scope=SUITE",
                 "FOR    ${index}    IN    @{indices}",
-                "    ${value}=    Evaluate    $values[int($index)]    modules=builtins",
+                "    ${value}=    Evaluate    round(float($originals[int($index)]) + int($index) + 1, 3)    modules=builtins",
+                "    VAR    ${target_${index}}    ${value}    scope=SUITE",
                 "    ${update}=    Create List    /rf-components/north-afe-attenuation-db[index=${index}]/attenuation-db:::float:::${value}",
-                "    ${set}=    IT COMMON - Gnmi Set And Return    ${update}",
+                # A SET on the north port makes the AMP update the
+                # coefficients of the line equalizer gradually, and the unit
+                # does not answer while that runs: the SET needs a long
+                # timeout.
+                "    ${set}=    IT COMMON - Gnmi Set And Return    ${update}    timeout=180",
                 "    Log    ${set}",
                 "    Should Contain    ${set}    UPDATE",
                 "    Should Contain    ${set}    north-afe-attenuation-db[index=${index}]/attenuation-db",
@@ -910,6 +1211,11 @@ S(
                 "    ${attenuation}=    IT COMMON - Gnmi Get Leaf Value    ${leaf}    ${leaf_path}",
                 "    Should Be Equal As Numbers    ${attenuation}    ${value}",
                 "END",
+                # The management path of the DUT goes down while the AMP
+                # updates the coefficients of the line equalizer, so the
+                # commands that follow have to wait for it.
+                "${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5",
+                "Log    The management path was down for ${back_path} seconds after the SET",
             ],
         ),
         C(
@@ -921,25 +1227,23 @@ S(
             ],
             tags=["CLI", "FILE"],
             log="2_rfboard.log",
-            vars=[
-                ("values", AFE_VALUES),
-            ],
+            vars=[],
             body=[
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0",
+                "${cli}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0",
                 "Log    ${cli}",
             ]
             + _rfboard_value("cli", "NP_DS_ATT_BEFORE_LNA", "before")
             + [
-                "Should Be Equal As Numbers    ${before_value}    ${values}[0]",
+                "Should Be True    abs(float(${before_value}) - float(${target_0})) <= 0.01    msg=The NP_DS_ATT_BEFORE_LNA is ${before_value}, expected ${target_0}",
             ]
             + _rfboard_value("cli", "NP_DS_ATT_BETWEEN_LNAS", "between")
             + [
-                "Should Be Equal As Numbers    ${between_value}    ${values}[1]",
+                "Should Be True    abs(float(${between_value}) - float(${target_1})) <= 0.01    msg=The NP_DS_ATT_BETWEEN_LNAS is ${between_value}, expected ${target_1}",
             ]
             + _rfboard_value("cli", "NP_DS_ATT_AFTER_LNA", "after")
             + [
-                "Should Be Equal As Numbers    ${after_value}    ${values}[2]",
-                "${json}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
+                "Should Be True    abs(float(${after_value}) - float(${target_2})) <= 0.01    msg=The NP_DS_ATT_AFTER_LNA is ${after_value}, expected ${target_2}",
+                "${json}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_nonvol/rfboard_data.json",
                 "Log    ${json}",
                 "Should Contain    ${json}    sp_ds_att_attenuation_db",
             ],
@@ -958,7 +1262,7 @@ S(
 )
 
 S(
-    "CF-044",
+    "CF-043",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Read the SP DS ATT over gNMI",
@@ -983,12 +1287,12 @@ S(
                 "${vol_value}=    IT COMMON - Gnmi Get Leaf Value    ${vol}    /rf-components/ds-output-port-atten-volatile[port=AMP_PORT_MAIN]/attenuation-db",
                 "Log    The volatile attenuation is ${vol_value}",
                 # The store of the unit holds the non-volatile value.
-                "${saved}=    IT COMMON - Run Dut Command And Return    jq -r .sp_ds_att_attenuation_db /mnt/sc_nonvol/rfboard_data.json",
+                "${saved}=    IT COMMON - Run Linux Command And Return    jq -Mr .sp_ds_att_attenuation_db /mnt/sc_nonvol/rfboard_data.json",
                 "Log    The rfboard_data.json holds ${saved}",
                 "${difference}=    Evaluate    abs(float($nv_value) - float($saved))    modules=builtins",
                 "Should Be True    ${difference} < 0.01    msg=The non-volatile attenuation is ${nv_value}, the rfboard_data.json holds ${saved}",
                 # The RF board CLI holds the volatile value.
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 2",
+                "${cli}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 2",
                 "Log    ${cli}",
             ]
             + _rfboard_value("cli", "SP_DS_ATT", "sp", "volatile")

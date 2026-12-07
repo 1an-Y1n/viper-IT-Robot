@@ -105,7 +105,7 @@ S("ALN-008",
         doc=["Step 1. ...", "Step 2. ..."],
         tags=["CLI", "WRITE"],
         log="auto.log",          # the log file of the case
-        body=["${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600",
+        body=["${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600",
               "Should Contain    ${start}    Result: SUCCESS"]),
   ])
 ```
@@ -186,6 +186,11 @@ calibration, and the suite does not pause for that measurement. Supplying
 The whole campaign is `./run_it.sh` (it checks that the DUT answers before it
 starts). The environment check `IT_ENV/IT-ENV-001` runs first and puts the
 firmware of the campaign on the firmware server.
+
+A sheet may be named to run only that sheet — `./run_it.sh ASC`,
+`./run_it.sh asc alignment`, `./run_it.sh -e BENCH ASC`. Everything that is
+not a sheet goes to Robot, and `--sheets` lists the sheets with their item
+counts. The environment check runs in every case, whatever the sheets are.
 
 ## 6. The traps of this project
 

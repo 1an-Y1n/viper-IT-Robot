@@ -34,8 +34,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ...              alignment in the next case.
     [Tags]    CLI    MANUAL_RLSP    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-ecm_tx_power.log    scope=TEST
-    ${min}=    IT COMMON - Run Dut Command And Return    sc_cli get_min_ecm_tx_power
-    ${max}=    IT COMMON - Run Dut Command And Return    sc_cli get_max_ecm_tx_power
+    ${min}=    IT COMMON - Run Linux Command And Return    sc_cli get_min_ecm_tx_power
+    ${max}=    IT COMMON - Run Linux Command And Return    sc_cli get_max_ecm_tx_power
     Log    ${min}
     Log    ${max}
     Should Contain    ${min}    get_min_ecm_tx_power success
@@ -45,7 +45,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ${min_n}=    Evaluate    float($min_v)    modules=builtins
     ${max_n}=    Evaluate    float($max_v)    modules=builtins
     Log    The window of the eCM TX power is ${min_n} to ${max_n} dBmV
-    ${ecm}=    IT COMMON - Wait For Dut Command Contains    sc_amphal_cli get_ecm_status    eCM status = Operational    timeout=600    interval=10
+    ${ecm_fields}=    Create List    eCM online=Yes
+    ${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=600    interval=10
     Log    ${ecm}
 
 [ALN-007-2]Set the eCM offset to the default 15
@@ -69,7 +70,7 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ...              RLSP to it.
     [Tags]    FILE    WRITE    MANUAL_RLSP    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-ecm_offset.log    scope=TEST
-    ${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
+    ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     Log    ${out}
     ${original}=    Evaluate    $out.strip()
     ${original_number}=    Evaluate    float($original)
@@ -77,8 +78,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     Should Be True    ${valid}    Invalid eCM offset: ${original}
     Set Suite Variable    ${ALN007_ORIGINAL_OFFSET}    ${original}
     Log    The file held ${original}, it is put back at the end of the suite
-    ${write}=    IT COMMON - Run Dut Root Command And Return    echo 15 > /mnt/sc_factory/ecm_rfb_offset
-    ${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
+    ${write}=    IT COMMON - Run Linux Command And Return Marked    echo 15 > /mnt/sc_factory/ecm_rfb_offset
+    ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     Log    ${out}
     ${base}=    Evaluate    float($out.strip())
     Set Suite Variable    ${ALN007_BASE_OFFSET}    ${base}
@@ -110,21 +111,21 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     [Tags]    CLI    WRITE    MANUAL_RLSP    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-calib_us_legacy.log    scope=TEST
     Set Suite Variable    ${ALN007_CALIBRATION_LOG}    ${NONE}
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     Log    The JXP tilt before the calibration is ${before}
-    ${zero}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_legacy_up_jxp_tilt 0
+    ${zero}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_legacy_up_jxp_tilt 0
     Log    ${zero}
     Should Contain    ${zero}    set_legacy_up_jxp_tilt...success
-    ${enter}=    IT COMMON - Fdx Enter View    configure alignment    alignment
+    ${enter}=    IT COMMON - Clish Enter View    configure alignment    alignment
     ${cursor}=    IT COMMON - Read Journal Cursor
-    ${calib}=    IT COMMON - Run Fdx View Command And Return    alignment    debug sc_cli calib_us_legacy    timeout=300
+    ${calib}=    IT COMMON - Run Clish View Command And Return    alignment    debug sc_cli calib_us_legacy    timeout=300
     Log    ${calib}
     Should Contain    ${calib}    calib_us_legacy success
     Should Contain    ${calib}    by eCM Tx Power
     Should Not Contain    ${calib}    old method
     ${journal}=    IT COMMON - Read Legacy Calibration Journal    ${cursor}
-    ${exit}=    IT COMMON - Fdx Exit View    alignment
-    ${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
+    ${exit}=    IT COMMON - Clish Exit View    alignment
+    ${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     Log    ${jxp}
     ${tilt}=    IT COMMON - Get Inline Field    ${jxp}    get_legacy_up_jxp_tilt
     ${tilt_n}=    Evaluate    float($tilt)    modules=builtins
@@ -191,7 +192,7 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ...              without it.
     [Tags]    CLI    MANUAL_RLSP    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-rlsp.log    scope=TEST
-    ${rlsp}=    IT COMMON - Run Dut Command And Return    sc_cli get_rlsp_all south
+    ${rlsp}=    IT COMMON - Run Linux Command And Return    sc_cli get_rlsp_all south
     Log    ${rlsp}
     ${target}=    IT COMMON - Get Number After Colon    ${rlsp}    South Port rlsp
     ${measured}=    IT COMMON - Get Number After Colon    ${rlsp}    South Port legacy rlsp
@@ -234,8 +235,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ${valid}=    Evaluate    math.isfinite($new)    modules=math
     Should Be True    ${valid}    Invalid eCM offset: ${new}
     Log    The eCM offset goes from ${base} to ${new}, the default ${base} plus the deviation ${dev}
-    ${write}=    IT COMMON - Run Dut Root Command And Return    echo ${new} > /mnt/sc_factory/ecm_rfb_offset
-    ${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
+    ${write}=    IT COMMON - Run Linux Command And Return Marked    echo ${new} > /mnt/sc_factory/ecm_rfb_offset
+    ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     Log    ${out}
     ${read}=    Evaluate    float($out.strip())
     ${same}=    Evaluate    abs($read - $new) < 0.001    modules=builtins

@@ -19,26 +19,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Perform AUTO calibration and verify the new snapshot and resumed loops
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_calibration_gate.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
     IT COMMON - Cli Field Should Equal    ${before}    flag    false
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     IT ASC - All FSMs Should Have State    true
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/asc_calib_snapshot.json    timeout=30
     Should Not Be Equal    ${size}    0
     VAR    ${completed}    ${FALSE}
     TRY
-        IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag true
+        IT COMMON - Run Linux Command And Return    sc_cli set_calib_req_config_flag true
         IT COMMON - Wait For Dut Cli Field    sc_cli get_calib_req_config_flag    flag    true    timeout=60    interval=2
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         Wait Until Keyword Succeeds    60s    2s    IT ASC - Snapshot Should Be Cleared
-        IT COMMON - Fdx Enter View    configure calibration    calibration
+        IT COMMON - Clish Enter View    configure calibration    calibration
         TRY
-            ${calibration}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+            ${calibration}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
             IT COMMON - Progress Line Order    ${calibration}    DS1    DS2    DS3    US1
             IT COMMON - Check Calibration Result    ${calibration}    0
         FINALLY
-            IT COMMON - Fdx Exit View    calibration
+            IT COMMON - Clish Exit View    calibration
         END
         IT COMMON - Wait For Dut Cli Field    sc_cli get_calib_req_config_flag    flag    false    timeout=120    interval=5
         ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/asc_calib_snapshot.json    timeout=120

@@ -20,33 +20,33 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Check configuration, snapshot and loop recovery after each restart
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_restart.log    scope=TEST
-    ${asc_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${asc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${asc_before}    operationMode    FreeRun
-    ${agc_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${agc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     IT ASC - Service Should Be Active
     IT ASC - All FSMs Should Have State    true
-    ${hash}=    IT COMMON - Run Dut Root Command And Return    sha256sum /mnt/sc_nonvol/asc_calib_snapshot.json
+    ${hash}=    IT COMMON - Run Linux Command And Return Marked    sha256sum /mnt/sc_nonvol/asc_calib_snapshot.json
     Should Match Regexp    ${hash.strip()}    ^[0-9a-f]{64}[ ]
     TRY
         FOR    ${attempt}    IN RANGE    3
-            ${rf_before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+            ${rf_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
             ${last_set}=    IT COMMON - Get Inline Values    ${rf_before}    last_set
             Should Not Be Empty    ${last_set}
             ${cursor}=    IT COMMON - Read Journal Cursor
-            ${restart}=    IT COMMON - Run Dut Root Command And Return    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
+            ${restart}=    IT COMMON - Run Linux Command And Return Marked    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
             Should Contain    ${restart}    SC_ASC_RESTART_OK
             Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
             Wait Until Keyword Succeeds    180s    5s    IT ASC - All FSMs Should Have State    true
-            ${asc_after}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-            ${agc_after}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+            ${asc_after}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
+            ${agc_after}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
             Should Be Equal    ${asc_after}    ${asc_before}
             Should Be Equal    ${agc_after}    ${agc_before}
-            ${rf_after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+            ${rf_after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
             ${committed}=    IT COMMON - Get Inline Values    ${rf_after}    config
             Should Be Equal    ${committed}    ${last_set}    msg=RF attenuations were not committed across restart
-            ${after_hash}=    IT COMMON - Run Dut Root Command And Return    sha256sum /mnt/sc_nonvol/asc_calib_snapshot.json
+            ${after_hash}=    IT COMMON - Run Linux Command And Return Marked    sha256sum /mnt/sc_nonvol/asc_calib_snapshot.json
             Should Be Equal    ${after_hash.strip()}    ${hash.strip()}
-            ${journal}=    IT COMMON - Run Dut Root Command And Return    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
+            ${journal}=    IT COMMON - Run Linux Command And Return Marked    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
             Should Contain    ${journal}    Persisting last-temperature baselines during shutdown
             Should Contain    ${journal}    Control loops starting
             Should Not Match Regexp    ${journal}    (?m)^[^\\n]* (ERR|CRIT)[ ]

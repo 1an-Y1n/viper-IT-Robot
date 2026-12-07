@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Show the rf-components over gNMI and over the clish
+# @comment: Set the north AFE attenuation over gNMI
 Documentation    CUST_FACING | GNMI Tests
-...              Display all the available rf-components (User Guide 9.2).
+...              Modify the north-afe-atten rf-components with gNMI and read the values back (User Guide 9.2.2). The attenuations are the calibration of the unit, so the values that were in place are put back at the end of the suite.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,69 +11,88 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-# the suite carries no variable of its own
+${restore}    ${EMPTY}
 *** Test Cases ***
-[CF-042-1]GET the rf-components over gNMI
+[CF-042-1]SET the three north AFE attenuations over gNMI
     [Documentation]
-    ...              Step 1. GET /rf-components
-    ...              Step 2. The answer has to hold the components of the User Guide 9.2.1 table
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
-    VAR    @{nodes}    ds-output-eq-db    ds-output-eq-volatile-db    ds-output-port-atten    ds-output-port-atten-volatile    legacy-us-input-atten    north-afe-attenuation-db    north-afe-equalization-db    north-port-switch-path    north-us-pa-bias    pa-bias    south-ds-pa-bias    us-fdx-attenuation-db    us-fdx-equalization-db    us-fdx-input-attenuation-db
-    ${raw}=    IT COMMON - Gnmi Get Raw    /rf-components    timeout=60
-    Log    ${raw}
-    @{missing}=    Create List
-    FOR    ${node}    IN    @{nodes}
-        IF    $node not in $raw
-            Append To List    ${missing}    ${node}
-        END
+    ...              Step 1. GET the three attenuations
+    ...              Step 2. SET the three attenuations
+    ...              Step 3. GET them again and check that they took
+    [Tags]    GNMI    WRITE
+    VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
+    VAR    @{indices}    0    1    2
+    @{originals}=    Create List
+    FOR    ${index}    IN    @{indices}
+        VAR    ${node_path}    /rf-components/north-afe-attenuation-db[index=${index}]
+        ${node}=    IT COMMON - Gnmi Get And Return    ${node_path}
+        ${node_value}=    IT COMMON - Gnmi Get Leaf Value    ${node}    ${node_path}
+        Log    ${node_value}
+        VAR    ${leaf_path}    /rf-components/north-afe-attenuation-db[index=${index}]/attenuation-db
+        ${leaf}=    IT COMMON - Gnmi Get And Return    ${leaf_path}
+        ${attenuation}=    IT COMMON - Gnmi Get Leaf Value    ${leaf}    ${leaf_path}
+        Append To List    ${originals}    ${attenuation}
     END
-    ${count}=    Get Length    ${missing}
-    IF    ${count} > 0
-        Fail    The rf-components tree does not hold these components: ${missing}
+    ${restore}=    Create List
+    FOR    ${index}    IN    @{indices}
+        ${original}=    Evaluate    $originals[int($index)]    modules=builtins
+        Append To List    ${restore}    /rf-components/north-afe-attenuation-db[index=${index}]/attenuation-db:::float:::${original}
     END
+    VAR    ${restore}    ${restore}    scope=SUITE
+    FOR    ${index}    IN    @{indices}
+        ${value}=    Evaluate    round(float($originals[int($index)]) + int($index) + 1, 3)    modules=builtins
+        VAR    ${target_${index}}    ${value}    scope=SUITE
+        ${update}=    Create List    /rf-components/north-afe-attenuation-db[index=${index}]/attenuation-db:::float:::${value}
+        ${set}=    IT COMMON - Gnmi Set And Return    ${update}    timeout=180
+        Log    ${set}
+        Should Contain    ${set}    UPDATE
+        Should Contain    ${set}    north-afe-attenuation-db[index=${index}]/attenuation-db
+        VAR    ${leaf_path}    /rf-components/north-afe-attenuation-db[index=${index}]/attenuation-db
+        ${leaf}=    IT COMMON - Gnmi Get And Return    ${leaf_path}
+        ${attenuation}=    IT COMMON - Gnmi Get Leaf Value    ${leaf}    ${leaf_path}
+        Should Be Equal As Numbers    ${attenuation}    ${value}
+    END
+    ${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
+    Log    The management path was down for ${back_path} seconds after the SET
 
-[CF-042-2]GET the rf-components that have no table of their own
+[CF-042-2]Check the attenuations in the RF board
     [Documentation]
-    ...              Step 1. GET the five components of the User Guide 9.2.1 note
-    ...              Step 2. Every answer has to hold a value that is in the range of the guide
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-2_uncovered.log    scope=TEST
-    VAR    @{paths}    /rf-components/north-afe-equalization-db[index=0]/equalization-db    /rf-components/north-afe-equalization-db[index=1]/equalization-db    /rf-components/us-fdx-input-attenuation-db[port=AMP_PORT_MAIN]    /rf-components/north-us-pa-bias    /rf-components/south-ds-pa-bias
-    VAR    @{components}    NP_DS_INVERSE_EQ    NP_DS_VCEQ    US_FDX_IN_ATT    US_FINAL_PA_BIAS    DS_DRIVER_BIAS
-    VAR    @{lows}    -17.81    -1.49    0    301.5    250
-    VAR    @{highs}    -0.24    12.41    31.50    480    460
-    ${refused}=    IT COMMON - Gnmi Get Raw    /rf-components/us-fdx-input-attenuation-db
-    Log    ${refused}
-    ${items}=    Evaluate    list(zip($paths, $components, $lows, $highs))    modules=builtins
-    FOR    ${item}    IN    @{items}
-        ${path}=    Evaluate    $item[0]    modules=builtins
-        ${component}=    Evaluate    $item[1]    modules=builtins
-        ${low}=    Evaluate    float($item[2])    modules=builtins
-        ${high}=    Evaluate    float($item[3])    modules=builtins
-        ${response}=    IT COMMON - Gnmi Get And Return    ${path}
-        ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
-        Log    ${component} is ${value}
-        ${number}=    Evaluate    float($value) if isinstance($value, (int, float, str)) else float($value['AMP_PORT_MAIN'])    modules=builtins
-        Should Be True    $low <= $number <= $high    msg=The ${component} is ${number}, it has to be between ${low} and ${high}
-    END
-
-[CF-042-3]Show the rf-components through the clish
-    [Documentation]
-    ...              Step 1. Enter the rf-components view
-    ...              Step 2. Show the rf-components
-    ...              Step 3. The answer has to name the components of the cross match table of the template
-    ...              Step 4. Leave the view
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-3_clish.log    scope=TEST
-    VAR    @{names}    ds-output-attenuation-db    ds-output-eq-db    ds-output-eq-volatile-db    fdx-ref-equalization-db    fdx-ref-attenuation-db    us-fdx-equalization-db    us-fdx-attenuation-db    north-afe-attenuation-db    north-port-switch-path    ds-output-port-atten    legacy-us-input-atten    pa-bias
-    ${enter}=    IT COMMON - Fdx Enter View    rf-components    rf-components
-    ${show}=    IT COMMON - Run Fdx View Command And Return    rf-components    show rf-components
-    Log    ${show}
-    FOR    ${name}    IN    @{names}
-        Should Contain    ${show}    ${name}
-    END
-    ${exit}=    IT COMMON - Fdx Exit View    rf-components
+    ...              Step 1. Read the attenuation table of the RF board
+    ...              Step 2. The configured value of the three components has to be the value that was set
+    ...              Step 3. Read the rfboard_data.json of the unit
+    [Tags]    CLI    FILE
+    VAR    ${sc_log}    ${case_name}-2_rfboard.log    scope=TEST
+    ${cli}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
+    Log    ${cli}
+    ${before_lines}=    Evaluate    [line for line in $cli.splitlines() if 'NP_DS_ATT_BEFORE_LNA' in line]    modules=builtins
+    ${before_count}=    Get Length    ${before_lines}
+    Should Be Equal As Integers    ${before_count}    1    msg=The RF board answer does not hold one line for NP_DS_ATT_BEFORE_LNA:\n${cli}
+    ${before_line}=    Evaluate    $before_lines[0]    modules=builtins
+    ${before_fields}=    IT COMMON - Get Inline Values    ${before_line}    config
+    ${before_field_count}=    Get Length    ${before_fields}
+    Should Be Equal As Integers    ${before_field_count}    1    msg=The line of NP_DS_ATT_BEFORE_LNA does not hold a config value:\n${before_line}
+    ${before_value}=    Evaluate    float($before_fields[0].split()[0])    modules=builtins
+    Should Be True    abs(float(${before_value}) - float(${target_0})) <= 0.01    msg=The NP_DS_ATT_BEFORE_LNA is ${before_value}, expected ${target_0}
+    ${between_lines}=    Evaluate    [line for line in $cli.splitlines() if 'NP_DS_ATT_BETWEEN_LNAS' in line]    modules=builtins
+    ${between_count}=    Get Length    ${between_lines}
+    Should Be Equal As Integers    ${between_count}    1    msg=The RF board answer does not hold one line for NP_DS_ATT_BETWEEN_LNAS:\n${cli}
+    ${between_line}=    Evaluate    $between_lines[0]    modules=builtins
+    ${between_fields}=    IT COMMON - Get Inline Values    ${between_line}    config
+    ${between_field_count}=    Get Length    ${between_fields}
+    Should Be Equal As Integers    ${between_field_count}    1    msg=The line of NP_DS_ATT_BETWEEN_LNAS does not hold a config value:\n${between_line}
+    ${between_value}=    Evaluate    float($between_fields[0].split()[0])    modules=builtins
+    Should Be True    abs(float(${between_value}) - float(${target_1})) <= 0.01    msg=The NP_DS_ATT_BETWEEN_LNAS is ${between_value}, expected ${target_1}
+    ${after_lines}=    Evaluate    [line for line in $cli.splitlines() if 'NP_DS_ATT_AFTER_LNA' in line]    modules=builtins
+    ${after_count}=    Get Length    ${after_lines}
+    Should Be Equal As Integers    ${after_count}    1    msg=The RF board answer does not hold one line for NP_DS_ATT_AFTER_LNA:\n${cli}
+    ${after_line}=    Evaluate    $after_lines[0]    modules=builtins
+    ${after_fields}=    IT COMMON - Get Inline Values    ${after_line}    config
+    ${after_field_count}=    Get Length    ${after_fields}
+    Should Be Equal As Integers    ${after_field_count}    1    msg=The line of NP_DS_ATT_AFTER_LNA does not hold a config value:\n${after_line}
+    ${after_value}=    Evaluate    float($after_fields[0].split()[0])    modules=builtins
+    Should Be True    abs(float(${after_value}) - float(${target_2})) <= 0.01    msg=The NP_DS_ATT_AFTER_LNA is ${after_value}, expected ${target_2}
+    ${json}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_nonvol/rfboard_data.json
+    Log    ${json}
+    Should Contain    ${json}    sp_ds_att_attenuation_db
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -85,7 +104,12 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
-    # the suite has nothing to clean up
+    # Put the three north AFE attenuations back.
+    ${count}=    Get Length    ${restore}
+    IF    ${count} > 0
+        ${set}=    IT COMMON - Gnmi Set And Return    ${restore}
+        Log    ${set}
+    END
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

@@ -64,7 +64,7 @@ ${get_method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     ...                      at rest
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-3_cli.log    scope=TEST
-    ${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status
+    ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
     ${stage}=    IT COMMON - Get Cli Field    ${status}    Current Stage
     Should Be Equal    ${stage}    IDLE
     ${running}=    IT COMMON - Get Cli Field    ${status}    Running Status

@@ -26,7 +26,6 @@ SHEETS = [
     ("CUST_FACING", "sheet_cust_facing5"),
     ("CUST_FACING", "sheet_cust_facing6"),
     ("CUST_FACING", "sheet_cust_facing7"),
-    ("CHANGELIST", "sheet_changelist"),
 ]
 
 

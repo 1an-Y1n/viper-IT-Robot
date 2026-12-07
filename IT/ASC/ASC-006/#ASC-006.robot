@@ -21,13 +21,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_disable_to_free_run.log    scope=TEST
     TRY
-        ${disable}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
-        ${disabled_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        ${disable}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
+        ${disabled_config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${disabled_config}    operationMode = Disable
-        ${free_run}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        ${free_run}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${config}    operationMode = FreeRun
-        ${adu}=    IT COMMON - Run Dut Command And Return    sc_cli get_adu_status
+        ${adu}=    IT COMMON - Run Linux Command And Return    sc_cli get_adu_status
         Log    ${adu}
     FINALLY
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    FreeRun
@@ -41,14 +41,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-2_free_run_to_monitor.log    scope=TEST
     TRY
-        ${monitor}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 2
-        ${monitor_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        ${monitor}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 2
+        ${monitor_config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${monitor_config}    operationMode = Monitor
-        ${disable}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
-        ${disabled_config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        ${disable}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
+        ${disabled_config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${disabled_config}    operationMode = Disable
-        ${free_run}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        ${free_run}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${config}    operationMode = FreeRun
     FINALLY
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    FreeRun

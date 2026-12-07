@@ -44,7 +44,7 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     VAR    ${sc_log}    ${case_name}-2_grpc_cli.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
-    ${cli}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status
+    ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
     ${cli_mode}=    IT COMMON - Get Cli Field    ${cli}    Running Mode
     ${grpc_mode}=    IT COMMON - Grpc Get Field    ${status}    runningMode
     IT COMMON - Grpc Enum Should Match Cli    ${grpc_mode}    ${cli_mode}

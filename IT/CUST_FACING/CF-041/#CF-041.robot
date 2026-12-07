@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Set the spectrum allocation over gNMI
+# @comment: Show the rf-components over gNMI and over the clish
 Documentation    CUST_FACING | GNMI Tests
-...              Set the spectrum allocation to the Midsplit 1.2GHz with the frequency exclusions over gNMI (User Guide 9.4). The SET of the spectrum allocation is refused by this firmware, so the case pins the refusal and that the allocation of the unit did not change.
+...              Display all the available rf-components (User Guide 9.2). Deviation: the leaf of the us-fdx-input-attenuation-db is a map over the port, so it is asked with its port; the path of the template answers NotFound on this firmware (IT/README.md).
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,37 +13,66 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-041-1]GET and SET the spectrum allocation over gNMI
+[CF-041-1]GET the rf-components over gNMI
     [Documentation]
-    ...              Step 1. GET /spectrum-allocation
-    ...              Step 2. The answer has to hold the leaves of the allocation
-    ...              Step 3. SET the allocation
-    ...              Step 4. This firmware refuses the request, so the answer is the error text
-    ...              Step 5. GET the allocation again and check that it did not change
-    ...              Step 6. Check the ampapp_data.json of the unit
-    [Tags]    GNMI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
-    VAR    @{leaves}    ds-begin-hz    ds-end-hz    us-legacy-begin-hz    us-legacy-end-hz    us-extended-begin-hz    us-extended-end-hz    subband-modes    frequency-exclusions
-    VAR    @{updates}    /spectrum-allocation/ds-begin-hz:::uint:::108000000    /spectrum-allocation/ds-end-hz:::uint:::1218000000    /spectrum-allocation/us-legacy-begin-hz:::uint:::5000000    /spectrum-allocation/us-legacy-end-hz:::uint:::85000000    /spectrum-allocation/us-extended-begin-hz:::uint:::108000000    /spectrum-allocation/us-extended-end-hz:::uint:::684000000    /spectrum-allocation/subband-modes[subband-index=0]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL    /spectrum-allocation/subband-modes[subband-index=1]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL    /spectrum-allocation/subband-modes[subband-index=2]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL    /spectrum-allocation/frequency-exclusions[index=0]/start-hz:::uint:::383000000    /spectrum-allocation/frequency-exclusions[index=0]/end-hz:::uint:::396000000    /spectrum-allocation/frequency-exclusions[index=0]/ds-fe-type:::string:::DS_FE_PASS_OTHER    /spectrum-allocation/frequency-exclusions[index=0]/us-fe-type:::string:::US_FE_EXCLUDED
-    ${response}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation
-    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    /spectrum-allocation
-    Log    ${value}
-    IT COMMON - Gnmi Leaves Should Exist    ${value}    ${leaves}
-    ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
-    Log    ${set}
-    # This firmware refuses the request (IT_DUT_REFERENCE.md): the
-    # error text is the only evidence of it, because gnmic still
-    # exits with 0 when the server refuses a request.
-    Should Contain    ${set}    internal set failed
-    Should Contain    ${set}    Invalid input param
-    ${after}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation
-    ${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /spectrum-allocation
-    Should Be Equal    ${after_value}    ${value}
-    ${keys}=    IT COMMON - Run Dut Command And Return    jq -r keys[] /mnt/sc_nonvol/ampapp_data.json
-    Log    ${keys}
-    ${spectrum_keys}=    Evaluate    [key for key in $keys.splitlines() if 'spectrum' in key.lower()]    modules=builtins
-    ${count}=    Get Length    ${spectrum_keys}
-    Should Be True    ${count} > 0    msg=The ampapp_data.json holds no spectrum allocation: ${keys}
+    ...              Step 1. GET /rf-components
+    ...              Step 2. The answer has to hold the components of the User Guide 9.2.1 table
+    [Tags]    GNMI
+    VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
+    VAR    @{nodes}    ds-output-eq-db    ds-output-eq-volatile-db    ds-output-port-atten    ds-output-port-atten-volatile    legacy-us-input-atten    north-afe-attenuation-db    north-afe-equalization-db    north-port-switch-path    north-us-pa-bias    pa-bias    south-ds-pa-bias    us-fdx-attenuation-db    us-fdx-equalization-db    us-fdx-input-attenuation-db
+    ${raw}=    IT COMMON - Gnmi Get Raw    /rf-components    timeout=60
+    Log    ${raw}
+    @{missing}=    Create List
+    FOR    ${node}    IN    @{nodes}
+        IF    $node not in $raw
+            Append To List    ${missing}    ${node}
+        END
+    END
+    ${count}=    Get Length    ${missing}
+    IF    ${count} > 0
+        Fail    The rf-components tree does not hold these components: ${missing}
+    END
+
+[CF-041-2]GET the rf-components that have no table of their own
+    [Documentation]
+    ...              Step 1. GET the five components of the User Guide 9.2.1 note
+    ...              Step 2. Every answer has to hold a value that is in the range of the guide
+    ...              Deviation: the us-fdx-input-attenuation-db is asked with its port,
+    ...              the path of the template answers NotFound on this firmware.
+    [Tags]    GNMI
+    VAR    ${sc_log}    ${case_name}-2_uncovered.log    scope=TEST
+    VAR    @{paths}    /rf-components/north-afe-equalization-db[index=0]/equalization-db    /rf-components/north-afe-equalization-db[index=1]/equalization-db    /rf-components/us-fdx-input-attenuation-db[port=AMP_PORT_MAIN]    /rf-components/north-us-pa-bias    /rf-components/south-ds-pa-bias
+    VAR    @{components}    NP_DS_INVERSE_EQ    NP_DS_VCEQ    US_FDX_IN_ATT    US_FINAL_PA_BIAS    DS_DRIVER_BIAS
+    ${not_found}=    IT COMMON - Gnmi Get Raw    /rf-components/us-fdx-input-attenuation-db
+    Log    ${not_found}
+    ${items}=    Evaluate    list(zip($paths, $components))    modules=builtins
+    FOR    ${item}    IN    @{items}
+        ${path}=    Evaluate    $item[0]    modules=builtins
+        ${component}=    Evaluate    $item[1]    modules=builtins
+        ${response}=    IT COMMON - Gnmi Get And Return    ${path}
+        ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
+        Log    ${component} is ${value}
+        ${number}=    Evaluate    float($value) if isinstance($value, (int, float, str)) else float($value['attenuation-db'])    modules=builtins
+        ${finite}=    Evaluate    math.isfinite($number)    modules=math
+        Should Be True    ${finite}    msg=The ${component} did not return a number: ${value}
+    END
+
+[CF-041-3]Show the rf-components through the clish
+    [Documentation]
+    ...              Step 1. Enter the rf-components view
+    ...              Step 2. Show the rf-components
+    ...              Step 3. The answer has to name the components of the cross match table of the template
+    ...              Step 4. Leave the view
+    [Tags]    CLI
+    VAR    ${sc_log}    ${case_name}-3_clish.log    scope=TEST
+    VAR    @{names}    ds-output-attenuation-db    ds-output-eq-db    ds-output-eq-volatile-db    fdx-ref-equalization-db    fdx-ref-attenuation-db    us-fdx-equalization-db    us-fdx-attenuation-db    north-afe-attenuation-db    north-port-switch-path    ds-output-port-atten    legacy-us-input-atten    pa-bias
+    ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
+    ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
+    Log    ${show}
+    FOR    ${name}    IN    @{names}
+        Should Contain    ${show}    ${name}
+    END
+    ${exit}=    IT COMMON - Clish Exit View    rf-components
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

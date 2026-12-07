@@ -21,7 +21,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Restore the original guardrail and signal
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_guardrail.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     ${old}=    IT COMMON - Get Cli Field    ${before}    NP Clipping Guardrail
     IT COMMON - Cli Number Should Equal    ${before}    NP Clipping Guardrail    2
     VAR    ${changed}    1

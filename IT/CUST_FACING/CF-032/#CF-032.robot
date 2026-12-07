@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: The ICS 16 dB LED
+# @comment: The functional LED state machine
 Documentation    CUST_FACING | LED Tests
-...              Turn the ICS 16 dB LED on and off with the sc_led CLI of the template (User Guide 1.3). The command prints nothing when it is accepted, so the suite checks that the CLI did not refuse the request; the LED itself is watched by eye, the template expects the second ICS LED to be on. The template gives the color of the command as orange and the color of the observation as red, the suite uses the color of the command. The manual override has no readback on this firmware, so the suite puts the LED back the way the functional state machine drives it: the ICS LEDs are off unless the ICS mode is active.
+...              Verify the functional LED state machine of the unit (the power, the boot and the CM operational states, User Guide 1.3) as opposed to the sc_led manual override of CF-028 to CF-031. The states of the LEDs are watched by eye: the DUT does not report them and the voltage of the 12V input is not part of the gNMI tree of the User Guide. What the DUT does report is the state the CM LED follows: the status of the modem and the gNMI connection. The suite checks that the modem is operational and that the gNMI server of the DUT answers: the CM LED turns solid green when the eAmp has its first gNMI connection over the HFC, and the eCM is the client of that connection.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,30 +13,30 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-032-1]Turn the ICS 16 dB LED on and off
+[CF-032-1]Read the state that the CM LED follows
     [Documentation]
-    ...              Step 1. Turn the ics_16 LED on
-    ...              Step 2. Check that the CLI accepted the command
-    ...              Step 3. Turn the ics_16 LED off again
-    ...              Step 4. Check that the CLI accepted the command
-    ...              Step 5. Put the LED back the way the functional state machine drives it
-    [Tags]    CUST_FACING    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-1_ics16.log    scope=TEST
-    TRY
-        ${on}=    IT COMMON - Run Fdx Command And Return    sc_led -l ics_16 -c orange -o on
-        Log    ${on}
-        ${on_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $on.lower()]    modules=builtins
-        ${on_count}=    Get Length    ${on_words}
-        Should Be Equal As Integers    ${on_count}    0    msg=The sc_led command did not turn the ics_16 LED on, it answered: ${on_words}. The answer of the CLI was: ${on}
-        ${off}=    IT COMMON - Run Fdx Command And Return    sc_led -l ics_16 -c orange -o off
-        Log    ${off}
-        ${off_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $off.lower()]    modules=builtins
-        ${off_count}=    Get Length    ${off_words}
-        Should Be Equal As Integers    ${off_count}    0    msg=The sc_led command did not turn the ics_16 LED off, it answered: ${off_words}. The answer of the CLI was: ${off}
-    FINALLY
-        Run Keyword And Continue On Failure    IT COMMON - Run Fdx Command And Return    sc_led -l ics_16 -c orange -o off
-        Log    The ics_16 LED is put back the way the functional state machine drives it
-    END
+    ...              Step 1. Read the firmware version that is in place
+    ...              Step 2. Read the status of the modem over SNMP
+    ...              Step 3. Read the status of the modem over the HAL
+    ...              Step 4. GET the identity of the DUT over gNMI, the gNMI connection has to answer
+    [Tags]    CLI    GNMI
+    VAR    ${sc_log}    ${case_name}-1_cm_led.log    scope=TEST
+    ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
+    ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
+    Log    The firmware in place is ${label}
+    ${snmp}=    IT COMMON - Run Linux Command And Return    sc_cli get_snmp_cm_status
+    Log    ${snmp}
+    ${state}=    IT COMMON - Get Text After Label    ${snmp}    eCM is
+    Log    The status of the modem over SNMP is ${state}
+    Should Be Equal    ${state}    OPERATIONAL    msg=The modem is not operational, so the CM LED is not in its green phase. The answer of the DUT was: ${snmp}
+    ${hal}=    IT COMMON - Run Linux Command And Return    sc_amphal_cli get_ecm_status
+    Log    ${hal}
+    Log    The status of the modem over the HAL is in the log above: the bench unit answers RangeStart here while the modem is operational, the suite reports the difference
+    ${response}=    IT COMMON - Gnmi Get And Return    amp-identification
+    ${software}=    IT COMMON - Gnmi Get Leaf Value    ${response}    amp-identification/software-version
+    Log    The gNMI server of the DUT answers with the software version ${software}
+    Should Contain    ${label}    ${software}    msg=The gNMI answer does not carry the software version of the DUT that is in place. The firmware in place is ${label}, the gNMI answer holds ${software}.
+    Log    The gNMI connection works, so the CM LED has the green phase of the state machine of User Guide 1.3
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

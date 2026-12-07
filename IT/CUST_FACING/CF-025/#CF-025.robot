@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: The downstream spectrum capture after a firmware downgrade
-Documentation    CUST_FACING | DS Output Spectrum Before and After FW Upgrade
-...              Capture the downstream spectrum with the WBFFT capture of the template after a firmware downgrade and compare it with the capture of the reference firmware (User Guide 9.5, 11). The downgrade is a step of the bench procedure, so the suite is run once after it. The gNMI tree of this image carries no wbfft data at all (GET /wbfft-capture answers NotFound and the feature wbfft-capture-v1 is only advertised in the capabilities), so the capture is taken with the CLI of the template, which writes a dump file. The four metrics of the template (total power, noise floor, linear tilt, flatness) and the deviation between the two captures are computed by the bench script from the two dump files: the format of the dump is not documented in the User Guide, so the suite does not parse it.
+# @comment: The ICS button, pressed once
+Documentation    CUST_FACING | LED Tests
+...              Press the ICS button once on the bench: 8 dB of attenuation, the mode times out after 40 minutes and the top ICS LED turns on (User Guide 1.4). The button is a physical one, so the press is a step of the bench procedure and the suite reads the state of the RF board after it. The LED itself is not readable: the DUT does not report the state of the LEDs and the sc_led CLI can only override them. The suite checks that the 8 dB of the ICS mode show up in the attenuation table of the RF board as the difference between the volatile value and the configured value of one entry.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,110 +11,41 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-${capture_before}    /mnt/nonvol_active/wbfft_capture_before_fw_upgrade.txt
-${capture_after}    /mnt/nonvol_active/wbfft_capture_after_fw_downgrade.txt
-${version_before}    /mnt/nonvol_active/wbfft_capture_before_fw_upgrade.version
-${version_after}    /mnt/nonvol_active/wbfft_capture_after_fw_downgrade.version
-${version_upgrade}    /mnt/nonvol_active/wbfft_capture_after_fw_upgrade.version
-${threshold_total_power_db}    1.0
-${threshold_noise_floor_db}    2.0
-${threshold_slope_db_per_mhz}    0.02
-${threshold_flatness_db}    3.0
+# the suite carries no variable of its own
 *** Test Cases ***
-[CF-025-1]Check the pre-check of the downgrade
+[CF-025-1]Read the state of the RF board after one press of the ICS button
     [Documentation]
-    ...              Step 1. The DS Tracker application has to be deleted before the firmware goes back to a version before Viper_LE-CAMP-00.04.004MR2 (User Guide 11, known issue DZ300-1654)
-    ...              Step 2. Read the firmware version that is in place
-    [Tags]    CUST_FACING    CLI    FILE    BENCH
-    VAR    ${sc_log}    ${case_name}-1_precheck.log    scope=TEST
-    ${app}=    IT COMMON - Run Dut Command And Return    test -d /images/ds-tracker/app && echo PRESENT || echo ABSENT
-    Log    The DS Tracker application is ${app}
-    IF    $app == 'PRESENT'
-        Skip    The DS Tracker application is still on the DUT. It has to be deleted before the downgrade (User Guide 11): rm -rf /images/ds-tracker/app/ and sync.
+    ...              Step 1. The ICS button was pressed one time on the bench, every press held for 1 second (User Guide 1.4)
+    ...              Step 2. Read the attenuation table of the RF board
+    ...              Step 3. The 8 dB of the ICS mode have to show up in the table
+    ...              Step 4. The LED of the ICS and the timeout of the mode are watched by eye
+    ...              The case is skipped when the button was not pressed on the bench: the attenuation table carries no difference then
+    [Tags]    CLI
+    VAR    ${sc_log}    ${case_name}-1_ics8.log    scope=TEST
+    ${out}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
+    Log    ${out}
+    ${names}=    Evaluate    [l.split('=> ')[1].split(' (')[0] for l in $out.splitlines() if '=> ' in l]    modules=builtins
+    ${entries}=    Get Length    ${names}
+    Should Be True    $entries > 0    msg=The attenuation table of the RF board is empty. The answer of the DUT was: ${out}
+    ${volatiles}=    IT COMMON - Get Inline Values    ${out}    volatile
+    ${configs}=    IT COMMON - Get Inline Values    ${out}    config
+    ${volatile_count}=    Get Length    ${volatiles}
+    Should Be Equal As Integers    ${volatile_count}    ${entries}    msg=The attenuation table does not carry the volatile value of every entry. The answer of the DUT was: ${out}
+    ${config_count}=    Get Length    ${configs}
+    Should Be Equal As Integers    ${config_count}    ${entries}    msg=The attenuation table does not carry the configured value of every entry. The answer of the DUT was: ${out}
+    ${offsets}=    Evaluate    [abs(float($volatiles[i].split()[0]) - float($configs[i].split()[0])) for i in range(len($volatiles))]    modules=builtins
+    ${report}=    Evaluate    ['%s: %.2f dB' % (n, o) for n, o in zip($names, $offsets)]    modules=builtins
+    Log    The difference between the volatile value and the configured value of every entry of the table: ${report}
+    ${pressed}=    Evaluate    any(o > 0.05 for o in $offsets)    modules=builtins
+    IF    not $pressed
+        Skip    The ICS button was not pressed on the bench (one time): no entry of the attenuation table carries a difference between its volatile value and its configured value. Pressing the button is a step of the bench procedure. The differences of the table are: ${report}
     END
-    ${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt
-    ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
-    Log    The firmware in place is ${label}
-
-[CF-025-2]Capture the downstream spectrum of the downgraded firmware
-    [Documentation]
-    ...              Step 1. Read the firmware version that is in place
-    ...              Step 2. Check that the firmware in place is the reference firmware again
-    ...              Step 3. Run the WBFFT capture of the template and write it to the file of the template
-    ...              Step 4. Check that the file holds a spectrum and not an error
-    ...              Step 5. Write the firmware version next to the capture
-    [Tags]    CUST_FACING    CLI    FILE    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_capture_after.log    scope=TEST
-    VAR    ${capture_file}    ${capture_after}
-    VAR    ${stamp_file}    ${version_after}
-    ${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt
-    ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
-    Log    The firmware in place is ${label}
-    ${stamp_reference}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
-    IF    $stamp_reference == 'NONE'
-        Skip    The capture of the reference firmware is not there yet: CF-024 has to run before the downgrade, so that the capture of the reference firmware exists.
+    ${hit}=    Evaluate    [n for n, o in zip($names, $offsets) if abs(o - 8.0) < 0.05]    modules=builtins
+    ${hits}=    Get Length    ${hit}
+    IF    $hits == 0
+        Fail    The ICS mode of 8.0 dB does not show up in the attenuation table of the RF board: no entry has a difference of 8.00 dB between its volatile value and its configured value, although the table carries a difference. The differences of the table are: ${report}
     END
-    ${stamp_upgrade}=    IT COMMON - Run Dut Command And Return    test -f ${version_upgrade} && cat ${version_upgrade} || echo NONE
-    IF    $stamp_upgrade == 'NONE'
-        Skip    The capture of the upgraded firmware is not there yet: CF-024 has to run before the downgrade, so that the suite can tell that the unit was upgraded.
-    END
-    IF    $stamp_upgrade == $label
-        Skip    The firmware in place is ${label}, the same version as the capture of the upgraded firmware: the downgrade was not done yet.
-    END
-    IF    $label != $stamp_reference
-        Skip    The firmware in place is ${label} and not the reference firmware ${stamp_reference}: the downgrade has to bring the unit back to the reference firmware.
-    END
-    ${capture}=    IT COMMON - Run Dut Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
-    Log    ${capture}
-    ${listing}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_file}
-    IF    'No such file' in $listing
-        Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}
-    END
-    ${size}=    IT COMMON - Wait For File On Dut    ${capture_file}    timeout=60
-    ${lines}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_file}
-    ${count}=    Evaluate    int($lines.split()[0])    modules=builtins
-    ${spectrum}=    Evaluate    int($size) > 0 and $count > 1000    modules=builtins
-    IF    not $spectrum
-        Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}
-    END
-    ${written}=    IT COMMON - Run Dut Command And Return    echo ${label} > ${stamp_file}
-    Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines
-
-[CF-025-3]Compare the capture of the reference firmware with the capture of the downgraded firmware
-    [Documentation]
-    ...              Step 1. Read the firmware version of both captures
-    ...              Step 2. Both captures have to come from the reference firmware
-    ...              Step 3. The two captures have to hold the same number of bins, so that they can be compared
-    ...              Step 4. Report the two versions, the number of bins and the deviation limits of the template
-    [Tags]    CUST_FACING    CLI    FILE    BENCH
-    VAR    ${sc_log}    ${case_name}-3_compare.log    scope=TEST
-    ${stamp_a}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
-    ${stamp_b}=    IT COMMON - Run Dut Command And Return    test -f ${version_after} && cat ${version_after} || echo NONE
-    IF    $stamp_b == 'NONE'
-        Skip    The capture of the downgraded firmware is not there yet: run this suite once more after the downgrade.
-    END
-    ${same}=    Evaluate    $stamp_a == $stamp_b    modules=builtins
-    IF    not $same
-        Fail    The capture of the downgraded firmware is of ${stamp_b} and not of the reference firmware ${stamp_a}.
-    END
-    ${listing_a}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_before}
-    IF    'No such file' in $listing_a
-        Fail    The capture of the reference firmware is not there: ${capture_before}
-    END
-    ${listing_b}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_after}
-    IF    'No such file' in $listing_b
-        Fail    The capture of the downgraded firmware is not there: ${capture_after}
-    END
-    ${lines_a}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_before}
-    ${lines_b}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_after}
-    ${bins_a}=    Evaluate    int($lines_a.split()[0])    modules=builtins
-    ${bins_b}=    Evaluate    int($lines_b.split()[0])    modules=builtins
-    Should Be Equal As Integers    ${bins_b}    ${bins_a}    msg=The two captures do not hold the same number of bins, so they cannot be compared.
-    Log    FW_A: ${stamp_a} (the reference capture)
-    Log    FW_B: ${stamp_b} (the capture after the downgrade)
-    Log    The two captures hold ${bins_a} bins each
-    Log    The deviation limits of the template: total power ${threshold_total_power_db} dB, noise floor ${threshold_noise_floor_db} dB, slope ${threshold_slope_db_per_mhz} dB/MHz, flatness ${threshold_flatness_db} dB
-    Log    The four metrics of the template and their deviation are computed by the bench script from the two dump files: ${capture_before} and ${capture_after}
+    Log    The ICS mode of 8.00 dB shows up in ${hit}
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

@@ -22,12 +22,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Restore signal, loops and simulation settings
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_simulation.log    scope=TEST
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    outputInterval
     Should Be True    int($interval) > 0
     IT ASC - All FSMs Should Have State    true
-    ${status}=    IT COMMON - Run Dut Command And Return    sc_cli asc_sim_status
+    ${status}=    IT COMMON - Run Linux Command And Return    sc_cli asc_sim_status
     IT COMMON - Cli Field Should Equal    ${status}    mode    normal
     ${trace}=    IT COMMON - Get Cli Field    ${status}    trace
     Should Be Equal    ${trace}    sp_ds=off np_ds=off np_us=off
@@ -45,12 +45,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${paths_attempted}    ${FALSE}
     TRY
         VAR    ${loops_attempted}    ${TRUE}
-        ${stop}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control stop
+        ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control stop
         Should Contain    ${stop}    set_agc_control success
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
-        ${signal}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_port_status 0
+        ${signal}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_port_status 0
         Should Contain    ${signal}    tcp    ignore_case=${TRUE}
         VAR    ${paths_attempted}    ${TRUE}
         IT ASC - Simulation Path Should Be Set    record    /tmp/asc_sim/record
@@ -60,12 +60,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT ASC - Simulation Command Should Succeed    asc_sim_trace np_ds start    asc_sim_trace np_ds start
         VAR    ${record_attempted}    ${TRUE}
         IT ASC - Simulation Command Should Succeed    asc_sim_record start    asc_sim_record start accepted
-        ${status}=    IT COMMON - Run Dut Command And Return    sc_cli asc_sim_status
+        ${status}=    IT COMMON - Run Linux Command And Return    sc_cli asc_sim_status
         IT COMMON - Cli Field Should Equal    ${status}    mode    record
         IT COMMON - Cli Field Should Equal    ${status}    record_path    /tmp/asc_sim/record
         IT COMMON - Cli Field Should Equal    ${status}    trace    sp_ds=on np_ds=on np_us=off
         IT COMMON - Cli Number Should Equal    ${status}    rounds_recorded    0
-        ${start}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start
+        ${start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Should Contain    ${start}    set_agc_control success
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    true
         ${timeout}=    Evaluate    int($interval) + 600
@@ -76,19 +76,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         VAR    ${sp_trace_attempted}    ${FALSE}
         IT ASC - Simulation Command Should Succeed    asc_sim_trace np_ds stop    asc_sim_trace np_ds stop
         VAR    ${np_trace_attempted}    ${FALSE}
-        ${status}=    IT COMMON - Run Dut Command And Return    sc_cli asc_sim_status
+        ${status}=    IT COMMON - Run Linux Command And Return    sc_cli asc_sim_status
         IT COMMON - Cli Field Should Equal    ${status}    mode    normal
         IT COMMON - Cli Field Should Equal    ${status}    trace    sp_ds=off np_ds=off np_us=off
         ${after}=    IT ASC - List Simulation Sessions
         ${confirmed_session}=    AscTransient.New Simulation Session    ${before}    ${after}
         Should Be Equal    ${session}    ${confirmed_session}
-        IT COMMON - Fdx Enter View    configure calibration    calibration
+        IT COMMON - Clish Enter View    configure calibration    calibration
         TRY
-            ${calibration}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+            ${calibration}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
             IT COMMON - Progress Line Order    ${calibration}    DS1    DS2    DS3    US1
             IT COMMON - Check Calibration Result    ${calibration}    0
         FINALLY
-            IT COMMON - Fdx Exit View    calibration
+            IT COMMON - Clish Exit View    calibration
         END
         IT ASC - Check SP DS Simulation Scenarios    ${session}
         FOR    ${scenario}    ${fsm}    ${stage}    ${gate}    ${required}    IN
@@ -122,7 +122,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END
         IF    $loops_attempted
-            ${start}=    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start
+            ${start}=    Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
             Run Keyword And Continue On Failure    Should Contain    ${start}    set_agc_control success
             Run Keyword And Continue On Failure    Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    true
         END

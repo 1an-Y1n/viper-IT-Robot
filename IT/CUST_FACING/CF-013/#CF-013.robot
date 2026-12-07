@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Configure the spectrum allocation
+# @comment: Add and remove a frequency exclusion
 Documentation    CUST_FACING | Comcast CLI
-...              Configure the spectrum allocation (the downstream, the legacy upstream and the extended upstream frequency range, the subband modes) and commit it, then check the values in the HAL and in ampapp_data.json (User Guide 3.4). The allocation is put back at the end of the case.
+...              Add a frequency exclusion and commit it, then remove it again and commit the removal, and check the values in the HAL and in ampapp_data.json (User Guide 3.4). The frequency exclusions the DUT holds are put back at the end of the case.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,158 +11,138 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-# the suite carries no variable of its own
+${exclusions}    ${NONE}
 *** Test Cases ***
-[CF-013-1]Configure the spectrum allocation and commit it
+[CF-013-1]Add a frequency exclusion and commit it
     [Documentation]
-    ...              Step 1. Enter the spectrum view and read the allocation
-    ...              Step 2. Make sure that the local configuration holds the three subbands of the template
-    ...              Step 3. Set the six frequency ranges and the mode of the three subbands
-    ...              Step 4. Add a fourth subband and remove it again, as the template asks
-    ...              Step 5. Commit the allocation and read it back
-    ...              Step 6. Check the allocation in the HAL and in ampapp_data.json
-    ...              Step 7. Put the spectrum allocation back
-    ...              Step 8. Leave the view
-    [Tags]    CUST_FACING    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-1_spectrum.log    scope=TEST
-    ${enter}=    IT COMMON - Fdx Enter View    configure spectrum    spectrum
-    ${before}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
+    ...              Step 1. Enter the spectrum view and read the frequency exclusions
+    ...              Step 2. Remove the exclusions the DUT holds, the index of an exclusion does not move
+    ...              Step 3. Add the frequency exclusion of the template and commit it
+    ...              Step 4. Check the exclusion in the clish, in the HAL and in ampapp_data.json
+    ...              Step 5. Leave the view
+    [Tags]    CLI    FILE    WRITE
+    VAR    ${sc_log}    ${case_name}-1_add.log    scope=TEST
+    ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
+    ${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     Log    ${before}
-    ${orig_ds_start}=    IT COMMON - Get Clish Field    ${before}    ds-start-freq
-    ${orig_ds_end}=    IT COMMON - Get Clish Field    ${before}    ds-end-freq
-    ${orig_us_legacy_start}=    IT COMMON - Get Clish Field    ${before}    us-legacy-start-freq
-    ${orig_us_legacy_end}=    IT COMMON - Get Clish Field    ${before}    us-legacy-end-freq
-    ${orig_us_ext_start}=    IT COMMON - Get Clish Field    ${before}    us-extended-start-freq
-    ${orig_us_ext_end}=    IT COMMON - Get Clish Field    ${before}    us-extended-end-freq
-    ${orig_subbands}=    IT COMMON - Get Count After Label    ${before}    Total subbands
-    ${orig_modes}=    Create List
-    FOR    ${index}    IN RANGE    ${orig_subbands}
-        ${mode}=    IT COMMON - Get Clish Field    ${before}    subBand:${index} mode
-        Append To List    ${orig_modes}    ${mode}
+    ${count}=    IT COMMON - Get Count After Label    ${before}    Total frequency exclusions
+    ${orig_exclusions}=    Create List
+    FOR    ${index}    IN RANGE    ${count}
+        ${start}=    IT COMMON - Get Clish Field    ${before}    Freq-Exclusion:${index} start-hz
+        ${end}=    IT COMMON - Get Clish Field    ${before}    Freq-Exclusion:${index} end-hz
+        ${ds_type}=    IT COMMON - Get Clish Field    ${before}    Freq-Exclusion:${index} ds-fe-type
+        ${us_type}=    IT COMMON - Get Clish Field    ${before}    Freq-Exclusion:${index} us-fe-type
+        ${entry}=    Create List    ${start}    ${end}    ${ds_type}    ${us_type}
+        Append To List    ${orig_exclusions}    ${entry}
     END
-    ${orig_exclusions}=    IT COMMON - Get Count After Label    ${before}    Total frequency exclusions
-    Should Be True    $orig_subbands <= 3    msg=The DUT holds ${orig_subbands} subbands; refusing to remove one.
+    ${snapshot}=    Evaluate    json.dumps($orig_exclusions)    modules=json
+    Set Suite Variable    ${exclusions}    ${snapshot}
+    FOR    ${index}    IN RANGE    ${count}
+        ${removed}=    IT COMMON - Run Clish View Command And Return    spectrum    remove freq-exclusion ${index}
+        Should Contain    ${removed}    successfully deleted frequency exclusion
+    END
+    ${empty}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
+    IT COMMON - Clish Number Should Equal    ${empty}    Total frequency exclusions    0
+    ${added}=    IT COMMON - Run Clish View Command And Return    spectrum    add freq-exclusion 150000000 200000000 PASS_OTHER INTERFERENCE
+    Should Contain    ${added}    successfully added frequency exclusion
+    ${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
+    Should Contain    ${commit}    applied local configuration
+    ${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
+    Log    ${after}
+    IT COMMON - Clish Number Should Equal    ${after}    Total frequency exclusions    1
+    IT COMMON - Clish Number Should Equal    ${after}    Freq-Exclusion:0 start-hz    150000000
+    IT COMMON - Clish Number Should Equal    ${after}    Freq-Exclusion:0 end-hz    200000000
+    ${ds_type}=    IT COMMON - Get Clish Field    ${after}    Freq-Exclusion:0 ds-fe-type
+    Should Be Equal    ${ds_type}    PASS_OTHER
+    ${us_type}=    IT COMMON - Get Clish Field    ${after}    Freq-Exclusion:0 us-fe-type
+    Should Be Equal    ${us_type}    INTERFERENCE
+    ${spectrum_hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c spectrum    timeout=60
+    Log    ${spectrum_hal}
+    ${spectrum_begin}=    Evaluate    $spectrum_hal.index('{')    modules=builtins
+    ${spectrum_end}=    Evaluate    $spectrum_hal.rindex('}')    modules=builtins
+    ${spectrum_block}=    Evaluate    $spectrum_hal[$spectrum_begin:$spectrum_end + 1]    modules=builtins
+    ${spectrum_json}=    Evaluate    json.loads($spectrum_block)    modules=json
+    ${hal_exclusions}=    IT COMMON - Get Dict Field    ${spectrum_json}    frequency_exclusion_descriptors
+    ${hal_exclusions_length}=    Get Length    ${hal_exclusions}
+    Should Be Equal As Integers    ${hal_exclusions_length}    1
+    ${hal_exclusion}=    Get From List    ${hal_exclusions}    0
+    ${hal_start}=    IT COMMON - Get Dict Field    ${hal_exclusion}    start_frequency_hz
+    Should Be Equal As Integers    ${hal_start}    150000000
+    ${hal_end}=    IT COMMON - Get Dict Field    ${hal_exclusion}    end_frequency_hz
+    Should Be Equal As Integers    ${hal_end}    200000000
+    ${hal_ds_type}=    IT COMMON - Get Dict Field    ${hal_exclusion}    downstream_exclusion_type
+    Should Be Equal    ${hal_ds_type}    PassOtherDownstream
+    ${hal_us_type}=    IT COMMON - Get Dict Field    ${hal_exclusion}    upstream_exclusion_type
+    Should Be Equal    ${hal_us_type}    UpstreamInterference
+    ${file}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/ampapp_data.json
+    ${alloc}=    IT COMMON - Get Dict Field    ${file}    spectrum_allocation
+    ${store_exclusions}=    IT COMMON - Get Dict Field    ${alloc}    frequency_exclusion_descriptors
+    ${store_exclusions_length}=    Get Length    ${store_exclusions}
+    Should Be Equal As Integers    ${store_exclusions_length}    1
+    ${store_exclusion}=    Get From List    ${store_exclusions}    0
+    ${store_start}=    IT COMMON - Get Dict Field    ${store_exclusion}    start_frequency_hz
+    Should Be Equal As Integers    ${store_start}    150000000
+    ${store_end}=    IT COMMON - Get Dict Field    ${store_exclusion}    end_frequency_hz
+    Should Be Equal As Integers    ${store_end}    200000000
+    ${store_ds_type}=    IT COMMON - Get Dict Field    ${store_exclusion}    downstream_exclusion_type
+    Should Be Equal    ${store_ds_type}    PassOtherDownstream
+    ${store_us_type}=    IT COMMON - Get Dict Field    ${store_exclusion}    upstream_exclusion_type
+    Should Be Equal    ${store_us_type}    UpstreamInterference
+    ${exit}=    IT COMMON - Clish Exit View    spectrum
+
+[CF-013-2]Remove the frequency exclusion and commit it
+    [Documentation]
+    ...              Step 1. Enter the spectrum view and check that the exclusion of the template is there
+    ...              Step 2. Remove the frequency exclusion with remove freq-exclusion 0 and commit the removal
+    ...              Step 3. Check that the exclusion is gone in the clish, in the HAL and in ampapp_data.json
+    ...              Step 4. Put the frequency exclusions the DUT held back
+    ...              Step 5. Leave the view
+    [Tags]    CLI    FILE    WRITE
+    VAR    ${sc_log}    ${case_name}-2_remove.log    scope=TEST
+    ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
+    ${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
+    Log    ${before}
+    IT COMMON - Clish Number Should Equal    ${before}    Total frequency exclusions    1
+    IT COMMON - Clish Number Should Equal    ${before}    Freq-Exclusion:0 start-hz    150000000
     TRY
-        FOR    ${index}    IN RANGE    ${orig_subbands}    3
-            ${added}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband add bidi
-            Should Contain    ${added}    successfully added mode bidi
-        END
-        ${staged}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
-        IT COMMON - Clish Number Should Equal    ${staged}    Total subbands    3
-        ${ds_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-start-freq 108000000
-        Should Contain    ${ds_start}    is set from
-        ${ds_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-end-freq 1218000000
-        Should Contain    ${ds_end}    is set from
-        ${us_legacy_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-start-freq 5000000
-        Should Contain    ${us_legacy_start}    is set from
-        ${us_legacy_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-end-freq 85000000
-        Should Contain    ${us_legacy_end}    is set from
-        ${us_ext_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-start-freq 108000000
-        Should Contain    ${us_ext_start}    is set from
-        ${us_ext_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-end-freq 396000000
-        Should Contain    ${us_ext_end}    is set from
-        ${sub0}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 0 ds
-        Should Contain    ${sub0}    is set from
-        ${sub1}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 1 ds
-        Should Contain    ${sub1}    is set from
-        ${sub2}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 2 ds
-        Should Contain    ${sub2}    is set from
-        ${add}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband add bidi
-        Should Contain    ${add}    successfully added mode bidi
-        ${remove}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband remove 3
-        Should Contain    ${remove}    successfully deleted index 3
-        ${commit}=    IT COMMON - Run Fdx View Command And Return    spectrum    commit    timeout=120
+        ${removed}=    IT COMMON - Run Clish View Command And Return    spectrum    remove freq-exclusion 0
+        Should Contain    ${removed}    successfully deleted frequency exclusion
+        ${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
         Should Contain    ${commit}    applied local configuration
-        ${after}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
+        ${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         Log    ${after}
-        IT COMMON - Clish Number Should Equal    ${after}    ds-start-freq    108000000
-        IT COMMON - Clish Number Should Equal    ${after}    ds-end-freq    1218000000
-        IT COMMON - Clish Number Should Equal    ${after}    us-legacy-start-freq    5000000
-        IT COMMON - Clish Number Should Equal    ${after}    us-legacy-end-freq    85000000
-        IT COMMON - Clish Number Should Equal    ${after}    us-extended-start-freq    108000000
-        IT COMMON - Clish Number Should Equal    ${after}    us-extended-end-freq    396000000
-        IT COMMON - Clish Number Should Equal    ${after}    Total subbands    3
-        FOR    ${index}    IN RANGE    3
-            ${mode}=    IT COMMON - Get Clish Field    ${after}    subBand:${index} mode
-            Should Be Equal    ${mode}    "ds"
-        END
-        ${spectrum_hal}=    IT COMMON - Run Dut Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c spectrum    timeout=60
+        IT COMMON - Clish Number Should Equal    ${after}    Total frequency exclusions    0
+        ${spectrum_hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c spectrum    timeout=60
         Log    ${spectrum_hal}
         ${spectrum_begin}=    Evaluate    $spectrum_hal.index('{')    modules=builtins
         ${spectrum_end}=    Evaluate    $spectrum_hal.rindex('}')    modules=builtins
-        ${spectrum_block}=    Evaluate    $spectrum_hal[$spectrum_begin + 1:$spectrum_end]    modules=builtins
+        ${spectrum_block}=    Evaluate    $spectrum_hal[$spectrum_begin:$spectrum_end + 1]    modules=builtins
         ${spectrum_json}=    Evaluate    json.loads($spectrum_block)    modules=json
-        ${hal_ds_start}=    IT COMMON - Get Dict Field    ${spectrum_json}    downstream_begin_hz
-        Should Be Equal As Integers    ${hal_ds_start}    108000000
-        ${hal_ds_end}=    IT COMMON - Get Dict Field    ${spectrum_json}    downstream_end_hz
-        Should Be Equal As Integers    ${hal_ds_end}    1218000000
-        ${hal_us_legacy_start}=    IT COMMON - Get Dict Field    ${spectrum_json}    legacy_upstream_begin_hz
-        Should Be Equal As Integers    ${hal_us_legacy_start}    5000000
-        ${hal_us_legacy_end}=    IT COMMON - Get Dict Field    ${spectrum_json}    legacy_upstream_end_hz
-        Should Be Equal As Integers    ${hal_us_legacy_end}    85000000
-        ${hal_us_ext_start}=    IT COMMON - Get Dict Field    ${spectrum_json}    extended_upstream_begin_hz
-        Should Be Equal As Integers    ${hal_us_ext_start}    108000000
-        ${hal_us_ext_end}=    IT COMMON - Get Dict Field    ${spectrum_json}    extended_upstream_end_hz
-        Should Be Equal As Integers    ${hal_us_ext_end}    396000000
-        ${hal_modes}=    IT COMMON - Get Dict Field    ${spectrum_json}    subband_modes
-        ${hal_modes_length}=    Get Length    ${hal_modes}
-        Should Be Equal As Integers    ${hal_modes_length}    3
-        FOR    ${index}    IN RANGE    3
-            ${mode}=    Get From List    ${hal_modes}    ${index}
-            Should Be Equal    ${mode}    DownstreamOnly
-        END
         ${hal_exclusions}=    IT COMMON - Get Dict Field    ${spectrum_json}    frequency_exclusion_descriptors
         ${hal_exclusions_length}=    Get Length    ${hal_exclusions}
-        Should Be Equal As Integers    ${hal_exclusions_length}    ${orig_exclusions}
+        Should Be Equal As Integers    ${hal_exclusions_length}    0
         ${file}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/ampapp_data.json
         ${alloc}=    IT COMMON - Get Dict Field    ${file}    spectrum_allocation
-        ${store_ds_start}=    IT COMMON - Get Dict Field    ${alloc}    downstream_begin_hz
-        Should Be Equal As Integers    ${store_ds_start}    108000000
-        ${store_ds_end}=    IT COMMON - Get Dict Field    ${alloc}    downstream_end_hz
-        Should Be Equal As Integers    ${store_ds_end}    1218000000
-        ${store_us_legacy_start}=    IT COMMON - Get Dict Field    ${alloc}    legacy_upstream_begin_hz
-        Should Be Equal As Integers    ${store_us_legacy_start}    5000000
-        ${store_us_legacy_end}=    IT COMMON - Get Dict Field    ${alloc}    legacy_upstream_end_hz
-        Should Be Equal As Integers    ${store_us_legacy_end}    85000000
-        ${store_us_ext_start}=    IT COMMON - Get Dict Field    ${alloc}    extended_upstream_begin_hz
-        Should Be Equal As Integers    ${store_us_ext_start}    108000000
-        ${store_us_ext_end}=    IT COMMON - Get Dict Field    ${alloc}    extended_upstream_end_hz
-        Should Be Equal As Integers    ${store_us_ext_end}    396000000
-        ${store_modes}=    IT COMMON - Get Dict Field    ${alloc}    subband_modes
-        ${store_modes_length}=    Get Length    ${store_modes}
-        Should Be Equal As Integers    ${store_modes_length}    3
-        FOR    ${index}    IN RANGE    3
-            ${mode}=    Get From List    ${store_modes}    ${index}
-            Should Be Equal    ${mode}    DownstreamOnly
-        END
         ${store_exclusions}=    IT COMMON - Get Dict Field    ${alloc}    frequency_exclusion_descriptors
         ${store_exclusions_length}=    Get Length    ${store_exclusions}
-        Should Be Equal As Integers    ${store_exclusions_length}    ${orig_exclusions}
+        Should Be Equal As Integers    ${store_exclusions_length}    0
     FINALLY
-        ${restore_ds_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-start-freq ${orig_ds_start}
-        ${restore_ds_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-end-freq ${orig_ds_end}
-        ${restore_us_legacy_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-start-freq ${orig_us_legacy_start}
-        ${restore_us_legacy_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-end-freq ${orig_us_legacy_end}
-        ${restore_us_ext_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-start-freq ${orig_us_ext_start}
-        ${restore_us_ext_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-end-freq ${orig_us_ext_end}
-        ${restored}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration
-        ${count_now}=    IT COMMON - Get Count After Label    ${restored}    Total subbands
-        ${remove_from}=    Evaluate    $count_now - 1    modules=builtins
-        ${remove_to}=    Evaluate    $orig_subbands - 1    modules=builtins
-        FOR    ${index}    IN RANGE    ${remove_from}    ${remove_to}    -1
-            ${removed}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband remove ${index}
-            Should Contain    ${removed}    successfully deleted index ${index}
+        IF    $exclusions is not None
+            ${orig_exclusions}=    Evaluate    json.loads($exclusions)    modules=json
+            ${current}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
+            ${current_count}=    IT COMMON - Get Count After Label    ${current}    Total frequency exclusions
+            FOR    ${index}    IN RANGE    ${current_count}
+                ${removed}=    IT COMMON - Run Clish View Command And Return    spectrum    remove freq-exclusion ${index}
+            END
+            FOR    ${entry}    IN    @{orig_exclusions}
+                ${added}=    IT COMMON - Run Clish View Command And Return    spectrum    add freq-exclusion ${entry}[0] ${entry}[1]    ${entry}[2] ${entry}[3]
+                Should Contain    ${added}    successfully added frequency exclusion
+            END
+            ${restore_commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
+            Should Contain    ${restore_commit}    applied local configuration
         END
-        FOR    ${index}    IN RANGE    ${orig_subbands}
-            ${mode}=    Get From List    ${orig_modes}    ${index}
-            ${mode}=    Evaluate    $mode.strip('"')    modules=builtins
-            ${set_mode}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband ${index} ${mode}
-            Should Contain    ${set_mode}    is set from
-        END
-        ${restore_commit}=    IT COMMON - Run Fdx View Command And Return    spectrum    commit    timeout=120
-        Should Contain    ${restore_commit}    applied local configuration
     END
-    ${exit}=    IT COMMON - Fdx Exit View    spectrum
+    ${exit}=    IT COMMON - Clish Exit View    spectrum
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

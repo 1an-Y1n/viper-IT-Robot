@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Enable and disable the AGC
+# @comment: The firmware upgrade
 Documentation    CUST_FACING | Sercomm CLI
-...              Verify the AGC enable and disable through set_asc_config operationMode and the AGC log output (User Guide 8.4).
+...              Upgrade the firmware through the Comcast CLI over HTTP (User Guide 11.2). The upgrade itself is a step of the bench procedure: the suite checks that the image of the release is on the server, records the version the DUT runs, upgrades it with the upgradefw command of the clish, reboots it and reads the version again: after the upgrade the DUT has to carry the release under test and not the release before it. The version before the upgrade is recorded only, it is not checked: the unit of the bench does not have to carry the release under test when the campaign starts. The alternative path of the template (the Broadcom brcmupgrade CLI) is not used: the upgrade method is not the point, any method that upgrades the unit counts, and the wrappers of this image cannot be driven the way the template does it.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,50 +13,80 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-022-1]Enable the AGC and check that it runs
+[CF-022-1]Check that the image of the release is on the firmware server
     [Documentation]
-    ...              Step 1. Set the log level of the AGC to debug
-    ...              Step 2. Read the AGC and the ASC configuration
-    ...              Step 3. Set the operation mode to FreeRun
-    ...              Step 4. Read the ASC configuration back
-    ...              Step 5. Clear the calibration required flag so that the AGC runs
-    ...              Step 6. Read the state of the four state machines
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-1_enable.log    scope=TEST
-    VAR    @{fsms}    sp_ds    np_ds    clipping    np_us
-    ${log}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l 7
-    Log    ${log}
-    ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
-    ${asc_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-    ${asc}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    Should Contain    ${asc}    operationMode = FreeRun
-    ${flag}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
-    Log    ${flag}
-    ${clear}=    IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag false
-    ${sp_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status sp_ds
-    ${np_ds}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_ds
-    ${clipping}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status clipping
-    ${np_us}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_us
-    FOR    ${fsm}    IN    @{fsms}
-        ${state}=    IT COMMON - Get Cli Field    ${${fsm}}    enabled
-        Log    ${state}
-    END
+    ...              Step 1. Ask the server for the image of the release under test
+    ...              Step 2. The server has to answer with the image, the DUT pulls it over HTTP
+    [Tags]    FILE    BENCH
+    VAR    ${sc_log}    ${case_name}-1_image.log    scope=TEST
+    ${head}=    IT COMMON - Firmware Image Should Be On Server    ${FW_IMAGE_NEW}
+    Log    ${head}
 
-[CF-022-2]Disable the AGC and check that it is refused to start
+[CF-022-2]Upgrade the firmware over HTTP and check the version after the reboot
     [Documentation]
-    ...              Step 1. Set the operation mode to Disable
-    ...              Step 2. Try to start the AGC control, it has to be refused
-    ...              Step 3. Set the log level of the AGC back to info
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_disable.log    scope=TEST
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
-    ${asc}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
-    Should Contain    ${asc}    operationMode = Disable
-    ${start}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start
-    Log    ${start}
-    Should Not Contain    ${start}    Success
-    ${log}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l 6
+    ...              Step 1. Run the upgradefw command of the clish with the firmware server and the image of the release
+    ...              Step 2. The DUT downloads the image over HTTP and writes it to flash; the command answers Successfully upgraded the image
+    ...              Step 3. Reboot the DUT with the reset command of the clish and wait until it comes back, the boot id has to change
+    ...              Step 4. Read /sc_versions.txt and show version again: the version has to be the one of the release under test and not the one of the release before it
+    ...              The version the DUT runs before the upgrade is recorded in the log only, it is not checked
+    [Tags]    CLI    FILE    WRITE    BENCH
+    VAR    ${sc_log}    ${case_name}-2_upgrade.log    scope=TEST
+    VAR    ${image}    ${FW_IMAGE_NEW}
+    VAR    ${old_image}    ${FW_IMAGE_OLD}
+    ${file_before}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
+    Log    The version of the DUT before the upgrade: ${file_before}
+    ${clish_before}=    IT COMMON - Run Clish Command And Return    show version
+    Log    ${clish_before}
+    ${upgrade}=    IT COMMON - Run Clish Command And Return    upgradefw ${FW_SERVER} ${FW_IMAGE_NEW}    timeout=1800
+    Log    ${upgrade}
+    Should Contain    ${upgrade}    Successfully upgraded the image
+    ${path_back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
+    Log    The management path of the DUT was back after ${path_back} seconds
+    ${boot_before}=    Set Variable    ${EMPTY}
+    ${attempt}=    Evaluate    0    modules=builtins
+    WHILE    $attempt < 5 and $boot_before == ''
+        ${attempt}=    Evaluate    $attempt + 1    modules=builtins
+        TRY
+            ${boot}=    IT COMMON - Run Linux Command And Return Marked    cat /proc/sys/kernel/random/boot_id
+            ${boot_before}=    Evaluate    $boot.strip()    modules=builtins
+        EXCEPT    AS    ${reason}
+            Log    The boot id of the DUT did not come back (attempt ${attempt}): ${reason}
+            IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
+        END
+    END
+    Should Match Regexp    ${boot_before}    ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
+    IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
+    ${start}=    Evaluate    time.monotonic()    modules=time
+    ${rebooted}=    Evaluate    False    modules=builtins
+    WHILE    time.monotonic() - $start < 900
+        TRY
+            ${boot_now}=    IT COMMON - Run Linux Command And Return Marked    cat /proc/sys/kernel/random/boot_id
+            ${rebooted}=    Evaluate    $boot_now.strip() != $boot_before.strip()    modules=builtins
+        EXCEPT
+            Log    The DUT does not answer yet
+        END
+        IF    $rebooted
+            BREAK
+        END
+        TRY
+            IT COMMON - Wait For Dut To Come Back    timeout=60    interval=5
+        EXCEPT
+            Log    The DUT is not back yet
+        END
+        Sleep    10
+    END
+    Should Be True    ${rebooted}    msg=The DUT has not rebooted, the boot id is still ${boot_before}.
+    ${version}=    Evaluate    $image.split('-')[2]    modules=builtins
+    ${old_version}=    Evaluate    $old_image.split('-')[2]    modules=builtins
+    ${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
+    Log    ${file}
+    Should Contain    ${file}    SW_VERSION=${version}
+    Should Contain    ${file}    IMAGE_NAME=Viper_LE-CAMP-${version}
+    Should Not Contain    ${file}    SW_VERSION=${old_version}
+    ${clish}=    IT COMMON - Run Clish Command And Return    show version
+    Log    ${clish}
+    Should Contain    ${clish}    ${version}
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

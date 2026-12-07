@@ -23,23 +23,23 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_agc_config.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
-    ${pab}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status
+    ${pab}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
     IT COMMON - Cli Field Should Equal    ${pab}    Completed    Yes
-    ${calib}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag
+    ${calib}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
     Should Contain    ${calib}    flag: false
-    ${cm}=    IT COMMON - Run Dut Command And Return    sc_cli get_snmp_cm_status
+    ${cm}=    IT COMMON - Run Linux Command And Return    sc_cli get_snmp_cm_status
     Should Contain    ${cm}    eCM is OPERATIONAL
-    ${fsm}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status np_us
+    ${fsm}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_fsm_status np_us
     IT COMMON - Cli Field Should Equal    ${fsm}    fsm    NpUs
     IT COMMON - Cli Field Should Equal    ${fsm}    enabled    true
     IT COMMON - Cli Field Should Equal    ${fsm}    running_status    Idle
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     Log    ${before}
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
-    ${factory_json}=    IT COMMON - Run Dut Root Command And Return    jq -Mce '[.. | objects | select(has("legacy_flag") and has("track_ecm_flag"))] | select(length == 1) | .[0] | {legacy_flag,track_ecm_flag}' /card0/amp/agc_data.json.default
+    ${factory_json}=    IT COMMON - Run Linux Command And Return Marked    jq -Mce '[.. | objects | select(has("legacy_flag") and has("track_ecm_flag"))] | select(length == 1) | .[0] | {legacy_flag,track_ecm_flag}' /card0/amp/agc_data.json.default
     ${factory}=    Evaluate    json.loads($factory_json)    modules=json
     ${factory_legacy_value}=    Get From Dictionary    ${factory}    legacy_flag
     ${factory_track_value}=    Get From Dictionary    ${factory}    track_ecm_flag
@@ -48,14 +48,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${factory_reset_started}=    Set Variable    ${False}
     TRY
         ${factory_reset_started}=    Set Variable    ${True}
-        ${debug}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l 7
-        ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+        ${debug}=    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l 7
+        ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
         ${debug_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
         Run Keyword And Continue On Failure    Should Start With    ${debug_level}    DEBUG
         ${cursor}=    IT COMMON - Read Journal Cursor
-        ${legacy_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 3 1
+        ${legacy_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_config 3 1
         Run Keyword And Continue On Failure    Should Contain    ${legacy_set}    set_agc_config...success
-        ${ecm_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 8 1
+        ${ecm_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_config 8 1
         Run Keyword And Continue On Failure    Should Contain    ${ecm_set}    set_agc_config...success
         ${agc_fields}=    Create List    Legacy enable=true    Track eCM power enable=true
         ${read_status}    ${after}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Cli Fields    sc_cli get_agc_config    ${agc_fields}    timeout=120    interval=5
@@ -70,7 +70,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Log    ${adjust_log}
         END
         ${boot_id}=    IT ASC - Get DUT Boot ID
-        Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset
+        Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
         Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
         ${reboot_status}    ${after_reboot}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Cli Fields    sc_cli get_agc_config    ${agc_fields}    timeout=120    interval=5
         Run Keyword And Continue On Failure    Should Be Equal    ${reboot_status}    PASS    msg=AGC flags did not persist across reboot: ${after_reboot}
@@ -81,7 +81,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IF    $factory_reset_started
             Wait Until Keyword Succeeds    900s    10s    IT COMMON - Wait For Dut To Come Back    timeout=20    interval=5
             ${factory_boot_id}=    IT ASC - Get DUT Boot ID
-            Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    restore factory config    timeout=30
+            Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
             Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${factory_boot_id}
             ${factory_fields}=    Create List    Legacy enable=${factory_legacy}    Track eCM power enable=${factory_track}
             ${factory_status}    ${factory_after}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Cli Fields    sc_cli get_agc_config    ${factory_fields}    timeout=120    interval=5
@@ -89,8 +89,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             IF    $factory_status == 'PASS'
                 Log    ${factory_after}
             END
-            ${restore_log}=    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l ${level_number}
-            ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+            ${restore_log}=    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l ${level_number}
+            ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
             ${restored_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
             Run Keyword And Continue On Failure    Should Start With    ${restored_level}    ${level}
         END

@@ -48,7 +48,7 @@ ${restore_payload}    ${EMPTY}
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'pabRetryInterval']}}    60
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rpdPwrdThreshold']}}    -27.78
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'outlierThreshold']}}    6.00
-    ${cli}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_config
+    ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config
     IT COMMON - Cli Number Should Equal    ${cli}    rx adc lna gain    2.74
     IT COMMON - Cli Number Should Equal    ${cli}    target tcp    36.00
     IT COMMON - Cli Number Should Equal    ${cli}    RPD power threshold    -27.78

@@ -21,16 +21,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Run show again, the snapshot has to be cleared
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_reset.log    scope=TEST
-    ${set_asc}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config inputInterval 300
-    ${set_agc}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_config 1 0.5
-    ${reset}=    IT COMMON - Run Dut Command And Return    sc_cli reset_agc
+    ${set_asc}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config inputInterval 300
+    ${set_agc}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_config 1 0.5
+    ${reset}=    IT COMMON - Run Linux Command And Return    sc_cli reset_agc
     Log    ${reset}
     Should Contain    ${reset}    calibration snapshot cleared
-    ${asc}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${asc}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     Log    ${asc}
-    ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     Log    ${agc}
-    ${show}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${show}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     Log    ${show}
 *** Keywords ***
 Suite Initialization
@@ -43,6 +43,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

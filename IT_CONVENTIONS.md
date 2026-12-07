@@ -46,7 +46,7 @@ configuration`. The number is the step order inside the test item, so a reader
 can follow the template's procedure step by step.
 
 Every test case carries `[Tags]`. The first tag is the sheet name (`PAB`,
-`ALIGNMENT`, `ASC`, `CUST_FACING`, `CHANGELIST`), then the area (`CLI`,
+`ALIGNMENT`, `ASC`, `CUST_FACING`), then the area (`CLI`,
 `GNMI`, `GRPC`, `FILE`), then `WRITE` when the case changes the state of the
 DUT.
 
@@ -122,6 +122,68 @@ An `IF` condition is evaluated as a Python expression, so:
 `$name` hands the value over as an object, `${name}` hands it over as text.
 The bare `$` form is the one to use in a condition.
 
+### A `$name` inside quotes is not replaced
+
+`Evaluate` and `IF` replace `$name` only when the variable stands alone in the
+expression. Inside a quoted string the single-dollar form stays **literal**,
+so the expression compares the text `$name` itself; the braced `${name}` form
+is replaced everywhere:
+
+```robotframework
+${child}=    Evaluate    "$path" + "." + "$key"    # "$path" stays literal
+${child}=    Evaluate    "${path}" + "." + "${key}"    # replaced
+IF    "$ftype" == "dict"    # $ftype stays literal, the branch is never taken
+IF    "${ftype}" == "dict"    # replaced
+```
+
+Measured on CF-014 (2026-12-02): `IT COMMON - Dicts Should Match Numerically`
+first reported every failure at the literal path `$path.$key` and took the
+wrong branch, because the variables inside the quotes were never replaced. The
+bare form is fine outside quotes (`$expected.keys()`, `$field not in $data`).
+
+### A `$name` is not resolved inside a generator expression
+
+A generator expression or a comprehension is a scope of its own, and `Evaluate`
+does not replace `$name` inside one: `Robot Framework variable '$label' is
+used in a scope where it cannot be seen`. Outside of a comprehension `$name`
+works as usual, also for a variable that was set inside the body of a `FOR` or
+a `WHILE` loop. So a comprehension is written with the braced `${name}` form,
+or it is avoided:
+
+```robotframework
+${line}=    Evaluate    next((l for l in $lines if l.split()[0] == '${label}'), '')    # works
+${line}=    Evaluate    next((l for l in $lines if l.split()[0] == $label), '')    # fails
+${ok}=    Evaluate    $ok_1 and $ok_2 and $ok_3    # works, no comprehension
+${ok}=    Evaluate    all(x for x in $flags)    # fails
+```
+
+Measured on CF-015 and CF-056 (2026-12-07): the read-back of the restore of
+CF-015 compared the label of the loop with `$label` and failed; CF-056 polled
+`all($stages[s].get('last-stage-status') for s in [...])` and
+`all(('Cached DS telemetry stage:%s' % s) in $syslog for s in [...])` and both
+failed with the same message. The braced form is replaced with the text of the
+value, so a string needs its quotes (`float('${original}')`) and an item of a
+variable cannot be read with `${var}[key]` (Robot reads that as its own item
+access).
+
+### An empty list default is not `@EMPTY`
+
+`[Arguments]    ${items}=@EMPTY` hands the keyword a value that a
+`FOR    ${item}    IN    @{items}` loop refuses (`Value of variable
+'@{items}' is not list or list-like`). The default of a scalar argument has
+to be `${EMPTY}` and the keyword has to normalize the value before the loop:
+
+```robotframework
+[Arguments]    ${items}=${EMPTY}
+${items}=    Evaluate    $items if isinstance($items, list) else []    modules=builtins
+FOR    ${item}    IN    @{items}
+```
+
+Measured on CF-036 (2026-12-02): `IT COMMON - Gnmi Set And Return` grew an
+optional `${deletes}` argument with an `@EMPTY` default, and every call that
+did not pass `deletes` failed in the loop, whether or not the SET itself was
+fine.
+
 ### A variable is not a list just because it has commas
 
 `VAR    ${x}    a, b, c` makes the **string** `a, b, c`, and
@@ -141,6 +203,21 @@ the sigil of the name carries the kind of the variable:
 @{names}    stage-1    stage-2    stage-3
 &{config}    key=value    other=thing
 ```
+
+### A list in a FOR loop is taken apart by `@`, not `${}`
+
+`FOR    ${item}    IN    ${items}` runs **once**, with the whole list as the
+item. The loop takes the list apart only when it is named with `@`:
+
+```robotframework
+FOR    ${stage}    IN    @{stage_values}    # iterates the items
+FOR    ${stage}    IN    ${stage_values}    # one run, ${stage} is the whole list
+```
+
+Measured on CF-052: the four list-valued containers
+(`ds-monitor-stage-status`, `segments`, `ec-convergence`, `ec-measurement`)
+all failed on the first iteration until their `IN ${list}` became
+`IN @{list}`.
 
 ### A bare variable is never the value of an assignment
 
@@ -180,9 +257,9 @@ a shared bench can leave it out:
 
 | Session | Keyword | What runs there |
 | --- | --- | --- |
-| linux shell | `IT COMMON - Run Dut Command And Return` | `sc_cli`, `sc_rfboard_cli`, `sc_amphal_cli`, `sc_msc_cli` |
-| clish | `IT COMMON - Run Fdx Command And Return` | the clish command tree |
-| exec channel | `IT COMMON - Run Dut Exec Command And Return` | `gnmic` and `grpcurl` against the DUT's own loopback servers |
+| linux shell | `IT COMMON - Run Linux Command And Return` | `sc_cli`, `sc_rfboard_cli`, `sc_amphal_cli`, `sc_msc_cli` |
+| clish | `IT COMMON - Run Clish Command And Return` | the clish command tree |
+| exec channel | `IT COMMON - Run Exec Command And Return` | `gnmic` and `grpcurl` against the DUT's own loopback servers |
 
 The gNMI and gRPC servers listen on the DUT's loopback, and `gnmic` / `grpcurl`
 run on the DUT as well, so the target address is always `127.0.0.1`.
@@ -202,7 +279,66 @@ writes a gNMI call by hand has to follow them:
   the command in `sh -c "..."`, so the quotes of a JSON payload end the
   wrapper and the shell hands a broken JSON to the program. The gRPC calls
   carry a JSON payload, so they go over the ROOT session
-  (`IT COMMON - Run Dut Root Command And Return`), which is a real bash.
+  (`IT COMMON - Run Linux Command And Return Marked`), which is a real bash.
+
+### A reset is asynchronous: "the DUT is there" does not mean "the DUT rebooted"
+
+The `reset` of the clish answers with the gNMI update of the reset control and
+the unit goes down a moment later. A wait that asks the DUT whether it is
+there is therefore answered while the unit is still up and on its way down.
+
+So a case that reboots the DUT does not check the reboot by asking the DUT
+whether it answers. It reads the **age of the system** before the reset and
+waits until it can be read again and it is **smaller**:
+
+```
+${before}=    IT COMMON - Get Dut Uptime Seconds
+Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
+${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200
+IT COMMON - Wait For Dut To Come Back    timeout=900
+```
+
+The second wait is still needed: it proves that the AMP services are up again
+and not only that the SSH service answers.
+
+### The management path of the DUT is the eCM, and a session that is open proves nothing
+
+The DUT is reached through the interface of the eCM (the cable modem), so the
+management path of the DUT **is** the eCM. When the eCM ranges again — a PAB
+FreeRun round, a reboot, a calibration reset — the management path goes down
+and the SSH sessions go with it.
+
+The sessions do not notice it right away. The transport of a session the DUT
+dropped stays open while nothing comes back, so:
+
+- a command that follows is written into a channel that nobody reads and it
+  runs into its timeout;
+- the **next** command reads the leftovers of the one before it, so the
+  answers of the suite are shifted by one command;
+- and every command after that times out as well, so one command the DUT did
+  not answer takes the whole rest of the test item with it.
+
+Two rules follow, and both are in the common keywords now:
+
+- **After a command that changes the state of the DUT** (a FreeRun, a
+  calibration reset, a write on the RF board) wait for the DUT to answer
+  again before the next command: `IT COMMON - Wait For Dut Management Path To
+  Come Back`. It rebuilds the three sessions and then **asks the DUT
+  something**, because a session that is open proves nothing — the DUT takes
+  the connection a moment before it goes down, and the reset of the clish is
+  asynchronous for the same reason.
+- **A command that times out rebuilds the session** (the library does it), so
+  the next command starts with a clean buffer and does not read the leftovers
+  of the one before it. The command itself is not sent again: it has already
+  failed, and a command that changes the state of the DUT must not run twice.
+  A command that only reads may be sent again, and the ones that restore a
+  value after a write are sent with `Run Keyword And Ignore Error`, because
+  the read back after them is the proof that the write went through.
+
+The DUT also stops taking connections for **about 100 seconds** when the AMP
+updates the coefficients of the line equalizer ("Update gradually the DS
+north line EQ coefficients table" in its journal). The connect therefore waits
+for the DUT instead of giving up after the timeout of the setting.
 
 ## Where the logs go
 

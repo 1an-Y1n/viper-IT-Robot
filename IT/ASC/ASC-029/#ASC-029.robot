@@ -20,16 +20,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Restore the original mode
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_modes.log    scope=TEST
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     TRY
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
         Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    TRACKING
         FOR    ${number}    ${name}    ${state}    IN
         ...    0    Disable    OFF
         ...    2    Monitor    OFF
         ...    1    FreeRun    TRACKING
-            IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode ${number}
+            IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode ${number}
             IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_config    operationMode    ${name}    timeout=120    interval=5
             Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    ${state}
         END
@@ -46,23 +46,23 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Restore the original mode
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_adu.log    scope=TEST
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
-    ${snapshot}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
     VAR    ${external_attempted}    ${FALSE}
     TRY
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    Disable
         Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    OFF
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 2
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 2
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    Monitor
         Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    OFF
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
         Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    TRACKING
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle

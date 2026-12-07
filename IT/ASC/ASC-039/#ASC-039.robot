@@ -19,8 +19,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Read the ASC configuration
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_disable.log    scope=TEST
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     Log    ${config}
     Should Contain    ${config}    operationMode = Disable
 
@@ -30,7 +30,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Check that the calibration succeeded
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-2_baseline.log    scope=TEST
-    ${calib}=    IT COMMON - Run Dut Command Until Not Refused    sc_cli calib_us_legacy    Failed to request ALN control from MSC    timeout=600    interval=15    cmd_timeout=120
+    ${calib}=    IT COMMON - Run Linux Command Until Not Refused    sc_cli calib_us_legacy    Failed to request ALN control from MSC    timeout=600    interval=15    cmd_timeout=120
     Log    ${calib}
     Should Contain    ${calib}    success
 
@@ -40,8 +40,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Read the ASC configuration
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-3_enable.log    scope=TEST
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     Log    ${config}
     Should Contain    ${config}    operationMode = FreeRun
 *** Keywords ***
@@ -55,6 +55,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

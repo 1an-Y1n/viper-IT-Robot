@@ -5,7 +5,7 @@ A campaign runs against two firmware images:
 | Image | What it is | Where it is declared |
 |------|------------|---------------------|
 | the new release | the image that is under test | `${FW_IMAGE_NEW}` in `variables/fw_variables.robot` |
-| the previous release | the image the new one is compared with (CF-024, CF-025) | `${FW_IMAGE_OLD}` in the same file |
+| the previous release | the image the new one is compared with (CF-023, CF-024) | `${FW_IMAGE_OLD}` in the same file |
 
 ## The images are not in this repository
 

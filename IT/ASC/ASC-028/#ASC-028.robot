@@ -22,7 +22,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Restore the original mode and control state
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_control.log    scope=TEST
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     Should Be Equal    ${mode}    FreeRun    msg=This test requires FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
@@ -33,7 +33,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Wait Until Keyword Succeeds    600s    1s    IT ASC - NP DS Should Be Running
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${stop_attempted}    ${TRUE}
-        ${stop}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control stop
+        ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control stop
         Should Contain    ${stop}    set_agc_control success
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
@@ -43,22 +43,22 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             IT ASC - All FSMs Should Have State    false    ${TRUE}
             Sleep    5s
         END
-        ${start}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start
+        ${start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Should Contain    ${start}    set_agc_control success
         VAR    ${stop_attempted}    ${FALSE}
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    true
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Control loops starting    timeout=30    interval=2
         Wait Until Keyword Succeeds    600s    1s    IT ASC - NP DS Should Be Running
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
-        ${disabled_stop}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control stop
+        ${disabled_stop}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control stop
         Should Contain    ${disabled_stop}    set_agc_control failed
-        ${disabled_start}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start
+        ${disabled_start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Should Contain    ${disabled_start}    set_agc_control failed
     FINALLY
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
         IF    $stop_attempted
-            ${restore}=    Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start
+            ${restore}=    Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
             Run Keyword And Continue On Failure    Should Contain    ${restore}    set_agc_control success
         END
         Run Keyword And Continue On Failure    Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    true

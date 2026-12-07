@@ -20,11 +20,60 @@
 # ("[ ]*" for blanks, "[0-9]+" for digits) or double the backslash
 # ("\\s" reaches Python as "\s").
 #
-# The DUT side of the automation:
-#   - SSH_IT_ROOT   the linux shell of the eAMP, where sc_cli and friends live
-#   - SSH_IT        the clish shell (FDX-AMP>$), for the clish commands
-#   - GNMI_IT       a non interactive exec channel on the DUT, used to run
-#                   gnmic and grpcurl against the DUT's own loopback servers
+# The DUT side of the automation
+# ---------------------------------------------------------------------------
+# There are three ways into the DUT and every keyword below uses exactly one
+# of them. Which one is decided by the name of the keyword, so a reader does
+# not have to open the library to find out.
+#
+# clish (the FDX-AMP CLI)
+#     The login shell of the DUT. Its prompt is "FDX-AMP>$", the prompt of a
+#     view of it is "FDX-AMP(<view>)>$". It is a Cisco like shell and the
+#     command tree of the product lives in it: show, configure, mgmtip and the
+#     rest. The Broadcom HAL is reached from here too, with "debug hal".
+#     The library alias is SSH_IT.
+#
+# linux shell (bash)
+#     Reached from the clish with "debug shell". Its prompt is "bash-3.2#".
+#     The sc_cli, sc_rfboard_cli, sc_amphal_cli and sc_msc_cli families live
+#     here, and it is also where the files of the DUT are read and written.
+#     The library alias is SSH_IT_ROOT.
+#
+# exec (no shell session)
+#     A non interactive channel: one command, one channel, the command is run
+#     by the login shell of the DUT and the channel is closed when it ends.
+#     gnmic and grpcurl are run here, against the loopback gNMI and gRPC
+#     servers of the DUT. The library alias is GNMI_IT.
+#
+# Which keyword uses which channel:
+#
+#   clish        Run Clish Command And Return           Run Clish Command And Return Raw
+#                Run Clish Command And Return Buffer    Run Clish View Command And Return
+#                Clish Enter View                       Clish Exit View
+#                Run Hal Command And Return    (the HAL is reached from the clish)
+#
+#   linux shell  Run Linux Command And Return           Run Linux Command And Return Raw
+#                Run Linux Command And Return Marked    Run Linux Command And Return Marked Buffer
+#                Write Sanity Fix Script On Dut   (a file of the robot is written there)
+#
+#   exec         Run Exec Command And Return
+#
+# The names that carry "Dut" without a channel word ("Wait For Dut Cli Field",
+# "Get Dut Uptime Seconds", "Dut Command Should Succeed") name the device, not
+# a channel. The ones that carry a channel word say where the command goes.
+#
+# Two facts about the clish decide the rest:
+#
+#   - the command is echoed back and the prompt comes after the output, so
+#     both ends have to be cut out of the buffer (IT COMMON - Strip Command
+#     Echo). The exec channel gives a clean output and does not.
+#   - the login shell of the DUT is the clish, and the clish wraps a command
+#     that comes in over a non interactive channel in "sh -c \"...\"". The
+#     buffer of that wrapper is fixed, so a command longer than
+#     ${IT_EXEC_MAX_LEN} characters is cut, and a double quote of the command
+#     ends the wrapper, so a payload that carries one (the JSON of a gRPC
+#     call) is cut apart. The ROOT session is a real bash and takes the whole
+#     line, so a long command and a payload with quotes go there.
 # ---------------------------------------------------------------------------
 Library    OperatingSystem
 Library    String
@@ -66,7 +115,7 @@ ${IT_EXEC_MAX_LEN}    220
 # ---------------------------------------------------------------------------
 # Running commands on the DUT
 # ---------------------------------------------------------------------------
-IT COMMON - Run Dut Command And Return
+IT COMMON - Run Linux Command And Return
     [Documentation]    Run a command on the DUT's linux shell and return its output.
 
     ...              The command is sent through the ROOT level SSH session, so it
@@ -87,7 +136,7 @@ IT COMMON - Run Dut Command And Return
     ${text}=    IT COMMON - Strip Command Echo    ${buffer}    ${cmd}
     RETURN    ${text}
 
-IT COMMON - Run Fdx Command And Return
+IT COMMON - Run Clish Command And Return
     [Documentation]    Run a clish command on the DUT and return its output.
 
     ...              The clish shell is the FDX level session, its prompt is
@@ -115,7 +164,7 @@ IT COMMON - Run Fdx Command And Return
     ${text}=    IT COMMON - Strip Command Echo    ${buffer}    ${cmd}
     RETURN    ${text}
 
-IT COMMON - Run Dut Hal Command And Return
+IT COMMON - Run Hal Command And Return
     [Documentation]    Run a command in the Broadcom HAL of the DUT and return its output.
 
     ...              The HAL is not a program of its own on the DUT: it is the
@@ -143,7 +192,7 @@ IT COMMON - Run Dut Hal Command And Return
     ${text}=    IT COMMON - Strip Command Echo    ${buffer}    ${cmd}
     RETURN    ${text}
 
-IT COMMON - Fdx Enter View
+IT COMMON - Clish Enter View
     [Documentation]    Enter a clish view, e.g. the calibration view.
 
     ...              The command that enters the view answers with the prompt
@@ -158,17 +207,17 @@ IT COMMON - Fdx Enter View
 
     [Arguments]    ${command}    ${view}    ${timeout}=15    ${log_name}=${sc_log}
     ${prompt}=    Catenate    SEPARATOR=    FDX-AMP(    ${view}    )>$
-    ${text}=    IT COMMON - Run Fdx Command And Return    ${command}    ${timeout}    ${log_name}    ${prompt}
+    ${text}=    IT COMMON - Run Clish Command And Return    ${command}    ${timeout}    ${log_name}    ${prompt}
     RETURN    ${text}
 
-IT COMMON - Fdx Exit View
+IT COMMON - Clish Exit View
     [Documentation]    Leave the clish view and go back to the top level.
 
     [Arguments]    ${view}    ${timeout}=15    ${log_name}=${sc_log}
-    ${text}=    IT COMMON - Run Fdx Command And Return    exit    ${timeout}    ${log_name}    FDX-AMP>$
+    ${text}=    IT COMMON - Run Clish Command And Return    exit    ${timeout}    ${log_name}    FDX-AMP>$
     RETURN    ${text}
 
-IT COMMON - Run Fdx View Command And Return
+IT COMMON - Run Clish View Command And Return
     [Documentation]    Run a command inside a clish view, e.g. the calibration view.
 
     ...              ${view} is the name of the view as it shows up in the
@@ -178,10 +227,10 @@ IT COMMON - Run Fdx View Command And Return
 
     [Arguments]    ${view}    ${cmd}    ${timeout}=15    ${log_name}=${sc_log}
     ${prompt}=    Catenate    SEPARATOR=    FDX-AMP(    ${view}    )>$
-    ${text}=    IT COMMON - Run Fdx Command And Return    ${cmd}    ${timeout}    ${log_name}    ${prompt}
+    ${text}=    IT COMMON - Run Clish Command And Return    ${cmd}    ${timeout}    ${log_name}    ${prompt}
     RETURN    ${text}
 
-IT COMMON - Run Dut Exec Command And Return
+IT COMMON - Run Exec Command And Return
     [Documentation]    Run a command through the non interactive gNMI session.
 
     ...              ViperGnmi opens an exec channel, so whatever is sent lands
@@ -199,7 +248,7 @@ IT COMMON - Run Dut Exec Command And Return
     ${full}=    Catenate    ${cmd}    2>&1
     ${length}=    Get Length    ${full}
     IF    $length > ${IT_EXEC_MAX_LEN}
-        ${raw}=    IT COMMON - Run Dut Long Command And Return    ${full}    ${timeout}    ${log_name}
+        ${raw}=    IT COMMON - Run Linux Command And Return Marked    ${full}    ${timeout}    ${log_name}
     ELSE
         IF    $log_name is None or $log_name == ''
             ${raw}=    GNMI_IT.Raw And Return    ${full}    resp_timeout=${timeout}
@@ -209,7 +258,7 @@ IT COMMON - Run Dut Exec Command And Return
     END
     RETURN    ${raw}
 
-IT COMMON - Run Dut Root Command And Return
+IT COMMON - Run Linux Command And Return Marked
     [Documentation]    Run a command on the linux shell of the DUT.
 
     ...              The login shell of the DUT is clish and it hands a
@@ -241,7 +290,7 @@ IT COMMON - Run Dut Root Command And Return
     ${body}=    Evaluate    $parts[-1].split('IT_END')[0]    modules=builtins
     RETURN    ${body}
 
-IT COMMON - Run Dut Root Command And Return Buffer
+IT COMMON - Run Linux Command And Return Marked Buffer
     [Documentation]    Run a command on the linux shell and return what came
     ...              back, even when the prompt did not come in time.
 
@@ -263,17 +312,7 @@ IT COMMON - Run Dut Root Command And Return Buffer
     ${body}=    Evaluate    $parts[-1].split('IT_END')[0]    modules=builtins
     RETURN    ${body}
 
-IT COMMON - Run Dut Long Command And Return
-    [Documentation]    Run a command that is too long for the exec channel.
-
-    ...              See IT COMMON - Run Dut Root Command And Return, the
-    ...              command goes over the ROOT session of the DUT.
-
-    [Arguments]    ${cmd}    ${timeout}=15    ${log_name}=${sc_log}
-    ${text}=    IT COMMON - Run Dut Root Command And Return    ${cmd}    ${timeout}    ${log_name}
-    RETURN    ${text}
-
-IT COMMON - Run Dut Command And Return Raw
+IT COMMON - Run Linux Command And Return Raw
     [Documentation]    Run a command on the DUT and return the raw buffer.
 
     ...              The raw buffer carries the echoed command and the prompt,
@@ -288,7 +327,7 @@ IT COMMON - Run Dut Command And Return Raw
     END
     RETURN    ${buffer}
 
-IT COMMON - Run Fdx Command And Return Raw
+IT COMMON - Run Clish Command And Return Raw
     [Documentation]    Run a clish command on the DUT and return the raw buffer.
 
     [Arguments]    ${cmd}    ${timeout}=15    ${log_name}=${sc_log}    ${prompt}=${NONE}
@@ -317,9 +356,23 @@ IT COMMON - Get Dut Uptime Seconds
     ...              keeps counting.
 
     [Arguments]    ${timeout}=15
-    ${buffer}=    IT COMMON - Run Dut Root Command And Return    cat /proc/uptime    ${timeout}
+    ${buffer}=    IT COMMON - Run Linux Command And Return Marked    cat /proc/uptime    ${timeout}
     ${seconds}=    Evaluate    float($buffer.split()[0])    modules=builtins
     RETURN    ${seconds}
+
+IT COMMON - Get DUT Boot ID
+    [Documentation]    Return the boot id of the running system.
+
+    ...              /proc/sys/kernel/random/boot_id holds a UUID that the
+    ...              kernel generates at every boot. It is a stronger proof
+    ...              of a reboot than the age of the system: the id does not
+    ...              depend on how long the unit took to answer after the
+    ...              reboot, so a slow return does not fool the wait.
+
+    ${out}=    IT COMMON - Run Linux Command And Return Marked    cat /proc/sys/kernel/random/boot_id
+    ${boot_id}=    Evaluate    $out.strip()
+    Should Match Regexp    ${boot_id}    ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    RETURN    ${boot_id}
 
 IT COMMON - Get Count After Label
     [Documentation]    Read the number that follows a label in a clish output.
@@ -353,14 +406,14 @@ IT COMMON - Clish Number Should Equal
 
 IT COMMON - Restore eCM Factory Offset
     [Arguments]    ${original}
-    ${restore}=    IT COMMON - Run Dut Root Command And Return    echo ${original} > /mnt/sc_factory/ecm_rfb_offset
-    ${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
+    ${restore}=    IT COMMON - Run Linux Command And Return Marked    echo ${original} > /mnt/sc_factory/ecm_rfb_offset
+    ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     ${read}=    Evaluate    $out.strip()
     Should Be Equal    ${read}    ${original}    msg=eCM offset restoration failed: expected ${original}, read ${read}
 
 IT COMMON - Read Journal Cursor
     [Documentation]    Capture a validated global journal cursor before a device operation.
-    ${out}=    IT COMMON - Run Dut Root Command And Return    SYSTEMD_COLORS=0 journalctl --no-pager -n 1 --show-cursor -o cat | tail -1
+    ${out}=    IT COMMON - Run Linux Command And Return Marked    SYSTEMD_COLORS=0 journalctl --no-pager -n 1 --show-cursor -o cat | tail -1
     ${line}=    Evaluate    $out.strip()
     Should Start With    ${line}    -- cursor:     msg=Could not read the journal cursor: ${out}
     ${cursor}=    Evaluate    $line[len('-- cursor: '):]
@@ -371,7 +424,7 @@ IT COMMON - Read Legacy Calibration Journal
     [Documentation]    Read exactly one legacy calibration record newer than the supplied cursor.
     [Arguments]    ${cursor}
     Should Match Regexp    ${cursor}    ^s=[0-9a-f]+;i=[0-9a-f]+;b=[0-9a-f]+;m=[0-9a-f]+;t=[0-9a-f]+;x=[0-9a-f]+$
-    ${raw}=    IT COMMON - Run Dut Root Command And Return
+    ${raw}=    IT COMMON - Run Linux Command And Return Marked
     ...    SYSTEMD_COLORS=0 journalctl --no-pager -u sc_alignment --after-cursor '${cursor}' -o json --output-fields=MESSAGE    timeout=60
     TRY
         ${records}=    Evaluate    [json.loads(line) for line in $raw.splitlines() if line.strip()]    modules=json
@@ -410,7 +463,10 @@ IT COMMON - Get Text After Label
     ...              ends at the end of the line.
 
     [Arguments]    ${text}    ${label}
-    ${pattern}=    Evaluate    re.escape($label) + r'[ ]*[:]?[ ]*(.+)'    modules=re
+    # The separator of the label is a colon ("Result: SUCCESS") or an equals
+    # sign ("IMAGE_NAME=Viper_LE-CAMP-..."); both are part of the label and
+    # not part of the value.
+    ${pattern}=    Evaluate    re.escape($label) + r'[ ]*[:=]?[ ]*(.+)'    modules=re
     ${match}=    Evaluate    re.search($pattern, $text)    modules=re
     IF    $match is None
         Fail    Label "${label}" not found in output:\n${text}
@@ -477,7 +533,7 @@ IT COMMON - Get Dut Login Banner
     ${banner}=    SSH_IT_BANNER.Connect And Return Banner    ${SSH_DUT_IT}    timeout=${timeout}
     RETURN    ${banner}
 
-IT COMMON - Run Fdx Command And Return Buffer
+IT COMMON - Run Clish Command And Return Buffer
     [Documentation]    Run a clish command and return the raw buffer, even when
     ...              the prompt did not come in time.
 
@@ -510,11 +566,30 @@ IT COMMON - Strip Command Echo
 
     [Arguments]    ${buffer}    ${cmd}=${EMPTY}
     ${lines}=    Split To Lines    ${buffer}
-    # The echoed command is the first line, but the PTY may have wrapped it, so
-    # the echo is matched on its first word rather than on the whole string.
+    # The echoed command is the first line, but the PTY may have wrapped it,
+    # so the echo is matched on its first word rather than on the whole
+    # string. A command that is longer than the width of the terminal is
+    # echoed over several lines, and only the lines that spell the whole
+    # command are the echo: the number of lines the echo takes is the
+    # number of lines that together are the command that was sent. The wrap
+    # breaks the line in the middle of a word, so the blanks are not part of
+    # the command that came back and both sides are compared without them.
     ${first_word}=    Evaluate    $cmd.split()[0] if $cmd else ""    modules=string
     IF    $lines and $first_word and $lines[0].startswith($first_word)
-        ${lines}=    Evaluate    $lines[1:]
+        ${norm_cmd}=    Evaluate    ''.join($cmd.split())    modules=builtins
+        ${count}=    Evaluate    len($lines)    modules=builtins
+        ${strip_count}=    Evaluate    1    modules=builtins
+        ${prefix}=    Set Variable    ${EMPTY}
+        FOR    ${index}    IN RANGE    1    ${count}
+            ${prefix}=    Catenate    ${prefix}    ${lines}[${index - 1}]
+            ${norm_part}=    Evaluate    ''.join($prefix.split())    modules=builtins
+            ${is_cmd}=    Evaluate    $norm_part == $norm_cmd    modules=builtins
+            IF    ${is_cmd}
+                ${strip_count}=    Set Variable    ${index}
+                BREAK
+            END
+        END
+        ${lines}=    Evaluate    $lines[$strip_count:]    modules=builtins
     END
     # The prompt is cut off the end of the last line and the line is kept,
     # because the shell does not put a newline between the output and the
@@ -645,7 +720,7 @@ IT COMMON - Read Live Nonvol Number
 
     [Arguments]    ${path}
     Should Match Regexp    ${path}    ^/[a-z_0-9/]+$
-    ${out}=    IT COMMON - Run Dut Root Command And Return
+    ${out}=    IT COMMON - Run Linux Command And Return Marked
     ...    python -c 'import ctypes; l=ctypes.CDLL("/usr/lib/libsc_cfg.so.1"); v=ctypes.c_double(); r=l.libsc_nonvol_get_number("${path}",ctypes.byref(v)); assert r == 0, "nonvol get failed: %d" % r; print("value=%.17g" % v.value)'
     ${value}=    IT COMMON - Get Inline Field    ${out}    value
     ${valid}=    Evaluate    math.isfinite(float($value))    modules=math
@@ -689,7 +764,7 @@ IT COMMON - Dut Command Should Contain
     [Documentation]    Run a command on the DUT and check that the output contains a text.
 
     [Arguments]    ${cmd}    ${expected}    ${timeout}=15    ${log_name}=${sc_log}
-    ${out}=    IT COMMON - Run Dut Command And Return    ${cmd}    ${timeout}    ${log_name}
+    ${out}=    IT COMMON - Run Linux Command And Return    ${cmd}    ${timeout}    ${log_name}
     IF    "${expected}" not in $out
         Fail    Output of "${cmd}" does not contain "${expected}".\nOutput:\n${out}
     END
@@ -699,7 +774,7 @@ IT COMMON - Dut Command Should Not Contain
     [Documentation]    Run a command on the DUT and check that the output does not contain a text.
 
     [Arguments]    ${cmd}    ${unexpected}    ${timeout}=15    ${log_name}=${sc_log}
-    ${out}=    IT COMMON - Run Dut Command And Return    ${cmd}    ${timeout}    ${log_name}
+    ${out}=    IT COMMON - Run Linux Command And Return    ${cmd}    ${timeout}    ${log_name}
     IF    "${unexpected}" in $out
         Fail    Output of "${cmd}" contains "${unexpected}".\nOutput:\n${out}
     END
@@ -714,7 +789,7 @@ IT COMMON - Dut Command Should Succeed
     ...              accepts the sc_cli and sc_rfboard_cli wordings.
 
     [Arguments]    ${cmd}    ${timeout}=15    ${log_name}=${sc_log}
-    ${out}=    IT COMMON - Run Dut Command And Return    ${cmd}    ${timeout}    ${log_name}
+    ${out}=    IT COMMON - Run Linux Command And Return    ${cmd}    ${timeout}    ${log_name}
     IF    "Success" not in $out and "success" not in $out
         Fail    Command "${cmd}" did not report success.\nOutput:\n${out}
     END
@@ -753,21 +828,208 @@ IT COMMON - Wait For Dut To Come Back
     ...              That is the same request the suites use, so the wait
     ...              proves the gNMI path works.
 
+    ...              A session that is open proves nothing. The reset is
+    ...              asynchronous: the DUT takes the connection a moment after
+    ...              the reset, so the wait sees a session right away and the
+    ...              command after it hits the DUT that is on its way up and
+    ...              dies with a connection reset. So the wait asks the DUT
+    ...              something and keeps on asking until the answer comes
+    ...              back, and the gNMI check is part of that answer.
+
     ...              The boot of the bench unit takes about 90 s, but it was
     ...              measured at 10 minutes once, when the DUT came back with a
     ...              new configuration, so the timeout is generous.
 
     [Arguments]    ${timeout}=900    ${interval}=10
-    SSH_IT.Wait For Connection    ${timeout}    ${interval}
-    SSH_IT_ROOT.Wait For Connection    ${timeout}    ${interval}
-    GNMI_IT.Wait For Connection    ${timeout}    ${interval}
-    ${out}=    IT COMMON - Run Dut Root Command And Return
-    ...    until gnmic -a 127.0.0.1:9339 --insecure get --path configuration-status >/dev/null 2>&1; do sleep ${interval}; done; echo gNMI_UP
-    ...    timeout=300
-    Should Contain    ${out}    gNMI_UP
-    ...    msg=The gNMI server of the DUT did not come up within the timeout. The answer was:\n${out}
-    ${uptime}=    IT COMMON - Run Dut Command And Return    uptime
-    Log    The DUT is back, uptime: ${uptime}
+    ${start}=    Evaluate    time.time()    modules=time
+    ${end}=    Evaluate    $start + int($timeout)    modules=time
+    ${last}=    Set Variable    ${NONE}
+    WHILE    True
+        TRY
+            SSH_IT.Wait For Connection    ${interval}    ${interval}
+            SSH_IT_ROOT.Wait For Connection    ${interval}    ${interval}
+            GNMI_IT.Wait For Connection    ${interval}    ${interval}
+            ${probe}=    IT COMMON - Run Linux Command And Return    echo DUT_UP    timeout=${interval}
+            Should Contain    ${probe}    DUT_UP
+            ${out}=    IT COMMON - Run Linux Command And Return Marked
+            ...    until gnmic -a 127.0.0.1:9339 --insecure get --path configuration-status >/dev/null 2>&1; do sleep ${interval}; done; echo gNMI_UP
+            ...    timeout=300
+            Should Contain    ${out}    gNMI_UP
+            ...    msg=The gNMI server of the DUT did not come up within the timeout. The answer was:\n${out}
+            ${uptime}=    IT COMMON - Run Linux Command And Return    uptime
+            ${waited}=    Evaluate    int(time.time() - $start)    modules=time
+            Log    The DUT is back, it took ${waited} seconds, uptime: ${uptime}
+            RETURN    ${waited}
+        EXCEPT    AS    ${reason}
+            ${last}=    Set Variable    ${reason}
+            Log    The DUT is not back yet (${reason})
+        END
+        IF    $end < time.time()
+            Fail    The DUT did not come back within ${timeout}s: ${last}
+        END
+        Sleep    ${interval}s
+    END
+
+IT COMMON - Dut Is Up
+    [Documentation]    Say whether the DUT takes a connection right now.
+
+    ...              The answer comes fast on purpose: a keyword that waits
+    ...              for the DUT takes a minute, and this one is asked every
+    ...              few seconds while the unit is on its way down. The
+    ...              difference between "the DUT is still up" and "the DUT is
+    ...              gone" decides whether a reset has to be sent again.
+
+    [Arguments]    ${timeout}=5
+    ${up}=    SSH_IT.Is Alive    ${timeout}
+    RETURN    ${up}
+
+IT COMMON - Wait For Dut To Go Down
+    [Documentation]    Wait until the DUT stops answering.
+
+    ...              It says whether the unit went down within the timeout,
+    ...              so a caller can send a reset again when the unit did
+    ...              not take it.
+
+    [Arguments]    ${timeout}=60    ${interval}=5
+    ${end}=    Evaluate    time.time() + int($timeout)    modules=time
+    WHILE    $end > time.time()
+        ${up}=    IT COMMON - Dut Is Up
+        IF    not $up
+            Log    The DUT does not take a connection any more, it is on its way down
+            RETURN    ${True}
+        END
+        Sleep    ${interval}s
+    END
+    Log    The DUT still takes connections, it did not go down
+    RETURN    ${False}
+
+IT COMMON - Reboot The Dut And Wait For It
+    [Documentation]    Reboot the DUT with the reset of the clish and wait for it.
+
+    ...              The reset is **asynchronous**, and the DUT does not
+    ...              always take it: the command is accepted (it answers with
+    ...              the gNMI update of the reset control) and the unit keeps
+    ...              running. That was measured on the bench: the uptime kept
+    ...              counting for 20 minutes and the reboot came half an hour
+    ...              later, with another reset.
+
+    ...              So the reset is sent again while the unit is still up,
+    ...              and the wait for the reboot goes on until the **boot id
+    ...              of the running system is different** from the one that
+    ...              was read before the reset.
+
+    ...              ${attempts} is how many times the reset is sent,
+    ...              ${settle} how long the unit is given to go down before
+    ...              the reset is sent again.
+
+    [Arguments]    ${timeout}=1200    ${interval}=10    ${attempts}=3    ${settle}=60
+    ${before}=    IT COMMON - Get DUT Boot ID
+    FOR    ${attempt}    IN RANGE    ${attempts}
+        Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
+        ${down}=    IT COMMON - Wait For Dut To Go Down    timeout=${settle}    interval=5
+        IF    $down
+            ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=${timeout}    interval=${interval}
+            Log    The DUT rebooted, the boot id went from ${before} to ${after}
+            IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
+            RETURN    ${after}
+        END
+        Log    The DUT did not go down after the reset (attempt ${attempt} of ${attempts}), the reset is sent again
+    END
+    Fail    The DUT did not reboot after ${attempts} resets, the boot id is still ${before}
+
+IT COMMON - Wait For Dut To Have Rebooted
+    [Documentation]    Wait until the DUT really rebooted.
+
+    ...              The reset of the clish is asynchronous: the command
+    ...              answers with the gNMI update of the reset control, and
+    ...              the unit goes down a moment later. A wait that only
+    ...              asks the DUT whether it is there is answered while the
+    ...              unit is still up and on its way down, so it says "the
+    ...              DUT is back" before the reboot happened.
+
+    ...              That is not a matter of a millisecond: the unit answered
+    ...              the probe two seconds after the reset and the reboot came
+    ...              after that. The check of the boot id right after the wait
+    ...              said that the unit had not rebooted, and the four cases
+    ...              behind it ran into a unit that was on its way down.
+
+    ...              The boot id of the running system is the proof here. It
+    ...              is read before the reset, and the wait goes on until it
+    ...              can be read again and it is a different one. The age of
+    ...              the system is not used: the unit can answer late after
+    ...              the reboot (measured: the new SSH connections stay down
+    ...              for minutes while the eCM ranges again), and by then the
+    ...              fresh age already exceeds the one that was read before,
+    ...              so "smaller than before" never becomes true.
+
+    ...              ${before} is the boot id read before the reset.
+
+    [Arguments]    ${before}    ${timeout}=1200    ${interval}=10
+    ${end}=    Evaluate    time.time() + int($timeout)    modules=time
+    WHILE    True
+        TRY
+            ${after}=    IT COMMON - Get DUT Boot ID
+        EXCEPT    AS    ${reason}
+            Log    The DUT is not answering (${reason}), the reboot is on its way
+        ELSE
+            IF    $after != $before
+                Log    The DUT rebooted, the boot id went from ${before} to ${after}
+                RETURN    ${after}
+            END
+            Log    The DUT is still on the boot id ${after}, the reboot has not happened yet
+        END
+        IF    $end < time.time()
+            Fail    The DUT did not reboot within ${timeout}s, the boot id is still ${before}
+        END
+        Sleep    ${interval}s
+    END
+
+IT COMMON - Wait For Dut Management Path To Come Back
+    [Documentation]    Wait until the management path of the DUT answers again.
+
+    ...              The DUT is reached through the eCM, so the management
+    ...              path is the eCM itself. A PAB FreeRun round makes the
+    ...              eCM range again, and the SSH sessions go down with it.
+
+    ...              The sessions do not notice it right away: the transport
+    ...              stays open while nothing comes back. So the commands that
+    ...              follow are written into a channel that nobody reads,
+    ...              and every one of them runs into its timeout. That is
+    ...              what a PAB case looks like when the eCM is still ranging:
+    ...              one failure and then a row of timeouts behind it.
+
+    ...              A session that is open proves nothing here either. The
+    ...              eCM takes the management path down and brings it up
+    ...              again, and in between the DUT answers the connect and
+    ...              then goes quiet. So the wait sends a command and keeps
+    ...              on trying until the answer comes back.
+
+    ...              This reports how long it took, because the time the eCM
+    ...              needs is a number the report of the campaign should carry.
+
+    [Arguments]    ${timeout}=600    ${interval}=10
+    ${start}=    Evaluate    time.time()    modules=time
+    ${end}=    Evaluate    $start + int($timeout)    modules=time
+    ${last}=    Set Variable    ${NONE}
+    WHILE    True
+        TRY
+            SSH_IT.Wait For Connection    ${interval}    ${interval}
+            SSH_IT_ROOT.Wait For Connection    ${interval}    ${interval}
+            GNMI_IT.Wait For Connection    ${interval}    ${interval}
+            ${probe}=    IT COMMON - Run Linux Command And Return    echo PATH_UP    timeout=${interval}
+            Should Contain    ${probe}    PATH_UP
+            ${waited}=    Evaluate    int(time.time() - $start)    modules=time
+            Log    The management path of the DUT is back, it took ${waited} seconds
+            RETURN    ${waited}
+        EXCEPT    AS    ${reason}
+            ${last}=    Set Variable    ${reason}
+            Log    The management path of the DUT is not back yet (${reason})
+        END
+        IF    $end < time.time()
+            Fail    The management path of the DUT did not come back within ${timeout}s: ${last}
+        END
+        Sleep    ${interval}s
+    END
 
 # ---------------------------------------------------------------------------
 # The firmware of the campaign
@@ -791,13 +1053,71 @@ IT COMMON - Firmware Image Should Be On Server
     ...              here as well. See images/README.md.
 
     [Arguments]    ${image}    ${server}=${FW_SERVER}    ${timeout}=25
-    ${url}=    Catenate    SEPARATOR=    http://${server}/    ${image}
-    ${head}=    IT COMMON - Run Dut Root Command And Return
+    ${url}=    IT COMMON - Firmware Http Url    ${server}    ${image}
+    ${head}=    IT COMMON - Run Linux Command And Return Marked
     ...    curl -sI --max-time ${timeout} ${url} | head -n 2
     Log    ${head}
     Should Contain    ${head}    200 OK
     ...    msg=The firmware image ${image} is not on the firmware server ${server}. The answer of the server was:\n${head}
     RETURN    ${head}
+
+IT COMMON - Firmware Http Url
+    [Documentation]    The URL the DUT pulls an image from.
+
+    ...              An IPv6 address has to be written in brackets in a URL
+    ...              (http://[2001:...]/image); an IPv4 address takes no
+    ...              brackets. The bench firmware server lives on IPv6.
+
+    [Arguments]    ${server}    ${image}
+    IF    ':' in $server
+        ${url}=    Catenate    SEPARATOR=    http://[${server}]/    ${image}
+    ELSE
+        ${url}=    Catenate    SEPARATOR=    http://${server}/    ${image}
+    END
+    RETURN    ${url}
+
+IT COMMON - Read Local File Or Return None
+    [Documentation]    Read a local file, return NONE when it is not there.
+
+    ...              The WBFFT captures of CF-023/CF-024 are pulled to the
+    ...              machine that runs the suite, so the capture of the
+    ...              reference firmware survives the firmware change between
+    ...              the two runs of the suite.
+
+    [Arguments]    ${path}
+    ${exists}=    Run Keyword And Ignore Error    File Should Exist    ${path}
+    IF    $exists[0] == 'FAIL'
+        RETURN    NONE
+    END
+    ${text}=    Get File    ${path}
+    RETURN    ${text}
+
+# ---------------------------------------------------------------------------
+# Writing a file on the DUT
+# ---------------------------------------------------------------------------
+IT COMMON - Write Sanity Fix Script On Dut
+    [Documentation]    Put one corrected script of the sanity check on the DUT.
+
+    ...              The checks of the sanity check that ship in the firmware are
+    ...              wrong on this firmware, so the corrected ones are part of the
+    ...              robot (resource/Sanity_test) and are written to the directory
+    ...              of the DUT before the check runs. The library writes the file
+    ...              and reads it back, so this keyword only returns when the file
+    ...              on the DUT is the file of the robot, byte for byte.
+
+    ...              The name is the name of the script in resource/Sanity_test,
+    ...              e.g. "test-alignment_fix.sh". It is written under the directory
+    ...              with that name and it is executable: the entry point is run
+    ...              as ./<name>.
+
+    ...              The file stays on the DUT, /data/Sanity_test is where the
+    ...              sanity check is run from by hand as well.
+
+    [Arguments]    ${name}    ${dir}=/data/Sanity_test    ${timeout}=120
+    ${local}=    Normalize Path    ${CURDIR}/../Sanity_test/${name}
+    ${report}=    SSH_IT_ROOT.Write Local File    ${local}    ${dir}/${name}    mode=755    resp_timeout=${timeout}    log_name=${sc_log}
+    Log    ${report}
+    RETURN    ${report}
 
 # ---------------------------------------------------------------------------
 # Waiting for a state change on the DUT
@@ -814,7 +1134,7 @@ IT COMMON - Wait For Dut Json File
     ${now}=    Evaluate    time.time()    modules=time
     ${parsed}=    Evaluate    None    modules=builtins
     WHILE    $now < $end
-        ${text}=    IT COMMON - Run Dut Root Command And Return Buffer    cat ${path}
+        ${text}=    IT COMMON - Run Linux Command And Return Marked Buffer    cat ${path}
         TRY
             ${parsed}=    Evaluate    json.loads($text)    modules=json
         EXCEPT
@@ -834,7 +1154,7 @@ IT COMMON - Wait For File On Dut
     [Arguments]    ${path}    ${timeout}=${IT_WAIT_DEFAULT}    ${interval}=${IT_POLL_DEFAULT}
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Root Command And Return Buffer    ls -l ${path}
+        ${out}=    IT COMMON - Run Linux Command And Return Marked Buffer    ls -l ${path}
         ${match}=    Evaluate
         ...    re.search(r'(?m)^-[^ ]+[ ]+[^ ]+[ ]+[^ ]+[ ]+[^ ]+[ ]+([0-9]+)', $out)
         ...    modules=re
@@ -861,7 +1181,7 @@ IT COMMON - Wait For Dut Command Contains
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     ${last}=    Set Variable    ${EMPTY}
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Root Command And Return Buffer    ${cmd}
+        ${out}=    IT COMMON - Run Linux Command And Return Marked Buffer    ${cmd}
         ${last}=    Set Variable    ${out}
         IF    "${text}" in $out
             RETURN    ${out}
@@ -881,7 +1201,7 @@ IT COMMON - Wait For Dut Cli Field Different
     [Arguments]    ${cmd}    ${key}    ${unexpected}    ${timeout}=${IT_WAIT_DEFAULT}    ${interval}=${IT_POLL_DEFAULT}
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Root Command And Return Buffer    ${cmd}
+        ${out}=    IT COMMON - Run Linux Command And Return Marked Buffer    ${cmd}
         ${value}=    IT COMMON - Find Key Value    ${out}    ${key}
         IF    $value is not None and $value != $unexpected
             RETURN    ${out}
@@ -890,7 +1210,7 @@ IT COMMON - Wait For Dut Cli Field Different
     END
     Fail    Command "${cmd}" did not leave "${key}" = "${unexpected}" within ${timeout}s
 
-IT COMMON - Run Dut Command Until Not Refused
+IT COMMON - Run Linux Command Until Not Refused
     [Documentation]    Run a command on the DUT until it is not refused.
 
     ...              Some commands of the DUT ask the MSC for the amplifier
@@ -904,7 +1224,7 @@ IT COMMON - Run Dut Command Until Not Refused
     [Arguments]    ${cmd}    ${refusal}    ${timeout}=${IT_WAIT_DEFAULT}    ${interval}=${IT_POLL_DEFAULT}    ${cmd_timeout}=60
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Root Command And Return Buffer    ${cmd}    timeout=${cmd_timeout}
+        ${out}=    IT COMMON - Run Linux Command And Return Marked Buffer    ${cmd}    timeout=${cmd_timeout}
         IF    "${refusal}" not in $out
             RETURN    ${out}
         END
@@ -919,7 +1239,7 @@ IT COMMON - Wait For Dut Cli Field
     [Arguments]    ${cmd}    ${key}    ${expected}    ${timeout}=${IT_WAIT_DEFAULT}    ${interval}=${IT_POLL_DEFAULT}
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Root Command And Return Buffer    ${cmd}
+        ${out}=    IT COMMON - Run Linux Command And Return Marked Buffer    ${cmd}
         ${value}=    IT COMMON - Find Key Value    ${out}    ${key}
         IF    $value is not None and "${value}" == "${expected}"
             RETURN    ${out}
@@ -939,7 +1259,7 @@ IT COMMON - Wait For Dut Cli Fields
     [Arguments]    ${cmd}    ${fields}    ${timeout}=${IT_WAIT_DEFAULT}    ${interval}=${IT_POLL_DEFAULT}
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Root Command And Return Buffer    ${cmd}
+        ${out}=    IT COMMON - Run Linux Command And Return Marked Buffer    ${cmd}
         ${all_match}=    Evaluate    True    modules=builtins
         FOR    ${field}    IN    @{fields}
             ${parts}=    Split String    ${field}    separator==    max_split=1
@@ -971,7 +1291,7 @@ IT COMMON - Wait For Dut Command Match
     [Arguments]    ${cmd}    ${pattern}    ${timeout}=${IT_WAIT_DEFAULT}    ${interval}=${IT_POLL_DEFAULT}
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Root Command And Return Buffer    ${cmd}
+        ${out}=    IT COMMON - Run Linux Command And Return Marked Buffer    ${cmd}
         ${match}=    Evaluate    re.search($pattern, $out)    modules=re
         IF    $match is not None
             RETURN    ${out}
@@ -990,7 +1310,7 @@ IT COMMON - Wait For Dut Exec Contains
     [Arguments]    ${cmd}    ${text}    ${timeout}=${IT_WAIT_DEFAULT}    ${interval}=${IT_POLL_DEFAULT}
     ${end}=    Evaluate    time.time() + int($timeout)    modules=time
     WHILE    $end > time.time()
-        ${out}=    IT COMMON - Run Dut Exec Command And Return    ${cmd}
+        ${out}=    IT COMMON - Run Exec Command And Return    ${cmd}
         IF    "${text}" in $out
             RETURN    ${out}
         END
@@ -1021,23 +1341,37 @@ IT COMMON - Gnmi Get Raw
     ${cmd}=    Catenate
     ...    SEPARATOR=${SPACE}
     ...    gnmic -u gnmi -p sercommgnmi -a 127.0.0.1:9339 --insecure get --path '${paths}'
-    ${raw}=    IT COMMON - Run Dut Exec Command And Return    ${cmd}    ${timeout}    ${log_name}
+    ${raw}=    IT COMMON - Run Exec Command And Return    ${cmd}    ${timeout}    ${log_name}
     RETURN    ${raw}
 
 IT COMMON - Gnmi Set And Return
     [Documentation]    Send a gNMI SET request to the DUT and return the raw answer.
 
     ...              ${updates} is a list of the --update arguments, e.g.
-    ...              "/amp-identification/device-location/description:::string:::Lab"
+    ...              "/amp-identification/device-location/description:::string:::Lab".
 
-    [Arguments]    ${updates}    ${timeout}=30    ${log_name}=${sc_log}
+    ...              Every update has to carry its own --update flag: gnmic
+    ...              reads only the repeated --update option and silently
+    ...              drops a bare path argument, so a SET written with one
+    ...              --update followed by the paths sends a single update and
+    ...              the server answers "Invalid input param" when the model
+    ...              needs all of them (measured on CF-035, 2026-12-02).
+
+    [Arguments]    ${updates}    ${deletes}=${EMPTY}    ${timeout}=30    ${log_name}=${sc_log}
+    # An empty deletes may arrive as ${EMPTY}, as an empty list or as the
+    # text of an empty list, depending on how the caller passes it; whatever
+    # it is, the loop below needs a list.
+    ${deletes}=    Evaluate    $deletes if isinstance($deletes, list) else []    modules=builtins
     ${cmd}=    Catenate
     ...    SEPARATOR=${SPACE}
-    ...    gnmic -u gnmi -p sercommgnmi -a 127.0.0.1:9339 --insecure set --update
+    ...    gnmic -u gnmi -p sercommgnmi -a 127.0.0.1:9339 --insecure set
     FOR    ${update}    IN    @{updates}
-        ${cmd}=    Catenate    ${cmd}    ${update}
+        ${cmd}=    Catenate    ${cmd}    --update    ${update}
     END
-    ${raw}=    IT COMMON - Run Dut Exec Command And Return    ${cmd}    ${timeout}    ${log_name}
+    FOR    ${delete}    IN    @{deletes}
+        ${cmd}=    Catenate    ${cmd}    --delete    ${delete}
+    END
+    ${raw}=    IT COMMON - Run Exec Command And Return    ${cmd}    ${timeout}    ${log_name}
     RETURN    ${raw}
 
 IT COMMON - Gnmi Capabilities And Return
@@ -1047,7 +1381,7 @@ IT COMMON - Gnmi Capabilities And Return
     ${cmd}=    Catenate
     ...    SEPARATOR=${SPACE}
     ...    gnmic -u gnmi -p sercommgnmi -a 127.0.0.1:9339 --insecure capabilities
-    ${raw}=    IT COMMON - Run Dut Exec Command And Return    ${cmd}    ${timeout}    ${log_name}
+    ${raw}=    IT COMMON - Run Exec Command And Return    ${cmd}    ${timeout}    ${log_name}
     RETURN    ${raw}
 
 IT COMMON - Gnmi Get Updates
@@ -1194,6 +1528,73 @@ IT COMMON - Wait For No Gnmi Instance With
     END
     Fail    The path "${path}" still holds ${value} in ${leaf} after ${timeout}s: ${busy}
 
+IT COMMON - Wait For Software Upgrade To Settle
+    [Documentation]    Wait until the software upgrade of the DUT is over.
+
+    ...              A SET of software-upgrade/update-type starts a download, a
+    ...              flash or a reboot. A second SET while the first one is still
+    ...              running is refused with "LoadMgrInitiateSSD Failed", so the
+    ...              next request has to wait until the upgrade is over. That was
+    ...              measured on the bench: the SET of UPDATE_NOW was followed by
+    ...              a SET of UPDATE_PUSH_ONLY six seconds later, the status of
+    ...              the image was DOWNLOADING, and the second SET was refused.
+
+    ...              The status of an image of software-upgrade-status is
+    ...              DOWNLOADING while the image is fetched and WRITING while it
+    ...              is written to flash (measured on this bench: about 60 s and
+    ...              85 s). The wait is over when no entry holds one of the two
+    ...              and the DUT has answered for ${quiet} seconds in a row: a
+    ...              type that reboots the unit takes it away a moment after the
+    ...              status has reached its final value.
+
+    ...              The DUT goes away while it reboots, so a poll that is not
+    ...              answered is no failure: the sessions are rebuilt and the
+    ...              wait goes on.
+
+    [Arguments]    ${timeout}=1800    ${interval}=10    ${quiet}=120
+    ${start}=    Evaluate    time.time()    modules=time
+    ${end}=    Evaluate    $start + int($timeout)    modules=time
+    ${quiet_since}=    Set Variable    ${NONE}
+    ${last}=    Set Variable    ${NONE}
+    WHILE    True
+        TRY
+            ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade-status[file-name=*]
+            ${entries}=    IT COMMON - Gnmi Get All Values    ${response}
+            ${busy}=    Evaluate
+            ...    [e for e in $entries if str(e.get('status', '')).upper() in ('DOWNLOADING', 'WRITING')]
+            ...    modules=builtins
+            ${is_busy}=    Evaluate    len($busy) > 0    modules=builtins
+            IF    $is_busy
+                ${quiet_since}=    Set Variable    ${NONE}
+                ${last}=    Set Variable    ${busy}
+                Log    The software upgrade of the DUT is still running: ${busy}
+            ELSE IF    $quiet_since is None
+                ${quiet_since}=    Evaluate    time.time()    modules=time
+                Log    No image is downloading or writing any more: ${entries}
+            ELSE
+                ${enough}=    Evaluate    time.time() - $quiet_since >= int($quiet)    modules=time
+                IF    $enough
+                    ${waited}=    Evaluate    int(time.time() - $start)    modules=time
+                    Log    The software upgrade of the DUT has settled, it took ${waited} seconds: ${entries}
+                    RETURN    ${waited}
+                END
+            END
+        EXCEPT    AS    ${reason}
+            ${quiet_since}=    Set Variable    ${NONE}
+            ${last}=    Set Variable    ${reason}
+            Log    The DUT does not answer (${reason}), the upgrade is on its way
+            TRY
+                IT COMMON - Wait For Dut To Come Back    timeout=1800    interval=10
+            EXCEPT    AS    ${back_reason}
+                Log    The DUT is not back yet (${back_reason})
+            END
+        END
+        IF    $end < time.time()
+            Fail    The software upgrade of the DUT did not settle within ${timeout}s: ${last}
+        END
+        Sleep    ${interval}s
+    END
+
 IT COMMON - Gnmi Leaf Names Of
     [Documentation]    Return the leaf names of a value that is already a dict.
 
@@ -1212,6 +1613,61 @@ IT COMMON - Get Dict Field
         Fail    Field "${field}" not found in: ${data}
     END
     RETURN    ${data}[${field}]
+
+IT COMMON - Dicts Should Match Numerically
+    [Documentation]    Compare two dicts field by field, recursively.
+
+    ...              The file and the HAL serialize the same value with
+    ...              different float precision (the file keeps 31.8 where the
+    ...              HAL keeps 31.799999237060547), so every number of the two
+    ...              sides is compared rounded to two decimals. Nested dicts
+    ...              and lists are compared element by element; strings,
+    ...              booleans and the rest are compared exactly. The two sides
+    ...              must carry the same keys, otherwise the check fails.
+
+    [Arguments]    ${expected}    ${actual}    ${path}=<root>
+    ${expected_keys}=    Evaluate    sorted($expected.keys())    modules=builtins
+    ${actual_keys}=    Evaluate    sorted($actual.keys())    modules=builtins
+    Should Be Equal    ${expected_keys}    ${actual_keys}
+    ...    msg=The keys differ at ${path}: ${expected_keys} != ${actual_keys}
+    FOR    ${key}    IN    @{expected_keys}
+        ${child}=    Evaluate    "${path}" + "." + "${key}"    modules=builtins
+        ${left}=    Set Variable    ${expected}[${key}]
+        ${right}=    Set Variable    ${actual}[${key}]
+        IT COMMON - Value Should Match    ${left}    ${right}    ${child}
+    END
+
+IT COMMON - Value Should Match
+    [Documentation]    Compare one value with another: a dict or a list
+    ...              recursively, a number rounded to two decimals, anything
+    ...              else exactly. The path names the field in the failure
+    ...              message, so the report says which value of which side
+    ...              disagrees.
+
+    [Arguments]    ${expected}    ${actual}    ${path}
+    ${ftype}=    Evaluate    $expected.__class__.__name__    modules=builtins
+    IF    "${ftype}" == "dict"
+        IT COMMON - Dicts Should Match Numerically    ${expected}    ${actual}    ${path}
+    ELSE IF    "${ftype}" == "list"
+        ${expected_len}=    Get Length    ${expected}
+        ${actual_len}=    Get Length    ${actual}
+        Should Be Equal As Integers    ${expected_len}    ${actual_len}
+        ...    msg=The list length differs at ${path}: ${expected_len} != ${actual_len}
+        FOR    ${i}    IN RANGE    ${expected_len}
+            ${child}=    Evaluate    "${path}" + "[" + "${i}" + "]"    modules=builtins
+            ${left}=    Get From List    ${expected}    ${i}
+            ${right}=    Get From List    ${actual}    ${i}
+            IT COMMON - Value Should Match    ${left}    ${right}    ${child}
+        END
+    ELSE IF    "${ftype}" in ("int", "float")
+        ${expected_round}=    Evaluate    round($expected, 2)    modules=builtins
+        ${actual_round}=    Evaluate    round($actual, 2)    modules=builtins
+        Should Be Equal As Numbers    ${expected_round}    ${actual_round}
+        ...    msg=The value differs at ${path}: ${expected} != ${actual}
+    ELSE
+        Should Be Equal    ${expected}    ${actual}
+        ...    msg=The value differs at ${path}: ${expected} != ${actual}
+    END
 
 IT COMMON - Gnmi Stage Leaves Should Exist
     [Documentation]    Check that a gNMI container holds a stage and that the stage holds its leaves.
@@ -1277,7 +1733,7 @@ IT COMMON - Grpcurl And Return Raw
     # The payload of a gRPC call is a JSON with double quotes, and clish
     # wraps the command of the exec channel in "sh -c \"...\"", which cuts
     # the payload apart. The call goes over the ROOT session of the DUT.
-    ${raw}=    IT COMMON - Run Dut Root Command And Return    ${cmd}    ${timeout}
+    ${raw}=    IT COMMON - Run Linux Command And Return Marked    ${cmd}    ${timeout}
     RETURN    ${raw}
 
 IT COMMON - Grpcurl And Return Json

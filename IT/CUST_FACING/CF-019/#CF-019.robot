@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: The north AFE target TCP
+# @comment: The north AFE backoff
 Documentation    CUST_FACING | Sercomm CLI
-...              Verify the north AFE target TCP configuration through sc_cli get and set_np_soc_target_tcp (User Guide 7.2.2).
+...              Verify the north AFE backoff configuration through sc_cli get and set_north_afe_back_off (User Guide 10.2). The command that sets the backoff prints nothing, so the readback is the only evidence of it. The value that was in place is put back after the test.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,23 +13,35 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-019-1]Read and set the north AFE target TCP
+[CF-019-1]Read and set the north AFE backoff
     [Documentation]
-    ...              Step 1. Read the current target TCP
-    ...              Step 2. Set it to 36 dBmV
-    ...              Step 3. Read it back
-    ...              Step 4. Put the original value back
+    ...              Step 1. Read the current backoff
+    ...              Step 2. Set it to 16.5 dB
+    ...              Step 3. Read it back and check that the value took
+    ...              Step 4. Put the value that was in place back, or a legal one when the value that was in place is not one the HAL accepts
     [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-1_target_tcp.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp
-    ${old}=    IT COMMON - Get Inline Field    ${before}    value
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp 36
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp
+    VAR    ${sc_log}    ${case_name}-1_backoff.log    scope=TEST
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_afe_back_off
+    Log    ${before}
+    ${old}=    IT COMMON - Get Cli Field    ${before}    afe
+    Should Be True    float($old) > 0    msg=The backoff of the north AFE is not a positive number: ${old}
+    ${old_ok}=    Evaluate    16.5 <= float($old) <= 22.5    modules=builtins
+    IF    not $old_ok
+        Log    The backoff that was in place (${old}) is outside of the range 16.5 to 22.5 that the HAL accepts, so 16.5 is put back instead of it
+        ${back_to}=    Set Variable    16.5
+    ELSE
+        ${back_to}=    Set Variable    ${old}
+    END
+    ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_north_afe_back_off 16.5
+    Log    ${set}
+    ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_afe_back_off
     Log    ${after}
-    IT COMMON - Cli Inline Number Should Equal    ${after}    value    36
-    ${back}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp ${old}
-    ${restored}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp
-    IT COMMON - Cli Inline Number Should Equal    ${restored}    value    ${old}
+    IT COMMON - Cli Number Should Equal    ${after}    afe    16.5
+    ${back}=    IT COMMON - Run Linux Command And Return    sc_cli set_north_afe_back_off ${back_to}
+    Log    ${back}
+    ${restored}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_afe_back_off
+    Log    ${restored}
+    IT COMMON - Cli Number Should Equal    ${restored}    afe    ${back_to}
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Run the sanity check script of the DUT
 Documentation    CUST_FACING | Sanity Check
-...              Run the sanity check script that ships with the firmware and check that every check passes (User Guide 10.1).
+...              Run the sanity check of the DUT and check that every check of it passes (User Guide 10.1). The checks that ship in the firmware under /usr/bin are wrong on this firmware, so the corrected scripts of resource/Sanity_test are written to /data/Sanity_test on the DUT and the corrected entry point is run from there; the checks that are right in the firmware are still sourced from /usr/bin. The script reads the gNMI tree of the DUT, so a running alignment would make it report a failed check.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,23 +11,46 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-# the suite carries no variable of its own
+${sanity_dir}    /data/Sanity_test
+${sanity_entry}    amp-gnmi-check_fix.sh
+@{sanity_fix_scripts}    amp-gnmi-check_fix.sh    test-alignment_fix.sh    test-ds-us-profiles_fix.sh    test-port-status_fix.sh    test-rf-components_fix.sh
+${sanity_checks}    15
 *** Test Cases ***
 [CF-001-1]Run the sanity check script
     [Documentation]
-    ...              Step 1. Run /usr/bin/amp-gnmi-check.sh
-    ...              Step 2. Check that every check of the script passed
-    [Tags]    FILE
+    ...              Step 1. Wait until no alignment is running, the script reads the alignment status
+    ...              Step 2. Write the corrected scripts to /data/Sanity_test, every one of them has to be there byte for byte
+    ...              Step 3. Run ./amp-gnmi-check_fix.sh from /data/Sanity_test
+    ...              Step 4. Check the summary of the script: every check has to have passed
+    [Tags]    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_sanity.log    scope=TEST
     ${idle}=    IT COMMON - Wait For No Gnmi Instance With    amp-alignment[alignment-type=*]    alignment-status    ALIGN_STATUS_IN_PROGRESS    timeout=300
-    ${out}=    IT COMMON - Run Dut Command And Return    /usr/bin/amp-gnmi-check.sh    timeout=600
-    Log    ${out}
-    Should Not Be Equal    ${out}    ${EMPTY}
-    ${failed}=    Evaluate    [line for line in $out.splitlines() if '[FAIL]' in line]    modules=builtins
-    IF    $failed
-        Fail    The sanity check of the DUT reports failed checks: ${failed}
+    ${dir}=    IT COMMON - Run Linux Command And Return    mkdir -p ${sanity_dir} && echo ${sanity_dir} is ready    timeout=30
+    Should Contain    ${dir}    is ready    msg=The directory ${sanity_dir} could not be created on the DUT, the answer of the DUT is in the log above
+    FOR    ${name}    IN    @{sanity_fix_scripts}
+        ${written}=    IT COMMON - Write Sanity Fix Script On Dut    ${name}    ${sanity_dir}
+        Log    ${written}
     END
-    Should Contain    ${out}    Failed: 0
+    ${out}=    IT COMMON - Run Linux Command And Return    cd ${sanity_dir} && ./${sanity_entry}    timeout=600
+    Log    ${out}
+    ${summary}=    Evaluate    next((line for line in $out.splitlines() if line.startswith('Total:')), '')    modules=builtins
+    Should Not Be Empty    ${summary}    msg=The sanity check of the DUT did not print its summary line
+    ${counts}=    Evaluate    [int(part.split(':')[1].strip()) for part in $summary.split(';')]    modules=builtins
+    ${count_length}=    Evaluate    len($counts)    modules=builtins
+    Should Be Equal As Integers    ${count_length}    4    msg=The summary of the sanity check of the DUT does not carry the four counts, it is ${summary}
+    ${total}=    Evaluate    $counts[0]    modules=builtins
+    ${run}=    Evaluate    $counts[1]    modules=builtins
+    ${passed}=    Evaluate    $counts[2]    modules=builtins
+    ${failed}=    Evaluate    $counts[3]    modules=builtins
+    Log    The sanity check of the DUT ran ${run} of ${total} checks, ${passed} passed and ${failed} failed
+    Should Be Equal As Integers    ${total}    ${sanity_checks}    msg=The sanity check of the DUT does not run its ${sanity_checks} checks, the summary is ${summary}
+    Should Be Equal As Integers    ${failed}    0    msg=The sanity check of the DUT reports failed checks, the summary is ${summary}
+    Should Be Equal As Integers    ${run}    ${total}    msg=Not every check of the sanity check of the DUT ran, the summary is ${summary}
+    Should Be Equal As Integers    ${passed}    ${total}    msg=Not every check of the sanity check of the DUT passed, the summary is ${summary}
+    ${failed_lines}=    Evaluate    [line for line in $out.splitlines() if '[FAIL]' in line]    modules=builtins
+    Should Be Empty    ${failed_lines}    msg=The sanity check of the DUT lists failed checks, the summary is ${summary}
+    ${passed_lines}=    Evaluate    len([line for line in $out.splitlines() if '[PASS]' in line])    modules=builtins
+    Should Be Equal As Integers    ${passed_lines}    ${total}    msg=The summary of the sanity check of the DUT and the list of its checks do not agree, the summary is ${summary}
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

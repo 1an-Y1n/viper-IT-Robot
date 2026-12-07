@@ -23,18 +23,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${original}=    IT COMMON - Get Cli Field    ${before}    get_${flag}
         Should Match Regexp    ${original}    ^[01]$
         TRY
-            ${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_${flag} 1
+            ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_${flag} 1
             Should Contain    ${set}    set_${flag}...success
             ${read}=    IT COMMON - Dut Command Should Succeed    sc_rfboard_cli get_${flag}
             IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    1
             IF    $flag == 'ignore_np_ds_calib_adj'
-                ${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_${flag} 0
+                ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_${flag} 0
                 Should Contain    ${set}    set_${flag}...success
                 ${read}=    IT COMMON - Dut Command Should Succeed    sc_rfboard_cli get_${flag}
                 IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    0
             END
         FINALLY
-            ${restore}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_${flag} ${original}
+            ${restore}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_${flag} ${original}
             Should Contain    ${restore}    set_${flag}...success
             ${read}=    IT COMMON - Dut Command Should Succeed    sc_rfboard_cli get_${flag}
             IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    ${original}
@@ -48,20 +48,20 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Set it to normal, then restore the original mode
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-station_mode.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode
     ${original}=    IT COMMON - Get Cli Field    ${before}    station mode
     Should Match Regexp    ${original}    ^(normal|with_cable_sim)$
     TRY
         FOR    ${mode}    IN    with_cable_sim    normal
-            ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_station_mode ${mode}
+            ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_station_mode ${mode}
             Should Be Empty    ${set}
-            ${read}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode
+            ${read}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode
             IT COMMON - Cli Field Should Equal    ${read}    station mode    ${mode}
         END
     FINALLY
-        ${restore}=    IT COMMON - Run Dut Command And Return    sc_cli set_station_mode ${original}
+        ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_station_mode ${original}
         Should Be Empty    ${restore}
-        ${read}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode
+        ${read}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode
         IT COMMON - Cli Field Should Equal    ${read}    station mode    ${original}
     END
 
@@ -72,12 +72,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${sc_log}    ${case_name}-nafe_ratio.log    scope=TEST
     ${original}=    IT COMMON - Read Live Nonvol Number    /sercomm/downstream_plus_interference_to_downstream_ratio_based_db
     TRY
-        ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_interference_ratio_based 3
+        ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based 3
         Should Contain    ${set}    set_interference_ratio_based success
         ${read}=    IT COMMON - Dut Command Should Succeed    sc_cli get_interference_ratio_based
         IT COMMON - Cli Inline Number Should Equal    ${read}    value    3
     FINALLY
-        ${restore}=    IT COMMON - Run Dut Command And Return    sc_cli set_interference_ratio_based ${original}
+        ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based ${original}
         Should Contain    ${restore}    set_interference_ratio_based success
         ${restored}=    IT COMMON - Read Live Nonvol Number    /sercomm/downstream_plus_interference_to_downstream_ratio_based_db
         Should Be Equal As Strings    ${restored}    ${original}
@@ -90,12 +90,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${sc_log}    ${case_name}-gain_delta.log    scope=TEST
     ${original}=    IT COMMON - Read Live Nonvol Number    /alignment/single_mode_gain_delta
     TRY
-        ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_single_mode_gain_delta 1
+        ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_single_mode_gain_delta 1
         Should Contain    ${set}    set_single_mode_gain_delta success
         ${read}=    IT COMMON - Dut Command Should Succeed    sc_cli get_single_mode_gain_delta
         IT COMMON - Cli Inline Number Should Equal    ${read}    value    1
     FINALLY
-        ${restore}=    IT COMMON - Run Dut Command And Return    sc_cli set_single_mode_gain_delta ${original}
+        ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_single_mode_gain_delta ${original}
         Should Contain    ${restore}    set_single_mode_gain_delta success
         ${restored}=    IT COMMON - Read Live Nonvol Number    /alignment/single_mode_gain_delta
         Should Be Equal As Strings    ${restored}    ${original}

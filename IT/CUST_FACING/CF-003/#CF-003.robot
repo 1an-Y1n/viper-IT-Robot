@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Check that the configuration files were migrated
 Documentation    CUST_FACING | System & Basic Configuration
-...              After a firmware update the configuration file has to be updated according to the latest default configuration (User Guide 10.4).
+...              After a firmware update the configuration files have to be updated according to the latest default configuration (User Guide 10.3). The upgrade itself is a step of the bench: the suite only reads the configuration files and compares their version with the one of the defaults of the firmware. Two groups of files are compared: the RF board configuration (the running one, its default and the RFB_DFT section of the factory configuration) and the AMP application configuration (the running one and its default). The data fields of the files are not compared.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,31 +13,47 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-003-1]Compare the RF board configuration with its default
+[CF-003-1]Compare the version of the RF board configuration files
     [Documentation]
+    ...              Prerequisite of the bench: the DUT was upgraded from a previous firmware version
     ...              Step 1. Read /mnt/sc_nonvol/rfboard_data.json
     ...              Step 2. Read /mnt/sc_nonvol/rfboard_data.json.default
-    ...              Step 3. Both have to carry the same version
+    ...              Step 3. Read the RFB_DFT section of /card0/amp/sc_amp_cfg.json
+    ...              Step 4. The three of them have to carry the same version
     [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-1_rfboard_data.log    scope=TEST
-    ${current_json}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json
-    ${default_json}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json.default
-    ${current_version}=    Evaluate    $current_json.get('version')    modules=builtins
-    ${default_version}=    Evaluate    $default_json.get('version')    modules=builtins
-    Should Be Equal    ${current_version}    ${default_version}
+    VAR    ${sc_log}    ${case_name}-1_rfboard_version.log    scope=TEST
+    ${current}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json
+    ${default}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json.default
+    ${cfg}=    IT COMMON - Wait For Dut Json File    /card0/amp/sc_amp_cfg.json
+    ${sections}=    Evaluate    sorted($cfg)    modules=builtins
+    Log    The sections of /card0/amp/sc_amp_cfg.json are ${sections}
+    ${reference}=    Evaluate    $cfg.get('RFB_DFT')    modules=builtins
+    Should Be True    $reference is not None    msg=The file /card0/amp/sc_amp_cfg.json of the DUT has no RFB_DFT section, its sections are in the log above
+    ${current_version}=    Evaluate    $current['header']['version'] if 'version' in $current.get('header', {}) else $current.get('version')    modules=builtins
+    Should Be True    $current_version is not None    msg=/mnt/sc_nonvol/rfboard_data.json carries no version
+    ${default_version}=    Evaluate    $default['header']['version'] if 'version' in $default.get('header', {}) else $default.get('version')    modules=builtins
+    Should Be True    $default_version is not None    msg=/mnt/sc_nonvol/rfboard_data.json.default carries no version
+    ${reference_version}=    Evaluate    $reference['header']['version'] if 'version' in $reference.get('header', {}) else $reference.get('version')    modules=builtins
+    Should Be True    $reference_version is not None    msg=the RFB_DFT section of /card0/amp/sc_amp_cfg.json carries no version
+    Log    The versions are ${current_version} (rfboard_data.json), ${default_version} (rfboard_data.json.default) and ${reference_version} (RFB_DFT)
+    Should Be Equal As Integers    ${current_version}    ${reference_version}    msg=The configuration of the RF board was not migrated to the version of the default
+    Should Be Equal As Integers    ${default_version}    ${reference_version}    msg=The default of the configuration of the RF board does not carry the version of the firmware
 
-[CF-003-2]Compare the AMP application configuration with its default
+[CF-003-2]Compare the version of the AMP application configuration files
     [Documentation]
     ...              Step 1. Read /mnt/sc_nonvol/ampapp_data.json
-    ...              Step 2. Read the default of the AMP application configuration
-    ...              Step 3. Both have to carry the same version
+    ...              Step 2. Read /card0/amp/ampapp_data.json.default
+    ...              Step 3. Both of them have to carry the same version
     [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-2_ampapp_data.log    scope=TEST
-    ${current_json}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/ampapp_data.json
-    ${current_version}=    Evaluate    $current_json.get('version')    modules=builtins
-    ${out}=    IT COMMON - Run Dut Command And Return    ls -l /card0/amp/ampapp_data.json.default
-    Log    ${out}
-    Should Not Contain    ${out}    No such file
+    VAR    ${sc_log}    ${case_name}-2_ampapp_version.log    scope=TEST
+    ${current}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/ampapp_data.json
+    ${default}=    IT COMMON - Wait For Dut Json File    /card0/amp/ampapp_data.json.default
+    ${current_version}=    Evaluate    $current['header']['version'] if 'version' in $current.get('header', {}) else $current.get('version')    modules=builtins
+    Should Be True    $current_version is not None    msg=/mnt/sc_nonvol/ampapp_data.json carries no version
+    ${default_version}=    Evaluate    $default['header']['version'] if 'version' in $default.get('header', {}) else $default.get('version')    modules=builtins
+    Should Be True    $default_version is not None    msg=/card0/amp/ampapp_data.json.default carries no version
+    Log    The versions are ${current_version} (ampapp_data.json) and ${default_version} (ampapp_data.json.default)
+    Should Be Equal As Integers    ${current_version}    ${default_version}    msg=The configuration of the AMP application was not migrated to the version of the default
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

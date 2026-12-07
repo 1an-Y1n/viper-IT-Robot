@@ -21,17 +21,17 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_interval.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${old}=    IT COMMON - Get Cli Field    ${config}    outputInterval
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
     TRY
         IT ASC - Enable Debug Logging
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Restore Loop Interval    outputInterval    600

@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: The downstream spectrum capture before and after a firmware upgrade
+# @comment: The downstream spectrum capture after a firmware downgrade
 Documentation    CUST_FACING | DS Output Spectrum Before and After FW Upgrade
-...              Capture the downstream spectrum with the WBFFT capture of the template before and after a firmware upgrade and compare the two captures (User Guide 9.5). The firmware upgrade is a step of the bench procedure, so the suite is run once before the upgrade and once after it: the first run takes the capture of the reference firmware and writes the firmware version next to it, the second run takes the capture of the firmware in place and compares the two captures. The gNMI tree of this image carries no wbfft data at all (GET /wbfft-capture answers NotFound and the feature wbfft-capture-v1 is only advertised in the capabilities), so the capture is taken with the CLI of the template, which writes a dump file. The four metrics of the template (total power, noise floor, linear tilt, flatness) and the deviation between the two captures are computed by the bench script from the two dump files: the format of the dump is not documented in the User Guide, so the suite does not parse it.
+...              Capture the downstream spectrum with the WBFFT capture of the template after a firmware downgrade and compare it with the capture of the reference firmware (User Guide 9.5, 11). The downgrade is a step of the bench procedure, so the suite is run once after it. The gNMI tree of this image carries no wbfft data at all (GET /wbfft-capture answers NotFound and the feature wbfft-capture-v1 is only advertised in the capabilities), so the capture is taken with the CLI of the template, which writes a dump file. The four metrics of the template (total power, noise floor, linear tilt, flatness) and the deviation between the two captures are computed by the bench script from the two dump files: the format of the dump is not documented in the User Guide, so the suite does not parse it.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,117 +11,119 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
+${local_dir}    ${EXECDIR}/wbfft_captures
 ${capture_before}    /mnt/nonvol_active/wbfft_capture_before_fw_upgrade.txt
-${capture_after}    /mnt/nonvol_active/wbfft_capture_after_fw_upgrade.txt
+${capture_after}    /mnt/nonvol_active/wbfft_capture_after_fw_downgrade.txt
 ${version_before}    /mnt/nonvol_active/wbfft_capture_before_fw_upgrade.version
-${version_after}    /mnt/nonvol_active/wbfft_capture_after_fw_upgrade.version
+${version_after}    /mnt/nonvol_active/wbfft_capture_after_fw_downgrade.version
+${version_upgrade}    /mnt/nonvol_active/wbfft_capture_after_fw_upgrade.version
 ${threshold_total_power_db}    1.0
 ${threshold_noise_floor_db}    2.0
 ${threshold_slope_db_per_mhz}    0.02
 ${threshold_flatness_db}    3.0
 *** Test Cases ***
-[CF-024-1]Capture the downstream spectrum of the reference firmware
+[CF-024-1]Check the pre-check of the downgrade
     [Documentation]
-    ...              Step 1. Read the firmware version that is in place
-    ...              Step 2. Run the WBFFT capture of the template and write it to the file of the template
-    ...              Step 3. Check that the file holds a spectrum and not an error
-    ...              Step 4. Write the firmware version next to the capture
-    [Tags]    CUST_FACING    CLI    FILE    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-1_capture_before.log    scope=TEST
-    VAR    ${capture_file}    ${capture_before}
-    VAR    ${stamp_file}    ${version_before}
-    ${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt
+    ...              Step 1. The DS Tracker application has to be deleted before the firmware goes back to a version before Viper_LE-CAMP-00.04.004MR2 (User Guide 11, known issue DZ300-1654)
+    ...              Step 2. Read the firmware version that is in place
+    [Tags]    CLI    FILE    BENCH
+    VAR    ${sc_log}    ${case_name}-1_precheck.log    scope=TEST
+    ${app}=    IT COMMON - Run Linux Command And Return    test -d /images/ds-tracker/app && echo PRESENT || echo ABSENT
+    Log    The DS Tracker application is ${app}
+    IF    $app == 'PRESENT'
+        Skip    The DS Tracker application is still on the DUT. It has to be deleted before the downgrade (User Guide 11): rm -rf /images/ds-tracker/app/ and sync.
+    END
+    ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
     Log    The firmware in place is ${label}
-    ${stamp}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
-    IF    $stamp != 'NONE' and $stamp != $label
-        Skip    The reference capture is already there and was taken with ${stamp}. It must not be overwritten: the firmware change happens between the two runs of this suite.
-    END
-    ${capture}=    IT COMMON - Run Dut Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
-    Log    ${capture}
-    ${listing}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_file}
-    IF    'No such file' in $listing
-        Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}
-    END
-    ${size}=    IT COMMON - Wait For File On Dut    ${capture_file}    timeout=60
-    ${lines}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_file}
-    ${count}=    Evaluate    int($lines.split()[0])    modules=builtins
-    ${spectrum}=    Evaluate    int($size) > 0 and $count > 1000    modules=builtins
-    IF    not $spectrum
-        Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}
-    END
-    ${written}=    IT COMMON - Run Dut Command And Return    echo ${label} > ${stamp_file}
-    Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines
 
-[CF-024-2]Capture the downstream spectrum of the firmware in place after the upgrade
+[CF-024-2]Capture the downstream spectrum of the downgraded firmware
     [Documentation]
     ...              Step 1. Read the firmware version that is in place
-    ...              Step 2. Check that the firmware in place is not the reference firmware any more
+    ...              Step 2. Check that the firmware in place is the reference firmware again
     ...              Step 3. Run the WBFFT capture of the template and write it to the file of the template
     ...              Step 4. Check that the file holds a spectrum and not an error
     ...              Step 5. Write the firmware version next to the capture
-    [Tags]    CUST_FACING    CLI    FILE    WRITE    BENCH
+    [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-2_capture_after.log    scope=TEST
     VAR    ${capture_file}    ${capture_after}
     VAR    ${stamp_file}    ${version_after}
-    ${version_text}=    IT COMMON - Run Dut Command And Return    cat /sc_versions.txt
+    ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
     Log    The firmware in place is ${label}
-    ${stamp}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
-    IF    $stamp == 'NONE'
-        Skip    The reference capture is not there yet: run this suite once before the firmware change, so that the capture of the reference firmware exists.
+    ${stamp_reference_local}=    Evaluate    os.path.join($local_dir, $version_before.rsplit('/', 1)[1])    modules=os
+    ${stamp_reference}=    IT COMMON - Read Local File Or Return None    ${stamp_reference_local}
+    IF    $stamp_reference == 'NONE'
+        Skip    The capture of the reference firmware is not there yet: CF-023 has to run before the downgrade, so that the capture of the reference firmware exists.
     END
-    IF    $stamp == $label
-        Skip    The firmware in place is still ${label}: the firmware upgrade is a step of the bench procedure, it has to be done between the two runs of this suite.
+    ${stamp_upgrade_local}=    Evaluate    os.path.join($local_dir, $version_upgrade.rsplit('/', 1)[1])    modules=os
+    ${stamp_upgrade}=    IT COMMON - Read Local File Or Return None    ${stamp_upgrade_local}
+    IF    $stamp_upgrade == 'NONE'
+        Skip    The capture of the upgraded firmware is not there yet: CF-023 has to run before the downgrade, so that the suite can tell that the unit was upgraded.
     END
-    ${capture}=    IT COMMON - Run Dut Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
+    IF    $stamp_upgrade == $label
+        Skip    The firmware in place is ${label}, the same version as the capture of the upgraded firmware: the downgrade was not done yet.
+    END
+    IF    $label != $stamp_reference
+        Skip    The firmware in place is ${label} and not the reference firmware ${stamp_reference}: the downgrade has to bring the unit back to the reference firmware.
+    END
+    ${capture}=    IT COMMON - Run Linux Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
     Log    ${capture}
-    ${listing}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_file}
+    ${listing}=    IT COMMON - Run Linux Command And Return    ls -l ${capture_file}
     IF    'No such file' in $listing
         Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}
     END
     ${size}=    IT COMMON - Wait For File On Dut    ${capture_file}    timeout=60
-    ${lines}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_file}
+    ${lines}=    IT COMMON - Run Linux Command And Return    wc -l < ${capture_file}
     ${count}=    Evaluate    int($lines.split()[0])    modules=builtins
     ${spectrum}=    Evaluate    int($size) > 0 and $count > 1000    modules=builtins
     IF    not $spectrum
         Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}
     END
-    ${written}=    IT COMMON - Run Dut Command And Return    echo ${label} > ${stamp_file}
+    ${written}=    IT COMMON - Run Linux Command And Return    echo ${label} > ${stamp_file}
     Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines
+    ${b64}=    IT COMMON - Run Linux Command And Return    cat ${capture_file} | base64
+    ${local_capture}=    Evaluate    os.path.join($local_dir, $capture_file.rsplit('/', 1)[1])    modules=os
+    ${local_stamp}=    Evaluate    os.path.join($local_dir, $stamp_file.rsplit('/', 1)[1])    modules=os
+    ${content}=    Evaluate    base64.b64decode($b64)    modules=base64
+    Create File    ${local_capture}    ${content}
+    Create File    ${local_stamp}    ${label}
+    Log    The capture is pulled to ${local_capture}
 
-[CF-024-3]Compare the two captures
+[CF-024-3]Compare the capture of the reference firmware with the capture of the downgraded firmware
     [Documentation]
     ...              Step 1. Read the firmware version of both captures
-    ...              Step 2. The two captures have to come from two different firmware versions
+    ...              Step 2. Both captures have to come from the reference firmware
     ...              Step 3. The two captures have to hold the same number of bins, so that they can be compared
     ...              Step 4. Report the two versions, the number of bins and the deviation limits of the template
-    [Tags]    CUST_FACING    CLI    FILE    BENCH
+    [Tags]    CLI    FILE    BENCH
     VAR    ${sc_log}    ${case_name}-3_compare.log    scope=TEST
-    ${stamp_a}=    IT COMMON - Run Dut Command And Return    test -f ${version_before} && cat ${version_before} || echo NONE
-    ${stamp_b}=    IT COMMON - Run Dut Command And Return    test -f ${version_after} && cat ${version_after} || echo NONE
+    ${stamp_a_local}=    Evaluate    os.path.join($local_dir, $version_before.rsplit('/', 1)[1])    modules=os
+    ${stamp_a}=    IT COMMON - Read Local File Or Return None    ${stamp_a_local}
+    ${stamp_b_local}=    Evaluate    os.path.join($local_dir, $version_after.rsplit('/', 1)[1])    modules=os
+    ${stamp_b}=    IT COMMON - Read Local File Or Return None    ${stamp_b_local}
     IF    $stamp_b == 'NONE'
-        Skip    The capture of the firmware in place is not there yet: run this suite once more after the firmware change.
+        Skip    The capture of the downgraded firmware is not there yet: run this suite once more after the downgrade.
     END
-    ${different}=    Evaluate    $stamp_a != $stamp_b    modules=builtins
-    IF    not $different
-        Fail    The two captures come from the same firmware (${stamp_a}): the firmware upgrade was not done between the two runs of this suite.
+    ${same}=    Evaluate    $stamp_a == $stamp_b    modules=builtins
+    IF    not $same
+        Fail    The capture of the downgraded firmware is of ${stamp_b} and not of the reference firmware ${stamp_a}.
     END
-    ${listing_a}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_before}
-    IF    'No such file' in $listing_a
-        Fail    The reference capture is not there: ${capture_before}
+    ${capture_a_local}=    Evaluate    os.path.join($local_dir, $capture_before.rsplit('/', 1)[1])    modules=os
+    ${capture_b_local}=    Evaluate    os.path.join($local_dir, $capture_after.rsplit('/', 1)[1])    modules=os
+    ${listing_a}=    IT COMMON - Read Local File Or Return None    ${capture_a_local}
+    IF    $listing_a == 'NONE'
+        Fail    The capture of the reference firmware is not there: ${capture_a_local}
     END
-    ${listing_b}=    IT COMMON - Run Dut Command And Return    ls -l ${capture_after}
-    IF    'No such file' in $listing_b
-        Fail    The capture of the firmware in place is not there: ${capture_after}
+    ${listing_b}=    IT COMMON - Read Local File Or Return None    ${capture_b_local}
+    IF    $listing_b == 'NONE'
+        Fail    The capture of the downgraded firmware is not there: ${capture_b_local}
     END
-    ${lines_a}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_before}
-    ${lines_b}=    IT COMMON - Run Dut Command And Return    wc -l < ${capture_after}
-    ${bins_a}=    Evaluate    int($lines_a.split()[0])    modules=builtins
-    ${bins_b}=    Evaluate    int($lines_b.split()[0])    modules=builtins
+    ${bins_a}=    Evaluate    len($listing_a.splitlines())    modules=builtins
+    ${bins_b}=    Evaluate    len($listing_b.splitlines())    modules=builtins
     Should Be Equal As Integers    ${bins_b}    ${bins_a}    msg=The two captures do not hold the same number of bins, so they cannot be compared.
-    Log    FW_A: ${stamp_a}
-    Log    FW_B: ${stamp_b}
+    Log    FW_A: ${stamp_a} (the reference capture)
+    Log    FW_B: ${stamp_b} (the capture after the downgrade)
     Log    The two captures hold ${bins_a} bins each
     Log    The deviation limits of the template: total power ${threshold_total_power_db} dB, noise floor ${threshold_noise_floor_db} dB, slope ${threshold_slope_db_per_mhz} dB/MHz, flatness ${threshold_flatness_db} dB
     Log    The four metrics of the template and their deviation are computed by the bench script from the two dump files: ${capture_before} and ${capture_after}

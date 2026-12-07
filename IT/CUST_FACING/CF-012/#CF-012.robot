@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Configure the us-profile of the south port
+# @comment: Configure the spectrum allocation
 Documentation    CUST_FACING | Comcast CLI
-...              Configure the south port us-profile (rlsp) and commit it, then check the value in the HAL and in ampapp_data.json (User Guide 3.3). The rlsp of the south port is put back at the end of the case.
+...              Configure the spectrum allocation (the downstream, the legacy upstream and the extended upstream frequency range, the subband modes) and commit it, then check the values in the HAL and in ampapp_data.json (User Guide 3.4). The allocation is put back at the end of the case.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,49 +13,156 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-012-1]Configure the us-profile of the south port
+[CF-012-1]Configure the spectrum allocation and commit it
     [Documentation]
-    ...              Step 1. Enter the us-profile view of the south port and read the rlsp
-    ...              Step 2. Set the rlsp of the template and commit it
-    ...              Step 3. Read the rlsp back
-    ...              Step 4. Check the rlsp in the HAL and in ampapp_data.json
-    ...              Step 5. Put the rlsp of the south port back
-    ...              Step 6. Leave the view
-    [Tags]    CUST_FACING    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-1_us_profile.log    scope=TEST
-    ${enter}=    IT COMMON - Fdx Enter View    configure us-profile south    us-profile-south
-    ${before}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    show configuration
+    ...              Step 1. Enter the spectrum view and read the allocation
+    ...              Step 2. Make sure that the local configuration holds the three subbands of the template
+    ...              Step 3. Set the six frequency ranges and the mode of the three subbands
+    ...              Step 4. Add a fourth subband and remove it again, as the template asks
+    ...              Step 5. Commit the allocation and read it back
+    ...              Step 6. Check the allocation in the HAL and in ampapp_data.json
+    ...              Step 7. Put the spectrum allocation back
+    ...              Step 8. Leave the view
+    [Tags]    CLI    FILE    WRITE
+    VAR    ${sc_log}    ${case_name}-1_spectrum.log    scope=TEST
+    ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
+    ${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     Log    ${before}
-    ${orig_rlsp}=    IT COMMON - Get Clish Field    ${before}    rlsp
+    ${orig_ds_start}=    IT COMMON - Get Clish Field    ${before}    ds-start-freq
+    ${orig_ds_end}=    IT COMMON - Get Clish Field    ${before}    ds-end-freq
+    ${orig_us_legacy_start}=    IT COMMON - Get Clish Field    ${before}    us-legacy-start-freq
+    ${orig_us_legacy_end}=    IT COMMON - Get Clish Field    ${before}    us-legacy-end-freq
+    ${orig_us_ext_start}=    IT COMMON - Get Clish Field    ${before}    us-extended-start-freq
+    ${orig_us_ext_end}=    IT COMMON - Get Clish Field    ${before}    us-extended-end-freq
+    ${orig_subbands}=    IT COMMON - Get Count After Label    ${before}    Total subbands
+    ${orig_modes}=    Create List
+    FOR    ${index}    IN RANGE    ${orig_subbands}
+        ${mode}=    IT COMMON - Get Clish Field    ${before}    subBand:${index} mode
+        Append To List    ${orig_modes}    ${mode}
+    END
+    ${orig_exclusions}=    IT COMMON - Get Count After Label    ${before}    Total frequency exclusions
+    Should Be True    $orig_subbands <= 3    msg=The DUT holds ${orig_subbands} subbands; refusing to remove one.
     TRY
-        ${set}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    rlsp 8.20
-        Should Contain    ${set}    is set from
-        Should Contain    ${set}    8.20
-        ${commit}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    commit
+        FOR    ${index}    IN RANGE    ${orig_subbands}    3
+            ${added}=    IT COMMON - Run Clish View Command And Return    spectrum    subband add bidi
+            Should Contain    ${added}    successfully added mode bidi
+        END
+        ${staged}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
+        IT COMMON - Clish Number Should Equal    ${staged}    Total subbands    3
+        ${ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq 108000000
+        Should Contain    ${ds_start}    is set from
+        ${ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq 1218000000
+        Should Contain    ${ds_end}    is set from
+        ${us_legacy_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-start-freq 5000000
+        Should Contain    ${us_legacy_start}    is set from
+        ${us_legacy_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-end-freq 85000000
+        Should Contain    ${us_legacy_end}    is set from
+        ${us_ext_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-start-freq 108000000
+        Should Contain    ${us_ext_start}    is set from
+        ${us_ext_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-end-freq 396000000
+        Should Contain    ${us_ext_end}    is set from
+        ${sub0}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 0 ds
+        Should Contain    ${sub0}    is set from
+        ${sub1}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 1 ds
+        Should Contain    ${sub1}    is set from
+        ${sub2}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 2 ds
+        Should Contain    ${sub2}    is set from
+        ${add}=    IT COMMON - Run Clish View Command And Return    spectrum    subband add bidi
+        Should Contain    ${add}    successfully added mode bidi
+        ${remove}=    IT COMMON - Run Clish View Command And Return    spectrum    subband remove 3
+        Should Contain    ${remove}    successfully deleted index 3
+        ${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
         Should Contain    ${commit}    applied local configuration
-        ${after}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    show configuration
+        ${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         Log    ${after}
-        IT COMMON - Clish Number Should Equal    ${after}    rlsp    8.20
-        ${south_hal}=    IT COMMON - Run Dut Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c south    timeout=60
-        Log    ${south_hal}
-        ${south_begin}=    Evaluate    $south_hal.index('{')    modules=builtins
-        ${south_end}=    Evaluate    $south_hal.rindex('}')    modules=builtins
-        ${south_block}=    Evaluate    $south_hal[$south_begin + 1:$south_end]    modules=builtins
-        ${south_json}=    Evaluate    json.loads($south_block)    modules=json
-        ${hal_rlsp}=    IT COMMON - Get Dict Field    ${south_json}    target_receive_power_dbmv_per_6_4_mhz
-        ${ok_hal_rlsp}=    Evaluate    abs(float($hal_rlsp) - 8.20) < 0.001    modules=builtins
-        Should Be True    ${ok_hal_rlsp}    msg=${hal_rlsp} is not 8.20
+        IT COMMON - Clish Number Should Equal    ${after}    ds-start-freq    108000000
+        IT COMMON - Clish Number Should Equal    ${after}    ds-end-freq    1218000000
+        IT COMMON - Clish Number Should Equal    ${after}    us-legacy-start-freq    5000000
+        IT COMMON - Clish Number Should Equal    ${after}    us-legacy-end-freq    85000000
+        IT COMMON - Clish Number Should Equal    ${after}    us-extended-start-freq    108000000
+        IT COMMON - Clish Number Should Equal    ${after}    us-extended-end-freq    396000000
+        IT COMMON - Clish Number Should Equal    ${after}    Total subbands    3
+        FOR    ${index}    IN RANGE    3
+            ${mode}=    IT COMMON - Get Clish Field    ${after}    subBand:${index} mode
+            Should Be Equal    ${mode}    "ds"
+        END
+        ${spectrum_hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c spectrum    timeout=60
+        Log    ${spectrum_hal}
+        ${spectrum_begin}=    Evaluate    $spectrum_hal.index('{')    modules=builtins
+        ${spectrum_end}=    Evaluate    $spectrum_hal.rindex('}')    modules=builtins
+        ${spectrum_block}=    Evaluate    $spectrum_hal[$spectrum_begin:$spectrum_end + 1]    modules=builtins
+        ${spectrum_json}=    Evaluate    json.loads($spectrum_block)    modules=json
+        ${hal_ds_start}=    IT COMMON - Get Dict Field    ${spectrum_json}    downstream_begin_hz
+        Should Be Equal As Integers    ${hal_ds_start}    108000000
+        ${hal_ds_end}=    IT COMMON - Get Dict Field    ${spectrum_json}    downstream_end_hz
+        Should Be Equal As Integers    ${hal_ds_end}    1218000000
+        ${hal_us_legacy_start}=    IT COMMON - Get Dict Field    ${spectrum_json}    legacy_upstream_begin_hz
+        Should Be Equal As Integers    ${hal_us_legacy_start}    5000000
+        ${hal_us_legacy_end}=    IT COMMON - Get Dict Field    ${spectrum_json}    legacy_upstream_end_hz
+        Should Be Equal As Integers    ${hal_us_legacy_end}    85000000
+        ${hal_us_ext_start}=    IT COMMON - Get Dict Field    ${spectrum_json}    extended_upstream_begin_hz
+        Should Be Equal As Integers    ${hal_us_ext_start}    108000000
+        ${hal_us_ext_end}=    IT COMMON - Get Dict Field    ${spectrum_json}    extended_upstream_end_hz
+        Should Be Equal As Integers    ${hal_us_ext_end}    396000000
+        ${hal_modes}=    IT COMMON - Get Dict Field    ${spectrum_json}    subband_modes
+        ${hal_modes_length}=    Get Length    ${hal_modes}
+        Should Be Equal As Integers    ${hal_modes_length}    3
+        FOR    ${index}    IN RANGE    3
+            ${mode}=    Get From List    ${hal_modes}    ${index}
+            Should Be Equal    ${mode}    DownstreamOnly
+        END
+        ${hal_exclusions}=    IT COMMON - Get Dict Field    ${spectrum_json}    frequency_exclusion_descriptors
+        ${hal_exclusions_length}=    Get Length    ${hal_exclusions}
+        Should Be Equal As Integers    ${hal_exclusions_length}    ${orig_exclusions}
         ${file}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/ampapp_data.json
-        ${south_cfg}=    IT COMMON - Get Dict Field    ${file}    south_port_configuration
-        ${store_rlsp}=    IT COMMON - Get Dict Field    ${south_cfg}    target_receive_power_dbmv_per_6_4_mhz
-        ${ok_store_rlsp}=    Evaluate    abs(float($store_rlsp) - 8.20) < 0.001    modules=builtins
-        Should Be True    ${ok_store_rlsp}    msg=${store_rlsp} is not 8.20
+        ${alloc}=    IT COMMON - Get Dict Field    ${file}    spectrum_allocation
+        ${store_ds_start}=    IT COMMON - Get Dict Field    ${alloc}    downstream_begin_hz
+        Should Be Equal As Integers    ${store_ds_start}    108000000
+        ${store_ds_end}=    IT COMMON - Get Dict Field    ${alloc}    downstream_end_hz
+        Should Be Equal As Integers    ${store_ds_end}    1218000000
+        ${store_us_legacy_start}=    IT COMMON - Get Dict Field    ${alloc}    legacy_upstream_begin_hz
+        Should Be Equal As Integers    ${store_us_legacy_start}    5000000
+        ${store_us_legacy_end}=    IT COMMON - Get Dict Field    ${alloc}    legacy_upstream_end_hz
+        Should Be Equal As Integers    ${store_us_legacy_end}    85000000
+        ${store_us_ext_start}=    IT COMMON - Get Dict Field    ${alloc}    extended_upstream_begin_hz
+        Should Be Equal As Integers    ${store_us_ext_start}    108000000
+        ${store_us_ext_end}=    IT COMMON - Get Dict Field    ${alloc}    extended_upstream_end_hz
+        Should Be Equal As Integers    ${store_us_ext_end}    396000000
+        ${store_modes}=    IT COMMON - Get Dict Field    ${alloc}    subband_modes
+        ${store_modes_length}=    Get Length    ${store_modes}
+        Should Be Equal As Integers    ${store_modes_length}    3
+        FOR    ${index}    IN RANGE    3
+            ${mode}=    Get From List    ${store_modes}    ${index}
+            Should Be Equal    ${mode}    DownstreamOnly
+        END
+        ${store_exclusions}=    IT COMMON - Get Dict Field    ${alloc}    frequency_exclusion_descriptors
+        ${store_exclusions_length}=    Get Length    ${store_exclusions}
+        Should Be Equal As Integers    ${store_exclusions_length}    ${orig_exclusions}
     FINALLY
-        ${restore}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    rlsp ${orig_rlsp}
-        ${restore_commit}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    commit
+        ${restore_ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq ${orig_ds_start}
+        ${restore_ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq ${orig_ds_end}
+        ${restore_us_legacy_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-start-freq ${orig_us_legacy_start}
+        ${restore_us_legacy_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-end-freq ${orig_us_legacy_end}
+        ${restore_us_ext_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-start-freq ${orig_us_ext_start}
+        ${restore_us_ext_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-end-freq ${orig_us_ext_end}
+        ${restored}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
+        ${count_now}=    IT COMMON - Get Count After Label    ${restored}    Total subbands
+        ${remove_from}=    Evaluate    $count_now - 1    modules=builtins
+        ${remove_to}=    Evaluate    $orig_subbands - 1    modules=builtins
+        FOR    ${index}    IN RANGE    ${remove_from}    ${remove_to}    -1
+            ${removed}=    IT COMMON - Run Clish View Command And Return    spectrum    subband remove ${index}
+            Should Contain    ${removed}    successfully deleted index ${index}
+        END
+        FOR    ${index}    IN RANGE    ${orig_subbands}
+            ${mode}=    Get From List    ${orig_modes}    ${index}
+            ${mode}=    Evaluate    $mode.strip('"')    modules=builtins
+            ${set_mode}=    IT COMMON - Run Clish View Command And Return    spectrum    subband ${index} ${mode}
+            Should Contain    ${set_mode}    is set from
+        END
+        ${restore_commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
         Should Contain    ${restore_commit}    applied local configuration
     END
-    ${exit}=    IT COMMON - Fdx Exit View    us-profile-south
+    ${exit}=    IT COMMON - Clish Exit View    spectrum
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

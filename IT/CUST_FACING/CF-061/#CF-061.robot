@@ -22,12 +22,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Read the MSC statistics
     ...              Step 6. Read the MGC timeout
     ...              Step 7. Read the bypass controller decision
-    [Tags]    CUST_FACING    CLI
+    [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_read.log    scope=TEST
     VAR    @{states}    INIT    RUNNING    SUSPEND
     VAR    @{controllers}    NONE    PAB    ALN    ASC    MGC
     VAR    @{decisions}    disabled    enabled
-    ${state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
+    ${state}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state
     Log    ${state}
     ${state_value}=    IT COMMON - Get Cli Field    ${state}    MSC state
     ${state_name}=    Evaluate    $state_value.split(' ')[0]    modules=builtins
@@ -37,7 +37,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IF    $state_number is not None
         Should Be Equal As Integers    ${state_number}    ${state_expected}
     END
-    ${controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
+    ${controller}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_controller
     Log    ${controller}
     ${controller_value}=    IT COMMON - Get Cli Field    ${controller}    MSC controller
     ${controller_name}=    Evaluate    $controller_value.split(' ')[0]    modules=builtins
@@ -47,19 +47,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IF    $controller_number is not None
         Should Be Equal As Integers    ${controller_number}    ${controller_expected}
     END
-    ${stats}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_stats
+    ${stats}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_stats
     Log    ${stats}
     ${forwards}=    IT COMMON - Get Cli Field    ${stats}    successful_forwards
     ${failures}=    IT COMMON - Get Cli Field    ${stats}    failed_forwards
     ${are_numbers}=    Evaluate    $forwards.isdigit() and $failures.isdigit()    modules=builtins
     Should Be True    ${are_numbers}    msg=The MSC statistics report "${forwards}" successful and "${failures}" failed forwards, expected two numbers
-    ${timeout}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+    ${timeout}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout
     Log    ${timeout}
     ${timeout_value}=    IT COMMON - Get Cli Field    ${timeout}    MGC timeout
     ${seconds}=    Evaluate    float($timeout_value.split()[0])    modules=builtins
     ${in_range}=    Evaluate    1 <= $seconds <= 3600    modules=builtins
     Should Be True    ${in_range}    msg=The MGC timeout is "${timeout_value}", expected a number of seconds between 1 and 3600
-    ${bypass}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
+    ${bypass}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_bypass_controller_decision
     Log    ${bypass}
     ${bypass_value}=    IT COMMON - Get Cli Field    ${bypass}    Bypass controller decision
     IT COMMON - Value Should Be One Of    ${bypass_value}    ${decisions}
@@ -71,40 +71,65 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Set the state with the name of the state and read the state again
     ...              Step 4. Set the controller to 3 (ASC) and read the controller again
     ...              Step 5. Set the controller with the name of the controller and read it again
-    [Tags]    CUST_FACING    CLI    WRITE
+    ...              
+    ...              The state setter is not implemented: the command succeeds but the
+    ...              state does not change. The controller setter is implemented on
+    ...              007ER5, but the MSC hands the amplifier only up its priority
+    ...              (NONE < ASC < MGC < PAB = ALN): a set to a controller of lower
+    ...              priority is refused and the value stays. The restore of the
+    ...              controller is attempted and its refusal is reported.
+    [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-2_set_state.log    scope=TEST
     VAR    @{states}    INIT    RUNNING    SUSPEND
     VAR    @{controllers}    NONE    PAB    ALN    ASC    MGC
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
-    ${state_before}=    IT COMMON - Get Cli Field    ${before}    MSC state
-    ${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_state 3
-    Log    ${set}
-    Should Contain    ${set}    MSC state set to: RUNNING
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
-    ${state_after}=    IT COMMON - Get Cli Field    ${after}    MSC state
-    Log    The MSC state is "${state_before}" before the set and "${state_after}" after it
-    Should Be Equal    ${state_after}    ${state_before}
-    ${symbolic}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_state RUNNING
-    Log    ${symbolic}
-    ${after_symbolic}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state
-    ${state_symbolic}=    IT COMMON - Get Cli Field    ${after_symbolic}    MSC state
-    ${state_name}=    Evaluate    $state_symbolic.split(' ')[0]    modules=builtins
-    IT COMMON - Value Should Be One Of    ${state_name}    ${states}
-    ${controller_before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state
+    ${state_value}=    IT COMMON - Get Cli Field    ${before}    MSC state
+    ${state_number}=    Evaluate    int($state_value.split('(')[1].split(')')[0]) if '(' in $state_value else None    modules=builtins
+    ${controller_before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_controller
     ${controller_value}=    IT COMMON - Get Cli Field    ${controller_before}    MSC controller
-    ${set_controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_controller 3
-    Log    ${set_controller}
-    Should Contain    ${set_controller}    MSC controller set to: ASC
-    ${controller_after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
-    ${controller_after_value}=    IT COMMON - Get Cli Field    ${controller_after}    MSC controller
-    Log    The MSC controller is "${controller_value}" before the set and "${controller_after_value}" after it
-    Should Be Equal    ${controller_after_value}    ${controller_value}
-    ${symbolic_controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_controller ASC
-    Log    ${symbolic_controller}
-    ${controller_symbolic}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
-    ${controller_symbolic_value}=    IT COMMON - Get Cli Field    ${controller_symbolic}    MSC controller
-    ${controller_name}=    Evaluate    $controller_symbolic_value.split(' ')[0]    modules=builtins
-    IT COMMON - Value Should Be One Of    ${controller_name}    ${controllers}
+    ${controller_number}=    Evaluate    int($controller_value.split('(')[1].split(')')[0]) if '(' in $controller_value else None    modules=builtins
+    TRY
+        ${set}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_msc_state 3
+        Log    ${set}
+        Should Contain    ${set}    MSC state set to: RUNNING
+        ${after}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state
+        ${state_after}=    IT COMMON - Get Cli Field    ${after}    MSC state
+        Log    The MSC state is "${state_value}" before the set and "${state_after}" after it
+        Should Be Equal    ${state_after}    ${state_value}
+        ${symbolic}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_msc_state RUNNING
+        Log    ${symbolic}
+        ${after_symbolic}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state
+        ${state_symbolic}=    IT COMMON - Get Cli Field    ${after_symbolic}    MSC state
+        ${state_name}=    Evaluate    $state_symbolic.split(' ')[0]    modules=builtins
+        IT COMMON - Value Should Be One Of    ${state_name}    ${states}
+        ${set_controller}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_msc_controller 3
+        Log    ${set_controller}
+        ${controller_after}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_controller
+        ${controller_after_value}=    IT COMMON - Get Cli Field    ${controller_after}    MSC controller
+        Log    The MSC controller is "${controller_value}" before the set and "${controller_after_value}" after it
+        ${refused}=    Evaluate    'Failed to set' in $set_controller    modules=builtins
+        IF    $refused
+            Should Be Equal    ${controller_after_value}    ${controller_value}
+        ELSE
+            Should Contain    ${set_controller}    MSC controller set to: ASC
+            Should Be Equal    ${controller_after_value}    ASC (3)
+        END
+        ${symbolic_controller}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_msc_controller ASC
+        Log    ${symbolic_controller}
+        ${controller_symbolic}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_controller
+        ${controller_symbolic_value}=    IT COMMON - Get Cli Field    ${controller_symbolic}    MSC controller
+        ${controller_name}=    Evaluate    $controller_symbolic_value.split(' ')[0]    modules=builtins
+        IT COMMON - Value Should Be One Of    ${controller_name}    ${controllers}
+    FINALLY
+        IF    $state_number is not None
+            ${back}=    IT COMMON - Run Linux Command And Return        sc_msc_cli set_msc_state ${state_number}
+            Log    The MSC state was put back: ${back}
+        END
+        IF    $controller_number is not None
+            ${back}=    IT COMMON - Run Linux Command And Return        sc_msc_cli set_msc_controller ${controller_number}
+            Log    The MSC controller was put back: ${back}
+        END
+    END
 
 [CF-061-3]Set the MGC timeout and put it back
     [Documentation]
@@ -113,35 +138,35 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Set the timeout to the two ends of the range and read it back
     ...              Step 4. Set a timeout out of the range and check that the value does not change
     ...              Step 5. Put the timeout that was in place before back
-    [Tags]    CUST_FACING    CLI    WRITE
+    [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-3_timeout.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout
     ${old}=    IT COMMON - Get Cli Field    ${before}    MGC timeout
     ${old_seconds}=    Evaluate    int(float($old.split()[0]))    modules=builtins
     TRY
-        ${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 300
+        ${set}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout 300
         Log    ${set}
-        Should Contain    ${set}    MGC timeout set to: 300 seconds.
-        ${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+        Should Contain    ${set}    MGC timeout set to 300 seconds.
+        ${after}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout
         ${value}=    IT COMMON - Get Cli Field    ${after}    MGC timeout
         ${seconds}=    Evaluate    int(float($value.split()[0]))    modules=builtins
         Should Be Equal As Integers    ${seconds}    300
-        ${low}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 1
+        ${low}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout 1
         Log    ${low}
-        Should Contain    ${low}    MGC timeout set to: 1 seconds.
-        ${high}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 3600
+        Should Contain    ${low}    MGC timeout set to 1 seconds.
+        ${high}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout 3600
         Log    ${high}
-        Should Contain    ${high}    MGC timeout set to: 3600 seconds.
-        ${bad}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 3700
+        Should Contain    ${high}    MGC timeout set to 3600 seconds.
+        ${bad}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout 3700
         Log    ${bad}
         Should Contain    ${bad}    invalid timeout 3700
         Should Contain    ${bad}    valid range: 1-3600 seconds
-        ${still}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+        ${still}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout
         ${value2}=    IT COMMON - Get Cli Field    ${still}    MGC timeout
         ${seconds2}=    Evaluate    int(float($value2.split()[0]))    modules=builtins
         Should Be Equal As Integers    ${seconds2}    3600
     FINALLY
-        ${back}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout ${old_seconds}
+        ${back}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout ${old_seconds}
         Log    The MGC timeout was put back: ${back}
     END
 
@@ -151,26 +176,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Set the decision to 1 and read it back
     ...              Step 3. Set the decision to 0 and read it back
     ...              Step 4. Put the decision that was in place before back
-    [Tags]    CUST_FACING    CLI    WRITE
+    [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-4_bypass.log    scope=TEST
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_bypass_controller_decision
     ${old}=    IT COMMON - Get Cli Field    ${before}    Bypass controller decision
     ${old_argument}=    Evaluate    1 if '${old}'.strip().lower() == 'enabled' else 0    modules=builtins
     TRY
-        ${on}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 1
+        ${on}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_bypass_controller_decision 1
         Log    ${on}
         Should Contain    ${on}    Bypass controller decision set to: enabled
-        ${on_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
+        ${on_state}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_bypass_controller_decision
         ${on_value}=    IT COMMON - Get Cli Field    ${on_state}    Bypass controller decision
         Should Be Equal    ${on_value}    enabled
-        ${off}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision 0
+        ${off}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_bypass_controller_decision 0
         Log    ${off}
         Should Contain    ${off}    Bypass controller decision set to: disabled
-        ${off_state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
+        ${off_state}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_bypass_controller_decision
         ${off_value}=    IT COMMON - Get Cli Field    ${off_state}    Bypass controller decision
         Should Be Equal    ${off_value}    disabled
     FINALLY
-        ${back}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_bypass_controller_decision ${old_argument}
+        ${back}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_bypass_controller_decision ${old_argument}
         Log    The bypass controller decision was put back: ${back}
     END
 *** Keywords ***

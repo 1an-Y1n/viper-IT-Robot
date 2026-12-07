@@ -21,23 +21,23 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Run show again and check that the snapshot file is gone
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_clear.log    scope=TEST
-    IT COMMON - Fdx Enter View    configure calibration    calibration
+    IT COMMON - Clish Enter View    configure calibration    calibration
     TRY
-        ${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+        ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
         IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1
         IT COMMON - Check Calibration Result    ${start}    0
     FINALLY
-        IT COMMON - Fdx Exit View    calibration
+        IT COMMON - Clish Exit View    calibration
     END
-    ${before}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${before}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=No calibration snapshot was saved
-    ${clear}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot clear
+    ${clear}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot clear
     Should Contain    ${clear}    asc_calib_snapshot clear done
-    ${after}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${after}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${after}    ds_end_frequency_hz
     Should Be Equal    ${end_freq.split()[0]}    0
-    ${out}=    IT COMMON - Run Dut Command And Return    ls -l /mnt/sc_nonvol/asc_calib_snapshot.json
+    ${out}=    IT COMMON - Run Linux Command And Return    ls -l /mnt/sc_nonvol/asc_calib_snapshot.json
     Should Contain    ${out}    ls: /mnt/sc_nonvol/asc_calib_snapshot.json: No such file or directory
 *** Keywords ***
 Suite Initialization
@@ -50,6 +50,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

@@ -23,24 +23,24 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    @{tcp_fields}    calib_npf_tcp    calib_npd_tcp    calib_ds_spf_tcp    target_soc_in_tcp
     VAR    @{state_fields}    np_ds_att_after_lna_attenuation_db    np_ds_att_before_lna_attenuation_db    np_ds_att_between_lnas_attenuation_db    np_ds_inverse_eq_tilt_db    np_ds_vceq_tilt_db    sp_ds_1p2g_veq_tilt_db    sp_ds_1p8g_veq_tilt_db    sp_ds_att_attenuation_db    us_fdx_in_att_attenuation_db    us_fdx_out_att_attenuation_db    us_fdx_out_vceq_tilt_db    us_legacy_att_after_lna_attenuation_db    us_legacy_att_before_lna_attenuation_db
     VAR    @{bin_fields}    pilot_wbfft    np_ds_reference_dsis    sp_ds_target_spectrum    np_f_reference_spectrum    fdx_path_gain_cal
-    IT COMMON - Fdx Enter View    configure calibration    calibration
+    IT COMMON - Clish Enter View    configure calibration    calibration
     TRY
-        ${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600
+        ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
         IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1
         IT COMMON - Check Calibration Result    ${start}    0
     FINALLY
-        IT COMMON - Fdx Exit View    calibration
+        IT COMMON - Clish Exit View    calibration
     END
     ${snapshot_file}=    Set Variable    /mnt/sc_nonvol/asc_calib_snapshot.json
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/asc_calib_snapshot.json    timeout=60
     Should Not Be Equal    ${size}    0
-    ${show}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${show}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${show}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=No calibration snapshot was saved
-    ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     ${fdx_enabled}=    IT COMMON - Get Cli Field    ${agc}    Fdx enable
     Should Be True    $fdx_enabled in ('true', 'false')    msg=Invalid FDX enable state
-    ${summary}=    IT COMMON - Run Dut Root Command And Return    jq -Mce 'select([.pilot_wbfft,.np_ds_reference_dsis,.sp_ds_target_spectrum,.np_f_reference_spectrum,.fdx_path_gain_cal] | all(type == "array")) | {calib_npf_tcp,calib_npd_tcp,calib_ds_spf_tcp,target_soc_in_tcp,calibration_state,pilot_goertzel,counts:{pilot_wbfft:(.pilot_wbfft|length),np_ds_reference_dsis:(.np_ds_reference_dsis|length),sp_ds_target_spectrum:(.sp_ds_target_spectrum|length),np_f_reference_spectrum:(.np_f_reference_spectrum|length),fdx_path_gain_cal:(.fdx_path_gain_cal|length)}}' ${snapshot_file}    timeout=120
+    ${summary}=    IT COMMON - Run Linux Command And Return Marked    jq -Mce 'select([.pilot_wbfft,.np_ds_reference_dsis,.sp_ds_target_spectrum,.np_f_reference_spectrum,.fdx_path_gain_cal] | all(type == "array")) | {calib_npf_tcp,calib_npd_tcp,calib_ds_spf_tcp,target_soc_in_tcp,calibration_state,pilot_goertzel,counts:{pilot_wbfft:(.pilot_wbfft|length),np_ds_reference_dsis:(.np_ds_reference_dsis|length),sp_ds_target_spectrum:(.sp_ds_target_spectrum|length),np_f_reference_spectrum:(.np_f_reference_spectrum|length),fdx_path_gain_cal:(.fdx_path_gain_cal|length)}}' ${snapshot_file}    timeout=120
     ${parsed}=    Evaluate    json.loads($summary)    modules=json
     FOR    ${field}    IN    @{tcp_fields}
         ${actual}=    IT COMMON - Get Cli Field    ${show}    ${field}
@@ -72,18 +72,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         END
         Should Be Equal As Integers    ${actual.split()[0]}    ${count}    msg=Snapshot bin count ${field} differs from show
     END
-    ${before_hash}=    IT COMMON - Run Dut Root Command And Return    sha256sum ${snapshot_file}
+    ${before_hash}=    IT COMMON - Run Linux Command And Return Marked    sha256sum ${snapshot_file}
     Should Match Regexp    ${before_hash.strip()}    ^[0-9a-f]{64}\\s
     ${boot_id}=    IT ASC - Get DUT Boot ID
-    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset
+    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
     Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
-    ${after_hash}=    IT COMMON - Run Dut Root Command And Return    sha256sum ${snapshot_file}
+    ${after_hash}=    IT COMMON - Run Linux Command And Return Marked    sha256sum ${snapshot_file}
     Should Be Equal    ${after_hash.strip()}    ${before_hash.strip()}    msg=Snapshot file changed across reboot
-    ${show}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
-    ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+    ${show}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
+    ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     ${fdx_enabled}=    IT COMMON - Get Cli Field    ${agc}    Fdx enable
     Should Be True    $fdx_enabled in ('true', 'false')    msg=Invalid FDX enable state
-    ${summary}=    IT COMMON - Run Dut Root Command And Return    jq -Mce 'select([.pilot_wbfft,.np_ds_reference_dsis,.sp_ds_target_spectrum,.np_f_reference_spectrum,.fdx_path_gain_cal] | all(type == "array")) | {calib_npf_tcp,calib_npd_tcp,calib_ds_spf_tcp,target_soc_in_tcp,calibration_state,pilot_goertzel,counts:{pilot_wbfft:(.pilot_wbfft|length),np_ds_reference_dsis:(.np_ds_reference_dsis|length),sp_ds_target_spectrum:(.sp_ds_target_spectrum|length),np_f_reference_spectrum:(.np_f_reference_spectrum|length),fdx_path_gain_cal:(.fdx_path_gain_cal|length)}}' ${snapshot_file}    timeout=120
+    ${summary}=    IT COMMON - Run Linux Command And Return Marked    jq -Mce 'select([.pilot_wbfft,.np_ds_reference_dsis,.sp_ds_target_spectrum,.np_f_reference_spectrum,.fdx_path_gain_cal] | all(type == "array")) | {calib_npf_tcp,calib_npd_tcp,calib_ds_spf_tcp,target_soc_in_tcp,calibration_state,pilot_goertzel,counts:{pilot_wbfft:(.pilot_wbfft|length),np_ds_reference_dsis:(.np_ds_reference_dsis|length),sp_ds_target_spectrum:(.sp_ds_target_spectrum|length),np_f_reference_spectrum:(.np_f_reference_spectrum|length),fdx_path_gain_cal:(.fdx_path_gain_cal|length)}}' ${snapshot_file}    timeout=120
     ${parsed}=    Evaluate    json.loads($summary)    modules=json
     FOR    ${field}    IN    @{tcp_fields}
         ${actual}=    IT COMMON - Get Cli Field    ${show}    ${field}

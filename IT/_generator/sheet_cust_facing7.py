@@ -1,4 +1,4 @@
-"""The CUST_FACING sheet of the LE IT test template: CF-054 to CF-061.
+"""The CUST_FACING sheet of the LE IT test template: CF-053 to CF-061.
 
 The "GRPC Tests", the "DS Tracker (Ch13)", the "SSH (Ch14)" and the
 "MSC (sc_msc_cli)" items of the sheet.
@@ -7,16 +7,19 @@ The answers of the DUT behind these items were read off the bench and are in
 IT_DUT_REFERENCE.md; where the template and the DUT disagree, the suite
 reports the difference instead of hiding it:
 
-* CF-054: this firmware has no wbfft data at all, so the capture answers
-  with a failure. The hardware installation answers with a failure as well
+* CF-053: this firmware has no wbfft data at all, so the capture answers
+  with a failure.
+* CF-054: the hardware installation answers with a failure as well
   ("Failed to set NorthPortConfiguration to HAL"), and the calibration gives
   up on the first stage because the bench unit has no signal source.
-* CF-056: the DS Tracker is not deployed on this image, the gRPC call
+* CF-056: the DS Tracker has to be running before the SET (rfimgr only accepts the configuration after the ready event), so the case waits for the process; on this image the tracker is deployed and running (v0.7.20), and the earlier "not deployed" record came from 00.04.006
   answers "Dstracker is not ready.".
 * CF-058: the DUT refuses to disable an authentication method when no user
   could log in any more, so the suite checks what the DUT reports and puts
   the settings back.
 """
+
+import json
 
 from writer import C, S
 
@@ -25,10 +28,54 @@ DS_TRACKER = "DS Tracker (Ch13)"
 SSH = "SSH (Ch14)"
 MSC = "MSC (sc_msc_cli)"
 
-# The first tag of a case is the sheet, the second one is the area, and
-# WRITE says that the case changes the state of the DUT. The BENCH tag is
-# added by the writer when the suite carries bench=True.
-SHEET = "CUST_FACING"
+# The configuration of the DS Tracker of the template (User Guide 13). The
+# suite sets a short period: the tracker writes its telemetry once per
+# configured period, so the first one shows up after a full period, and an
+# hour of waiting is not what this suite is for. Measured on the bench
+# (2026-12-07): with a period of 30 s the five monitor stages are true and the
+# telemetry of the five stages is in the syslog after about 90 seconds; with
+# the 3600 s of the template nothing shows up in the first 15 minutes. The
+# teardown of the suite puts the period of the template back.
+DPM_TEMPLATE_PERIOD = 3600
+DPM_SUITE_PERIOD = 30
+DPM_CONFIGURATION = {
+    "enabled": True,
+    "configuration": {
+        "period_in_seconds": DPM_TEMPLATE_PERIOD,
+        "number_of_wbfft_captures": 200,
+        "number_of_aggregation": 60,
+        "startup_delay_seconds": 0,
+    },
+    "wbfft_capture_configuration": {
+        "description": "Sample FFT config",
+        "start_frequency_hz": 108000000,
+        "end_frequency_hz": 1218000000,
+        "fft_size": 16384,
+        "sampling_rate_hz": 1647000000,
+        "output_format": "OutputFormat_FreqDomainPower",
+        "windowing_mode": "WindowingMode_None",
+        "averaging_mode": "AveragingMode_Time",
+        "output_scale": 6,
+        "aggregation_period_ms": 200,
+        "sample_point": "SamplePoint_NpD",
+        "reset_averaging_between_measurements": False,
+        "measurement_count": 0,
+        "measurement_rate_ms": 1,
+        "total_measurement_duration_ms": 200,
+    },
+    "adjustment_threshold_range": [{"min_value": 188946946, "max_value": 381364161}],
+}
+
+
+def _dpm_payload(period):
+    """The JSON of the configuration of the template with another period."""
+    payload = json.loads(json.dumps(DPM_CONFIGURATION))
+    payload["configuration"]["period_in_seconds"] = period
+    return json.dumps(payload)
+
+# The first tag of a case is the area, and WRITE says that the case changes
+# the state of the DUT. The BENCH tag is added by the writer when the suite
+# carries bench=True.
 
 # The enumerations of the master control (User Guide 10.14).
 MSC_STATES = ["INIT", "RUNNING", "SUSPEND"]
@@ -36,44 +83,17 @@ MSC_CONTROLLERS = ["NONE", "PAB", "ALN", "ASC", "MGC"]
 BYPASS_DECISIONS = ["disabled", "enabled"]
 
 S(
-    "CF-054",
+    "CF-053",
     sheet="CUST_FACING",
     area=GRPC_TESTS,
-    comment="The WBFFT capture and the hardware installation over gRPC",
-    doc="The template holds two content blocks under this id: the WBFFT "
-        "capture over gRPC and the three steps of the hardware installation. "
-        "Both of them are test cases of this suite. This image carries no "
-        "wbfft data at all, so the capture answers with a failure, and the "
-        "hardware installation is refused by the HAL; the cases report what "
-        "the DUT answers.",
+    comment="The WBFFT capture over gRPC",
+    doc="Capture the downstream spectrum with the WBFFT capture of the "
+        "template over gRPC and read the results. This image carries no "
+        "wbfft data at all, so the call answers with a failure and the case "
+        "reports it.",
     vars=[
         ("wbfft_proto", "wbfft_capture.proto"),
         ("wbfft_method", "gnoi.wbfft.v1.WbfftCapture/GetWbfftCapture"),
-        ("hw_proto", "hw_installation.proto"),
-        ("pre_method",
-         "gnoi.hw_installation.v1.HwInstallation/GetPreAlignmentStatus"),
-        ("set_method",
-         "gnoi.hw_installation.v1.HwInstallation/SetInitialConfiguration"),
-        ("cal_method",
-         "gnoi.hw_installation.v1.HwInstallation/StartCalibration"),
-        # The spectrum allocation of the DUT is read before the initial
-        # configuration is set, so that the teardown can put it back.
-        ("spectrum_before", "${NONE}"),
-    ],
-    # The DUT is left with the spectrum allocation it had before the suite.
-    # The teardown runs after all of the cases and it runs even when a case
-    # failed, so it is the right place for that.
-    teardown=[
-        "# Put the spectrum allocation back, so that the DUT is left as it was.",
-        "IF    $spectrum_before is not None",
-        "    ${now}=    IT COMMON - Run Dut Command And Return    sc_cli get_spectrum_allocation",
-        "    ${changed}=    Evaluate    $now.strip() != $spectrum_before.strip()    modules=builtins",
-        "    IF    $changed",
-        "        ${name}=    IT COMMON - Get Cli Field    ${spectrum_before}    description",
-        "        ${restore}=    IT COMMON - Run Dut Command And Return    sc_cli set_spectrum_allocation ${name}",
-        "        Log    The spectrum allocation was put back: ${restore}",
-        "    END",
-        "END",
     ],
     cases=[
         C(
@@ -84,7 +104,7 @@ S(
                 "Step 3. This image carries no wbfft data at all, so the call answers with a",
                 "        failure object and the case reports it",
             ],
-            tags=[SHEET, "GRPC"],
+            tags=["GRPC"],
             log="1_wbfft.log",
             vars=[
                 (
@@ -141,6 +161,47 @@ S(
                 "IT COMMON - Grpc Field Should Exist    ${time}    localTimestamp",
             ],
         ),
+    ],
+)
+
+S(
+    "CF-054",
+    sheet="CUST_FACING",
+    area=GRPC_TESTS,
+    comment="The three steps of the hardware installation over gRPC",
+    doc="Run the three steps of the hardware installation over gRPC: the "
+        "pre-alignment status, the initial configuration and the "
+        "calibration. On this image the HAL refuses the port configuration "
+        "and the calibration gives up on the first stage because the bench "
+        "unit has no signal source; the cases report what the DUT answers.",
+    vars=[
+        ("hw_proto", "hw_installation.proto"),
+        ("pre_method",
+         "gnoi.hw_installation.v1.HwInstallation/GetPreAlignmentStatus"),
+        ("set_method",
+         "gnoi.hw_installation.v1.HwInstallation/SetInitialConfiguration"),
+        ("cal_method",
+         "gnoi.hw_installation.v1.HwInstallation/StartCalibration"),
+        # The spectrum allocation of the DUT is read before the initial
+        # configuration is set, so that the teardown can put it back.
+        ("spectrum_before", "${NONE}"),
+    ],
+    # The DUT is left with the spectrum allocation it had before the suite.
+    # The teardown runs after all of the cases and it runs even when a case
+    # failed, so it is the right place for that.
+    teardown=[
+        "# Put the spectrum allocation back, so that the DUT is left as it was.",
+        "IF    $spectrum_before is not None",
+        "    ${now}=    IT COMMON - Run Linux Command And Return    sc_cli get_spectrum_allocation",
+        "    ${changed}=    Evaluate    $now.strip() != $spectrum_before.strip()    modules=builtins",
+        "    IF    $changed",
+        "        ${name}=    IT COMMON - Get Cli Field    ${spectrum_before}    description",
+        "        ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_spectrum_allocation ${name}",
+        "        Log    The spectrum allocation was put back: ${restore}",
+        "    END",
+        "END",
+    ],
+    cases=[
         C(
             "Read the pre-alignment status over gRPC",
             doc=[
@@ -149,8 +210,8 @@ S(
                 "Step 3. Compare the eCM registration with the one of get_pab_status",
                 "Step 4. Compare the two input powers with the two north port gNMI readings",
             ],
-            tags=[SHEET, "GRPC", "CLI", "GNMI"],
-            log="2_pre_alignment.log",
+            tags=["GRPC", "CLI", "GNMI"],
+            log="1_pre_alignment.log",
             body=[
                 "${response}=    IT COMMON - Grpcurl And Return Json    ${hw_proto}    ${pre_method}",
                 "IT COMMON - Grpc Should Succeed    ${response}",
@@ -165,7 +226,7 @@ S(
                 # The eCM registration of the gRPC answer has to agree with the
                 # one of the PAB status: that is what "consistent with
                 # get_pab_status" means.
-                "${pab}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_status",
+                "${pab}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status",
                 "Log    ${pab}",
                 "${pab_ecm}=    IT COMMON - Get Cli Field    ${pab}    eCM online",
                 "${consistent}=    Evaluate"
@@ -205,8 +266,8 @@ S(
                 "Step 3. The answer has to report a success",
                 "Step 4. Put the spectrum allocation back when the call changed it",
             ],
-            tags=[SHEET, "GRPC", "WRITE"],
-            log="3_initial_configuration.log",
+            tags=["GRPC", "WRITE"],
+            log="2_initial_configuration.log",
             vars=[
                 (
                     "payload",
@@ -236,7 +297,7 @@ S(
                 # The spectrum allocation is read before the call, because the
                 # call writes it: a unit that is left in another lineup is not
                 # the unit the bench handed over.
-                "${spectrum_before}=    IT COMMON - Run Dut Command And Return"
+                "${spectrum_before}=    IT COMMON - Run Linux Command And Return"
                 "    sc_cli get_spectrum_allocation",
                 "Log    ${spectrum_before}",
                 "VAR    ${spectrum_before}    ${spectrum_before}    scope=SUITE",
@@ -250,11 +311,11 @@ S(
                 "    Fail    The initial configuration was refused by the DUT: ${failure}",
                 "END",
                 "IT COMMON - Grpc Should Succeed    ${response}",
-                "${now}=    IT COMMON - Run Dut Command And Return    sc_cli get_spectrum_allocation",
+                "${now}=    IT COMMON - Run Linux Command And Return    sc_cli get_spectrum_allocation",
                 "${changed}=    Evaluate    $now.strip() != $spectrum_before.strip()    modules=builtins",
                 "IF    $changed",
                 "    ${name}=    IT COMMON - Get Cli Field    ${spectrum_before}    description",
-                "    ${restore}=    IT COMMON - Run Dut Command And Return"
+                "    ${restore}=    IT COMMON - Run Linux Command And Return"
                 "    sc_cli set_spectrum_allocation ${name}",
                 "    Log    The spectrum allocation was put back: ${restore}",
                 "END",
@@ -268,8 +329,8 @@ S(
                 "Step 3. Read the calibration status from the clish",
                 "Step 4. The calibration has to end in a success",
             ],
-            tags=[SHEET, "GRPC", "CLI", "WRITE"],
-            log="4_start_calibration.log",
+            tags=["GRPC", "CLI", "WRITE"],
+            log="3_start_calibration.log",
             body=[
                 # StartCalibration is a streaming call: it answers with one
                 # JSON document per message, the progress of a stage and the
@@ -297,11 +358,11 @@ S(
                 " expected them in the order ${expected}",
                 # The calibration status of the clish has to report the stages
                 # as well.
-                "IT COMMON - Fdx Enter View    configure calibration    calibration",
-                "${status}=    IT COMMON - Run Fdx View Command And Return    calibration"
+                "IT COMMON - Clish Enter View    configure calibration    calibration",
+                "${status}=    IT COMMON - Run Clish View Command And Return    calibration"
                 "    show calibration-status",
                 "Log    ${status}",
-                "IT COMMON - Fdx Exit View    calibration",
+                "IT COMMON - Clish Exit View    calibration",
                 "${shown}=    Evaluate"
                 "    [s for s in ('DS1', 'DS2', 'DS3', 'US1') if s in $status]"
                 "    modules=builtins",
@@ -349,7 +410,7 @@ S(
                 "Step 1. Call GetUsFdxDacPowerModeVolatile",
                 "Step 2. The answer has to report the current mode",
             ],
-            tags=[SHEET, "GRPC"],
+            tags=["GRPC"],
             log="1_get.log",
             body=[
                 "${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}",
@@ -376,7 +437,7 @@ S(
                 "Step 3. SET the mode to DISABLED and GET it again",
                 "Step 4. Put the mode that was in place before back",
             ],
-            tags=[SHEET, "GRPC", "WRITE"],
+            tags=["GRPC", "WRITE"],
             log="2_set.log",
             body=[
                 "${before}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}",
@@ -430,59 +491,128 @@ S(
     area=DS_TRACKER,
     comment="The DS Tracker configuration, its process and its monitor data",
     doc="Verify the DS Tracker configuration, its process, its gNMI monitor "
-        "data and the periodic syslog (User Guide 13). The upgrade of the "
-        "binary is a step of the bench procedure: it needs an HTTP server "
-        "with the dsTracker binary, so the suite starts at the "
-        "configuration. This image does not carry the DS Tracker at all, so "
-        "the calls answer that the tracker is not ready.",
+        "data and the periodic syslog (User Guide 13). The first case "
+        "upgrades the dsTracker binary through the UpgradeDpm gRPC call "
+        "(the binary sits on the firmware server), then the configuration "
+        "is set. The tracker has to be running before the SET: rfimgr only "
+        "accepts the configuration once the tracker sent its ready event, "
+        "so the case waits for the process. The period of the configuration "
+        "is 30 s instead of the 3600 s of the template: the tracker writes "
+        "its telemetry once per configured period, so the first one shows up "
+        "after a full period, and an hour of waiting is not what this suite "
+        "is for (measured: with 30 s the five stages are true and the "
+        "telemetry is in the syslog after about 90 seconds). The teardown "
+        "puts the period of the template back. The 1800s cold-start wait "
+        "after a reboot of the User Guide is a bench observation, not a case "
+        "of this suite.",
     vars=[
         ("proto", "ds_periodic_maintanence.proto"),
         ("set_method",
          "gnoi.ds_periodic_maintanence.v1.DownstreamPeriodicMaintanence/SetDpmConfiguration"),
         ("get_method",
          "gnoi.ds_periodic_maintanence.v1.DownstreamPeriodicMaintanence/GetDpmConfiguration"),
+        ("template_payload", _dpm_payload(DPM_TEMPLATE_PERIOD)),
+    ],
+    teardown=[
+        # The suite runs the tracker with a short period so that the first
+        # telemetry shows up within a minute and a half; the teardown puts the
+        # period of the template back. A tracker that is not running cannot
+        # take a configuration (rfimgr waits for its ready event).
+        "${procs}=    IT COMMON - Run Linux Command And Return    ps aux | grep -i track",
+        "IF    '/images/ds-tracker/app/dstracker' in $procs",
+        "    ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}"
+        "    ${set_method}    ${template_payload}",
+        "    Log    The period of the template is put back: ${response}",
+        "    IT COMMON - Grpc Should Succeed    ${response}",
+        "ELSE",
+        "    Log    The DS Tracker is not running, the period of the template"
+        " could not be put back",
+        "END",
     ],
     cases=[
         C(
-            "Set the DS Tracker configuration over gRPC",
+            "Upgrade the DS Tracker binary over gRPC",
             doc=[
-                "Step 1. Call SetDpmConfiguration with the configuration of the template",
+                "Step 1. Call UpgradeDpm with the firmware server and the checksum",
                 "Step 2. The answer has to report a success",
-                "Step 3. GET the configuration again",
-                "Step 4. The answer has to hold the configuration that was set",
+                "Step 3. The launcher has to start the upgraded binary",
             ],
-            tags=[SHEET, "GRPC", "WRITE"],
-            log="1_set.log",
+            tags=["GRPC", "WRITE"],
+            log="0_upgrade.log",
             vars=[
                 (
-                    "payload",
-                    '{"enabled": true, "configuration": {"period_in_seconds": 3600, '
-                    '"number_of_wbfft_captures": 200, "number_of_aggregation": 60, '
-                    '"startup_delay_seconds": 0}, '
-                    '"wbfft_capture_configuration": {"description": "Sample FFT config", '
-                    '"start_frequency_hz": 108000000, "end_frequency_hz": 1218000000, '
-                    '"fft_size": 16384, "sampling_rate_hz": 1647000000, '
-                    '"output_format": "OutputFormat_FreqDomainPower", '
-                    '"windowing_mode": "WindowingMode_None", '
-                    '"averaging_mode": "AveragingMode_Time", '
-                    '"output_scale": 6, "aggregation_period_ms": 200, '
-                    '"sample_point": "SamplePoint_NpD", '
-                    '"reset_averaging_between_measurements": false, '
-                    '"measurement_count": 0, "measurement_rate_ms": 1, '
-                    '"total_measurement_duration_ms": 200}, '
-                    '"adjustment_threshold_range": [{"min_value": 188946946, '
-                    '"max_value": 381364161}]}',
+                    "upgrade_payload",
+                    '{"server_address": "2001:50:7:19::111", '
+                    '"file_path": "/amp-dsTracker-v0.7.20-2026_09_16", '
+                    '"sha256_checksum": '
+                    '"17ffe9418627d43ff30436fef9c71588c87ccd2f74a2dd82a5037a2dd2e005fe"}',
                 ),
+                ("upgrade_method",
+                 "gnoi.ds_periodic_maintanence.v1.DownstreamPeriodicMaintanence/UpgradeDpm"),
             ],
             body=[
                 "${response}=    IT COMMON - Grpcurl And Return Json    ${proto}"
+                "    ${upgrade_method}    ${upgrade_payload}",
+                "Log    ${response}",
+                "IT COMMON - Grpc Should Succeed    ${response}",
+                # The launcher replaces the binary and restarts with it; wait
+                # for the process to be up.
+                "${upgrade_end}=    Evaluate    time.time() + 300    modules=time",
+                "VAR    ${upgraded}    ${FALSE}",
+                "WHILE    $upgrade_end > time.time() and not $upgraded",
+                "    ${procs}=    IT COMMON - Run Linux Command And Return    ps aux | grep -i track",
+                "    ${upgraded}=    Evaluate    '/images/ds-tracker/app/dstracker' in $procs"
+                "    modules=builtins",
+                "    IF    not $upgraded",
+                "        Log    the DS Tracker has not started after the upgrade",
+                "        Sleep    10",
+                "    END",
+                "END",
+                "Should Be True    ${upgraded}"
+                "    msg=The DS Tracker did not start after the upgrade:\\n${procs}",
+            ],
+        ),
+        C(
+            "Set the DS Tracker configuration over gRPC",
+            doc=[
+                "Step 1. Wait until the DS Tracker process is running",
+                "Step 2. Call SetDpmConfiguration with the configuration of the template",
+                "Step 3. The answer has to report a success",
+                "Step 4. GET the configuration again",
+                "Step 5. The answer has to hold the configuration that was set",
+                "The period is 30 s instead of the 3600 s of the template, so that the first telemetry of the tracker shows up within a minute and a half; the teardown puts the period of the template back",
+            ],
+            tags=["GRPC", "WRITE"],
+            log="1_set.log",
+            vars=[
+                ("payload", _dpm_payload(DPM_SUITE_PERIOD)),
+            ],
+            body=[
+                # rfimgr only accepts the configuration once the tracker sent
+                # its ready event, so the process has to be up first.
+                "${ready_end}=    Evaluate    time.time() + 300    modules=time",
+                "VAR    ${tracker_ready}    ${FALSE}",
+                "WHILE    $ready_end > time.time() and not $tracker_ready",
+                "    ${procs}=    IT COMMON - Run Linux Command And Return    ps aux | grep -i track",
+                "    ${tracker_ready}=    Evaluate"
+                "    'dstracker-launcher' in $procs or '/images/ds-tracker/' in $procs"
+                "    modules=builtins",
+                "    IF    not $tracker_ready",
+                "        Log    the DS Tracker is not running yet",
+                "        Sleep    10",
+                "    END",
+                "END",
+                "Should Be True    ${tracker_ready}"
+                "    msg=The DS Tracker is not running, the SET would be refused.",
+                "${response}=    IT COMMON - Grpcurl And Return Json    ${proto}"
                 "    ${set_method}    ${payload}",
                 "Log    ${response}",
-                # The DS Tracker is not deployed on this image, so the call
+                # The tracker can still be not ready (e.g. right after a
+                # reboot, before its ready event reaches rfimgr); the call
                 # answers that it is not ready.
                 "${failure}=    Evaluate    $response.get('failure')    modules=builtins",
                 "IF    $failure",
-                "    Fail    The DS Tracker is not deployed on this image, the DUT answered: ${failure}",
+                "    Fail    The DS Tracker is not ready, the DUT answered: ${failure}",
                 "END",
                 "IT COMMON - Grpc Should Succeed    ${response}",
                 "${after}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}",
@@ -492,7 +622,7 @@ S(
                 "Should Be True    ${enabled}"
                 "    msg=The DS Tracker is not enabled after the configuration was set:\\n${after}",
                 "IT COMMON - Grpc Number Should Equal    ${after}"
-                "    ${{['configuration', 'periodInSeconds']}}    3600",
+                "    ${{['configuration', 'periodInSeconds']}}    %d" % DPM_SUITE_PERIOD,
                 "IT COMMON - Grpc Number Should Equal    ${after}"
                 "    ${{['configuration', 'numberOfWbfftCaptures']}}    200",
                 "IT COMMON - Grpc Number Should Equal    ${after}"
@@ -523,8 +653,9 @@ S(
                 "Step 1. GET ds-monitor-data",
                 "Step 2. The answer has to hold the state of the tracker",
                 "Step 3. The five monitor stages have to be successful",
+                "The stages turn true when the tracker has finished a cycle: with the period of the suite that takes about a minute and a half, so the read is repeated",
             ],
-            tags=[SHEET, "GNMI"],
+            tags=["GNMI"],
             log="2_monitor.log",
             body=[
                 # The raw answer is read, so that the case can report what the
@@ -541,6 +672,37 @@ S(
                 "${state}=    IT COMMON - Get Dict Field    ${value}    current-loop-state-status",
                 "Should Be Equal    ${state}    DS_TRACKER_RUNNING_ENABLED"
                 "    msg=The DS Tracker reports the loop state \"${state}\"",
+                # The stages turn true when the tracker has finished a cycle,
+                # so the read is repeated until then (300 s are enough for the
+                # period of the suite, measured about 90 s on the bench). The
+                # five flags are combined without a generator expression: a
+                # comprehension is a scope of its own and $name is not
+                # resolved inside one.
+                "${stages_end}=    Evaluate    time.time() + 300    modules=time",
+                "${all_true}=    Evaluate    False    modules=builtins",
+                "WHILE    $stages_end > time.time() and not $all_true",
+                "    ${stages}=    IT COMMON - Get Dict Field    ${value}    ds-monitor-stage-status",
+                "    ${all_true}=    Evaluate    True    modules=builtins",
+                "    FOR    ${stage}    IN    DS_MONITOR_STAGE_1    DS_MONITOR_STAGE_2"
+                "    DS_MONITOR_STAGE_3    DS_MONITOR_STAGE_4    DS_MONITOR_STAGE_5",
+                "        ${entry}=    IT COMMON - Get Dict Field    ${stages}    ${stage}",
+                "        ${ok}=    IT COMMON - Get Dict Field    ${entry}    last-stage-status",
+                "        IF    not $ok",
+                "            ${all_true}=    Evaluate    False    modules=builtins",
+                "        END",
+                "    END",
+                "    IF    not $all_true",
+                "        Log    The DS Tracker has not finished a cycle yet: ${stages}",
+                "        Sleep    15",
+                "        ${raw}=    IT COMMON - Gnmi Get Raw    ds-monitor-data",
+                "        ${parsed}=    Evaluate"
+                "        json.loads($raw) if $raw.strip().startswith('[') else None"
+                "        modules=json",
+                "        IF    $parsed is not None",
+                "            ${value}=    IT COMMON - Gnmi Get Leaf Value    ${parsed}    ds-monitor-data",
+                "        END",
+                "    END",
+                "END",
                 "${stages}=    IT COMMON - Get Dict Field    ${value}    ds-monitor-stage-status",
                 "FOR    ${stage}    IN    DS_MONITOR_STAGE_1    DS_MONITOR_STAGE_2"
                 "    DS_MONITOR_STAGE_3    DS_MONITOR_STAGE_4    DS_MONITOR_STAGE_5",
@@ -557,21 +719,46 @@ S(
                 "Step 1. Look for the two processes of the tracker",
                 "Step 2. Look for the periodic telemetry in the syslog",
                 "Step 3. The telemetry has to name the five stages",
+                "The telemetry is written once per configured period: with the period of the suite it shows up after about a minute and a half, so the read is repeated",
             ],
-            tags=[SHEET, "FILE"],
+            tags=["FILE"],
             log="3_process.log",
             body=[
-                "${process}=    IT COMMON - Run Dut Command And Return    ps aux | grep -i track",
+                "${process}=    IT COMMON - Run Linux Command And Return    ps aux | grep -i track",
                 "Log    ${process}",
                 "Should Contain    ${process}    dstracker-launcher.sh"
                 "    msg=The launcher of the DS Tracker is not running:\\n${process}",
                 "Should Contain    ${process}    /images/ds-tracker/app/dstracker"
                 "    msg=The DS Tracker itself is not running:\\n${process}",
-                "${syslog}=    IT COMMON - Run Dut Command And Return"
-                "    cat /dev/shm/syslog | grep -i 'cached DS telemetry'",
-                "Log    ${syslog}",
                 # The telemetry is written once per configured period, so the
-                # five stages have to be in the syslog of the unit.
+                # five stages show up after the first cycle of the tracker.
+                # The five flags are combined without a generator expression: a
+                # comprehension is a scope of its own and $name is not
+                # resolved inside one.
+                "${syslog_end}=    Evaluate    time.time() + 300    modules=time",
+                "${syslog}=    Set Variable    ${EMPTY}",
+                "${found}=    Evaluate    False    modules=builtins",
+                "WHILE    $syslog_end > time.time() and not $found",
+                "    ${syslog}=    IT COMMON - Run Linux Command And Return"
+                "    cat /dev/shm/syslog | grep -i 'cached DS telemetry'",
+                "    ${has_0}=    Run Keyword And Return Status    Should Contain"
+                "    ${syslog}    Cached DS telemetry stage:0",
+                "    ${has_1}=    Run Keyword And Return Status    Should Contain"
+                "    ${syslog}    Cached DS telemetry stage:1",
+                "    ${has_2}=    Run Keyword And Return Status    Should Contain"
+                "    ${syslog}    Cached DS telemetry stage:2",
+                "    ${has_3}=    Run Keyword And Return Status    Should Contain"
+                "    ${syslog}    Cached DS telemetry stage:3",
+                "    ${has_4}=    Run Keyword And Return Status    Should Contain"
+                "    ${syslog}    Cached DS telemetry stage:4",
+                "    ${found}=    Evaluate"
+                "    $has_0 and $has_1 and $has_2 and $has_3 and $has_4    modules=builtins",
+                "    IF    not $found",
+                "        Log    The syslog does not hold the telemetry of the five stages yet",
+                "        Sleep    15",
+                "    END",
+                "END",
+                "Log    ${syslog}",
                 "FOR    ${stage}    IN    0    1    2    3    4",
                 "    Should Contain    ${syslog}    Cached DS telemetry stage:${stage}"
                 "        msg=The syslog does not hold the telemetry of the stage ${stage}:\\n${syslog}",
@@ -599,26 +786,33 @@ S(
                 "Step 4. Remove the banner again",
                 "Step 5. Open a new session and check that the banner is gone",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="1_banner.log",
             body=[
                 # The banner view of the clish has no prompt of its own: it
                 # asks for the text and waits for the line that holds only
-                # "/end", so the text is sent without waiting for a prompt.
+                # "/end". The view is entered by waiting for the tail of its
+                # own prompt ("...without leading spaces"), and the banner
+                # text is sent by waiting for the echo of the line itself:
+                # waiting for the FDX prompt would time out, and the library
+                # rebuilds the session on a timeout, which would leave the
+                # banner input mode.
                 # The banner is removed again in any case, so that a case that
                 # fails in the middle does not leave a banner on the DUT.
                 "TRY",
-                "    ${enter}=    IT COMMON - Run Fdx Command And Return Buffer"
-                "    configure banner login    timeout=5",
+                "    ${enter}=    IT COMMON - Run Clish Command And Return Buffer"
+                "    configure banner login"
+                "    prompt=End message with /end on a line by itself without leading spaces    timeout=5",
                 "    Log    ${enter}",
                 "    Should Contain    ${enter}    Enter TEXT message",
-                "    ${line}=    IT COMMON - Run Fdx Command And Return Buffer"
-                "    This is the login banner of the IT suite    timeout=5",
+                "    ${line}=    IT COMMON - Run Clish Command And Return Buffer"
+                "    This is the login banner of the IT suite"
+                "    prompt=This is the login banner of the IT suite    timeout=5",
                 "    Log    ${line}",
-                "    ${end}=    IT COMMON - Run Fdx Command And Return    /end",
+                "    ${end}=    IT COMMON - Run Clish Command And Return    /end",
                 "    Log    ${end}",
                 "    Should Contain    ${end}    Login banner configured.",
-                "    ${file}=    IT COMMON - Run Dut Root Command And Return"
+                "    ${file}=    IT COMMON - Run Linux Command And Return Marked"
                 "    cat /mnt/sc_nonvol/ssh/.loginBanner",
                 "    Log    ${file}",
                 "    Should Contain    ${file}    This is the login banner of the IT suite",
@@ -626,12 +820,12 @@ S(
                 "    Log    ${banner}",
                 "    Should Contain    ${banner}    This is the login banner of the IT suite",
                 "FINALLY",
-                "    ${remove}=    IT COMMON - Run Fdx Command And Return    configure banner login no",
+                "    ${remove}=    IT COMMON - Run Clish Command And Return    configure banner login no",
                 "    Log    ${remove}",
                 "END",
                 # The banner is gone: the file of the DUT does not hold it any
                 # more and a new session does not show it.
-                "${after_file}=    IT COMMON - Run Dut Root Command And Return"
+                "${after_file}=    IT COMMON - Run Linux Command And Return Marked"
                 "    cat /mnt/sc_nonvol/ssh/.loginBanner",
                 "Log    ${after_file}",
                 "Should Not Contain    ${after_file}    This is the login banner of the IT suite",
@@ -670,7 +864,7 @@ S(
         # the DUT refuses to disable a method when no user could log in with
         # the other one any more.
         "IF    $key_setting is not None and '${key_setting}'.strip().lower() == 'yes'",
-        "    ${out}=    IT COMMON - Run Fdx Command And Return"
+        "    ${out}=    IT COMMON - Run Clish Command And Return"
         "    configure ip ssh public-key-auth",
         "    Log    The public key authentication was enabled again: ${out}",
         "END",
@@ -678,11 +872,11 @@ S(
         "    ${command}=    Evaluate    'configure ip ssh password-auth'"
         " if '${password_setting}'.strip().lower() == 'yes'"
         " else 'configure ip ssh password-auth no'    modules=builtins",
-        "    ${out}=    IT COMMON - Run Fdx Command And Return    ${command}",
+        "    ${out}=    IT COMMON - Run Clish Command And Return    ${command}",
         "    Log    The password authentication was put back: ${out}",
         "END",
         "IF    $key_setting is not None and '${key_setting}'.strip().lower() == 'no'",
-        "    ${out}=    IT COMMON - Run Fdx Command And Return"
+        "    ${out}=    IT COMMON - Run Clish Command And Return"
         "    configure ip ssh public-key-auth no",
         "    Log    The public key authentication was put back: ${out}",
         "END",
@@ -691,7 +885,7 @@ S(
         " if '${timeout_setting}'.strip().lower() == 'unset'"
         " else 'configure ip ssh idle-timeout ' + '${timeout_setting}'.strip().rstrip('s')"
         "    modules=builtins",
-        "    ${out}=    IT COMMON - Run Fdx Command And Return    ${command}",
+        "    ${out}=    IT COMMON - Run Clish Command And Return    ${command}",
         "    Log    The idle timeout was put back: ${out}",
         "END",
     ],
@@ -704,10 +898,10 @@ S(
                 "Step 3. Run debug ssh show idle-timeout",
                 "Step 4. The answer has to report the idle timeout",
             ],
-            tags=[SHEET, "CLI"],
+            tags=["CLI"],
             log="1_settings.log",
             body=[
-                "${auths}=    IT COMMON - Run Fdx Command And Return    debug ssh show auths",
+                "${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths",
                 "Log    ${auths}",
                 "${password}=    IT COMMON - Get Cli Field    ${auths}    Password Authentication",
                 "${key}=    IT COMMON - Get Cli Field    ${auths}    Public Key Authentication",
@@ -717,7 +911,7 @@ S(
                 '    msg=debug ssh show auths reports the password authentication'
                 ' "${password}" and the public key authentication "${key}",'
                 ' expected yes or no',
-                "${timeout}=    IT COMMON - Run Fdx Command And Return    debug ssh show idle-timeout",
+                "${timeout}=    IT COMMON - Run Clish Command And Return    debug ssh show idle-timeout",
                 "Log    ${timeout}",
                 "${value}=    IT COMMON - Get Cli Field    ${timeout}    SSH Idle Timeout",
                 "${in_range}=    Evaluate    $value.strip().lower() == 'unset'"
@@ -735,13 +929,13 @@ S(
                 "Step 4. Enable the public key authentication and try to disable it again",
                 "Step 5. Set the idle timeout to 60 s, read it back and set it back",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="2_settings.log",
             body=[
-                "${auths}=    IT COMMON - Run Fdx Command And Return    debug ssh show auths",
+                "${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths",
                 "${password_before}=    IT COMMON - Get Cli Field    ${auths}    Password Authentication",
                 "${key_before}=    IT COMMON - Get Cli Field    ${auths}    Public Key Authentication",
-                "${timeout_before}=    IT COMMON - Run Fdx Command And Return    debug ssh show idle-timeout",
+                "${timeout_before}=    IT COMMON - Run Clish Command And Return    debug ssh show idle-timeout",
                 "${timeout_value}=    IT COMMON - Get Cli Field    ${timeout_before}    SSH Idle Timeout",
                 "Log    The settings before the case: password authentication ${password_before},"
                 " public key authentication ${key_before}, idle timeout ${timeout_value}",
@@ -749,19 +943,19 @@ S(
                 "VAR    ${key_setting}    ${key_before}    scope=SUITE",
                 "VAR    ${timeout_setting}    ${timeout_value}    scope=SUITE",
                 "TRY",
-                "    ${password_on}=    IT COMMON - Run Fdx Command And Return"
+                "    ${password_on}=    IT COMMON - Run Clish Command And Return"
                 "    configure ip ssh password-auth",
                 "    Log    ${password_on}",
                 "    Should Contain    ${password_on}    Password authentication: yes.",
-                "    ${auths}=    IT COMMON - Run Fdx Command And Return    debug ssh show auths",
+                "    ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths",
                 "    IT COMMON - Cli Field Should Equal    ${auths}    Password Authentication    yes",
                 "    # The DUT refuses to disable the password authentication when no user",
                 "    # could log in with a public key any more (User Guide 14.2), so the",
                 "    # setting either changes or it stays as it was.",
-                "    ${password_off}=    IT COMMON - Run Fdx Command And Return"
+                "    ${password_off}=    IT COMMON - Run Clish Command And Return"
                 "    configure ip ssh password-auth no",
                 "    Log    ${password_off}",
-                "    ${auths}=    IT COMMON - Run Fdx Command And Return    debug ssh show auths",
+                "    ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths",
                 "    ${password_after}=    IT COMMON - Get Cli Field    ${auths}    Password Authentication",
                 "    ${refused}=    Evaluate    'Cannot disable' in $password_off    modules=builtins",
                 "    IF    $refused",
@@ -769,16 +963,16 @@ S(
                 "    ELSE",
                 "        Should Be Equal    ${password_after}    no",
                 "    END",
-                "    ${key_on}=    IT COMMON - Run Fdx Command And Return"
+                "    ${key_on}=    IT COMMON - Run Clish Command And Return"
                 "    configure ip ssh public-key-auth",
                 "    Log    ${key_on}",
                 "    Should Contain    ${key_on}    Public key authentication: yes.",
-                "    ${auths}=    IT COMMON - Run Fdx Command And Return    debug ssh show auths",
+                "    ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths",
                 "    IT COMMON - Cli Field Should Equal    ${auths}    Public Key Authentication    yes",
-                "    ${key_off}=    IT COMMON - Run Fdx Command And Return"
+                "    ${key_off}=    IT COMMON - Run Clish Command And Return"
                 "    configure ip ssh public-key-auth no",
                 "    Log    ${key_off}",
-                "    ${auths}=    IT COMMON - Run Fdx Command And Return    debug ssh show auths",
+                "    ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths",
                 "    ${key_after}=    IT COMMON - Get Cli Field    ${auths}    Public Key Authentication",
                 "    ${refused}=    Evaluate    'Cannot disable' in $key_off    modules=builtins",
                 "    IF    $refused",
@@ -788,11 +982,11 @@ S(
                 "    END",
                 # The idle timeout is written and read back, and the value that
                 # was in place before is put back in the teardown.
-                "    ${idle_set}=    IT COMMON - Run Fdx Command And Return"
+                "    ${idle_set}=    IT COMMON - Run Clish Command And Return"
                 "    configure ip ssh idle-timeout 60",
                 "    Log    ${idle_set}",
                 "    Should Contain    ${idle_set}    SSH idle timeout: 60s.",
-                "    ${idle}=    IT COMMON - Run Fdx Command And Return    debug ssh show idle-timeout",
+                "    ${idle}=    IT COMMON - Run Clish Command And Return    debug ssh show idle-timeout",
                 "    Log    ${idle}",
                 "    ${idle_value}=    IT COMMON - Get Cli Field    ${idle}    SSH Idle Timeout",
                 "    ${seconds}=    Evaluate    float($idle_value.strip().rstrip('s'))    modules=builtins",
@@ -803,17 +997,17 @@ S(
                 # back as well: the DUT refuses to disable a method when no",
                 # user could log in with the other one any more.",
                 "    IF    '${key_before}'.strip().lower() == 'yes'",
-                "        ${key_on_back}=    IT COMMON - Run Fdx Command And Return"
+                "        ${key_on_back}=    IT COMMON - Run Clish Command And Return"
                 "    configure ip ssh public-key-auth",
                 "        Log    The public key authentication was enabled again: ${key_on_back}",
                 "    END",
                 "    ${command}=    Evaluate    'configure ip ssh password-auth'"
                 " if '${password_before}'.strip().lower() == 'yes'"
                 " else 'configure ip ssh password-auth no'    modules=builtins",
-                "    ${password_back}=    IT COMMON - Run Fdx Command And Return    ${command}",
+                "    ${password_back}=    IT COMMON - Run Clish Command And Return    ${command}",
                 "    Log    The password authentication was put back: ${password_back}",
                 "    IF    '${key_before}'.strip().lower() == 'no'",
-                "        ${key_back}=    IT COMMON - Run Fdx Command And Return"
+                "        ${key_back}=    IT COMMON - Run Clish Command And Return"
                 "    configure ip ssh public-key-auth no",
                 "        Log    The public key authentication was put back: ${key_back}",
                 "    END",
@@ -821,7 +1015,7 @@ S(
                 " if '${timeout_value}'.strip().lower() == 'unset'"
                 " else 'configure ip ssh idle-timeout ' + '${timeout_value}'.strip().rstrip('s')"
                 "    modules=builtins",
-                "    ${timeout_back}=    IT COMMON - Run Fdx Command And Return    ${command}",
+                "    ${timeout_back}=    IT COMMON - Run Clish Command And Return    ${command}",
                 "    Log    The idle timeout was put back: ${timeout_back}",
                 "END",
             ],
@@ -854,17 +1048,17 @@ S(
     # The DUT is left with the users it had before the suite: the user of the
     # case is removed and the user that made room for it is put back.
     teardown=[
-        "${cleanup}=    IT COMMON - Run Fdx Command And Return    configure username ${user} no",
+        "${cleanup}=    IT COMMON - Run Clish Command And Return    configure username ${user} no",
         "Log    ${cleanup}",
-        "${cleanup}=    IT COMMON - Run Fdx Command And Return"
+        "${cleanup}=    IT COMMON - Run Clish Command And Return"
         "    configure username ${user_without_password} no",
         "Log    ${cleanup}",
         "IF    $displaced is not None",
-        "    ${restore}=    IT COMMON - Run Fdx Command And Return"
+        "    ${restore}=    IT COMMON - Run Clish Command And Return"
         "    configure username ${displaced} hashed-password ${displaced_hash}",
         "    Log    The user ${displaced} was put back: ${restore}",
         "END",
-        "${files}=    IT COMMON - Run Dut Root Command And Return"
+        "${files}=    IT COMMON - Run Linux Command And Return Marked"
         "    rm -f ${key_file} ${key_file}.pub ${key_file}2 ${key_file}2.pub ${key_file}3 ${key_file}3.pub",
     ],
     cases=[
@@ -878,10 +1072,10 @@ S(
                 "Step 5. Set the password of the user in the hashed form and read the table again",
                 "Step 6. Remove the user again",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="1_user.log",
             body=[
-                "${table}=    IT COMMON - Run Fdx Command And Return"
+                "${table}=    IT COMMON - Run Clish Command And Return"
                 "    debug login show configured-users-db",
                 "Log    ${table}",
                 "${entries}=    Evaluate"
@@ -897,18 +1091,18 @@ S(
                 "IF    $count >= 32 and $victim is not None",
                 "    ${entry}=    IT COMMON - Get Text After Label    ${table}    user=${victim},",
                 "    ${hash}=    IT COMMON - Get Inline Field    ${entry}    pwdHash",
-                "    ${remove}=    IT COMMON - Run Fdx Command And Return"
+                "    ${remove}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${victim} no",
                 "    Log    ${remove}",
                 "    Should Contain    ${remove}    deleted successfully",
                 "    VAR    ${displaced}    ${victim}    scope=SUITE",
                 "    VAR    ${displaced_hash}    ${hash}    scope=SUITE",
                 "END",
-                "${add}=    IT COMMON - Run Fdx Command And Return"
+                "${add}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${user} password test123",
                 "Log    ${add}",
                 "Should Contain    ${add}    created successfully",
-                "${table}=    IT COMMON - Run Fdx Command And Return"
+                "${table}=    IT COMMON - Run Clish Command And Return"
                 "    debug login show configured-users-db",
                 "Should Contain    ${table}    user=${user},",
                 # The hashed password is stored as it is given, so the hash of
@@ -916,20 +1110,20 @@ S(
                 "${entry}=    IT COMMON - Get Text After Label    ${table}    user=${user},",
                 "${hash}=    IT COMMON - Get Inline Field    ${entry}    pwdHash",
                 "Log    The hash of the user before is ${hash}",
-                "${set_hash}=    IT COMMON - Run Fdx Command And Return"
+                "${set_hash}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${user} hashed-password ${test_hash}",
                 "Log    ${set_hash}",
-                "${table}=    IT COMMON - Run Fdx Command And Return"
+                "${table}=    IT COMMON - Run Clish Command And Return"
                 "    debug login show configured-users-db",
                 "${entry}=    IT COMMON - Get Text After Label    ${table}    user=${user},",
                 "${new_hash}=    IT COMMON - Get Inline Field    ${entry}    pwdHash",
                 "Should Be Equal    ${new_hash}    ${test_hash}"
                 "    msg=The table of the DUT does not hold the hashed password that was set",
-                "${remove}=    IT COMMON - Run Fdx Command And Return"
+                "${remove}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${user} no",
                 "Log    ${remove}",
                 "Should Contain    ${remove}    deleted successfully",
-                "${table}=    IT COMMON - Run Fdx Command And Return"
+                "${table}=    IT COMMON - Run Clish Command And Return"
                 "    debug login show configured-users-db",
                 "Should Not Contain    ${table}    user=${user},",
             ],
@@ -945,29 +1139,33 @@ S(
                 "Step 6. Delete the key and read the answer of the DUT",
                 "Step 7. Remove the user of the case again",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="2_client_key.log",
             body=[
                 # The user of the case is created again: the user of the
                 # first case was removed with its key.
-                "${add}=    IT COMMON - Run Fdx Command And Return"
+                "${add}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${user} password test123",
                 "Log    ${add}",
                 "Should Contain    ${add}    created successfully",
                 # The key pair is generated on the DUT, in the temporary
                 # directory, so that the suite does not need a key of its own.
-                "${gen}=    IT COMMON - Run Dut Root Command And Return"
+                "${gen}=    IT COMMON - Run Linux Command And Return Marked"
                 "    rm -f ${key_file} ${key_file}.pub && ssh-keygen -t rsa -b 2048 -N '' -f ${key_file} -q",
                 "Log    ${gen}",
-                "${pub}=    IT COMMON - Run Dut Root Command And Return"
+                "${pub}=    IT COMMON - Run Linux Command And Return Marked"
                 "    cut -d' ' -f1,2 ${key_file}.pub",
                 "Log    ${pub}",
+                # The read of the key file carries a blank line of the marked
+                # channel, so the key is stripped before it is checked and
+                # passed to the clish.
+                "${pub}=    Evaluate    $pub.strip()    modules=builtins",
                 "Should Start With    ${pub}    ssh-rsa",
-                "${import}=    IT COMMON - Run Fdx Command And Return"
+                "${import}=    IT COMMON - Run Clish Command And Return"
                 "    configure crypto key import public-key \"${pub}\" user ${user}",
                 "Log    ${import}",
                 "Should Contain    ${import}    Key added",
-                "${show}=    IT COMMON - Run Fdx Command And Return"
+                "${show}=    IT COMMON - Run Clish Command And Return"
                 "    show ssh client public-key user ${user}",
                 "Log    ${show}",
                 "Should Contain    ${show}    User: ${user}",
@@ -978,36 +1176,37 @@ S(
                 "Log    The digest of the key is ${digest}",
                 # A user owns at most one key, so the second import replaces
                 # the first one and the digest changes.
-                "${gen2}=    IT COMMON - Run Dut Root Command And Return"
+                "${gen2}=    IT COMMON - Run Linux Command And Return Marked"
                 "    rm -f ${key_file}2 ${key_file}2.pub && ssh-keygen -t rsa -b 2048 -N '' -f ${key_file}2 -q",
                 "Log    ${gen2}",
-                "${pub2}=    IT COMMON - Run Dut Root Command And Return"
+                "${pub2}=    IT COMMON - Run Linux Command And Return Marked"
                 "    cut -d' ' -f1,2 ${key_file}2.pub",
-                "${import2}=    IT COMMON - Run Fdx Command And Return"
+                "${pub2}=    Evaluate    $pub2.strip()    modules=builtins",
+                "${import2}=    IT COMMON - Run Clish Command And Return"
                 "    configure crypto key import public-key \"${pub2}\" user ${user}",
                 "Log    ${import2}",
                 "Should Contain    ${import2}    Key added",
-                "${show2}=    IT COMMON - Run Fdx Command And Return"
+                "${show2}=    IT COMMON - Run Clish Command And Return"
                 "    show ssh client public-key user ${user}",
                 "${digest2}=    Evaluate"
                 "    $show2.split('Public key MD5 digest:')[1].strip().splitlines()[0].strip()"
                 "    modules=builtins",
                 "Should Not Be Equal    ${digest2}    ${digest}"
                 "    msg=The key of ${user} was not replaced by the second import",
-                "${all}=    IT COMMON - Run Fdx Command And Return    show ssh client public-key",
+                "${all}=    IT COMMON - Run Clish Command And Return    show ssh client public-key",
                 "Log    ${all}",
                 "Should Contain    ${all}    User: ${user}",
                 # The key is deleted again, so that the user is left as it was.
-                "${delete}=    IT COMMON - Run Fdx Command And Return"
+                "${delete}=    IT COMMON - Run Clish Command And Return"
                 "    configure crypto key import public-key \"${pub2}\" user ${user} no",
                 "Log    ${delete}",
                 "Should Contain    ${delete}    Key deleted",
-                "${after}=    IT COMMON - Run Fdx Command And Return"
+                "${after}=    IT COMMON - Run Clish Command And Return"
                 "    show ssh client public-key user ${user}",
                 "Log    ${after}",
                 "Should Contain    ${after}    No public key configured for user",
                 # The user of the case is removed again, with its key.
-                "${remove}=    IT COMMON - Run Fdx Command And Return"
+                "${remove}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${user} no",
                 "Log    ${remove}",
                 "Should Contain    ${remove}    deleted successfully",
@@ -1021,20 +1220,20 @@ S(
                 "Step 3. Clear the host keys, so that the default keys of OpenSSH are back",
                 "Step 4. The DUT has to report that there is no RSA host key any more",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="3_host_key.log",
             body=[
-                "${generate}=    IT COMMON - Run Fdx Command And Return    configure crypto key generate",
+                "${generate}=    IT COMMON - Run Clish Command And Return    configure crypto key generate",
                 "Log    ${generate}",
                 "Should Contain    ${generate}    SSH host rsa key pair has been successfully generated.",
-                "${show}=    IT COMMON - Run Fdx Command And Return    show ssh host public-key",
+                "${show}=    IT COMMON - Run Clish Command And Return    show ssh host public-key",
                 "Log    ${show}",
                 "Should Contain    ${show}    AMP PUBLIC KEY:",
                 "Should Contain    ${show}    ssh-rsa",
-                "${clear}=    IT COMMON - Run Fdx Command And Return    debug ssh clear hostKeys",
+                "${clear}=    IT COMMON - Run Clish Command And Return    debug ssh clear hostKeys",
                 "Log    ${clear}",
                 "Should Contain    ${clear}    SSH host keys cleared.",
-                "${after}=    IT COMMON - Run Fdx Command And Return    show ssh host public-key",
+                "${after}=    IT COMMON - Run Clish Command And Return    show ssh host public-key",
                 "Log    ${after}",
                 "Should Contain    ${after}    No RSA host key found.",
             ],
@@ -1049,59 +1248,62 @@ S(
                 "Step 5. Remove the user without a password again",
                 "Step 6. Read the live sessions",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="4_sessions.log",
             body=[
-                "${add}=    IT COMMON - Run Fdx Command And Return"
+                "${add}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${user_without_password}",
                 "Log    ${add}",
                 "Should Contain    ${add}    created successfully",
-                "${table}=    IT COMMON - Run Fdx Command And Return"
+                "${table}=    IT COMMON - Run Clish Command And Return"
                 "    debug login show configured-users-db",
                 "${entry}=    IT COMMON - Get Text After Label    ${table}    user=${user_without_password},",
                 "${hash}=    Evaluate    $entry.split('pwdHash=')[1].strip()    modules=builtins",
                 "Should Be Equal    ${hash}    ${EMPTY}"
                 "    msg=The user ${user_without_password} does not have an empty password",
                 # The key of the current user is read before the import, so
-                # that it can be put back afterwards.
-                "${original}=    IT COMMON - Run Dut Root Command And Return"
-                "    cat /mnt/sc_nonvol/ssh/authorized_keys/amp_admin",
+                # that it can be put back afterwards. The current user is the
+                # account of the SSH setting (amp_admin on the reference DUT,
+                # admin on this bench).
+                "${original}=    IT COMMON - Run Linux Command And Return Marked"
+                "    cat /mnt/sc_nonvol/ssh/authorized_keys/${SSH_DUT_IT}[username]",
                 "Log    ${original}",
                 "${original_key}=    Evaluate    $original.strip()    modules=builtins",
                 "${has_original}=    Evaluate    $original_key.startswith('ssh-')    modules=builtins",
-                "${gen}=    IT COMMON - Run Dut Root Command And Return"
+                "${gen}=    IT COMMON - Run Linux Command And Return Marked"
                 "    rm -f ${key_file}3 ${key_file}3.pub && ssh-keygen -t rsa -b 2048 -N '' -f ${key_file}3 -q",
                 "Log    ${gen}",
-"${pub}=    IT COMMON - Run Dut Root Command And Return"
+"${pub}=    IT COMMON - Run Linux Command And Return Marked"
                 "    cut -d' ' -f1,2 ${key_file}3.pub",
-                "${import}=    IT COMMON - Run Fdx Command And Return"
+                "${pub}=    Evaluate    $pub.strip()    modules=builtins",
+                "${import}=    IT COMMON - Run Clish Command And Return"
                 "    configure crypto key import public-key \"${pub}\"",
                 "Log    ${import}",
                 "Should Contain    ${import}    Key added",
-                "${show}=    IT COMMON - Run Fdx Command And Return    show ssh client public-key",
+                "${show}=    IT COMMON - Run Clish Command And Return    show ssh client public-key",
                 "Log    ${show}",
-                "Should Contain    ${show}    User: amp_admin",
+                "Should Contain    ${show}    User: ${SSH_DUT_IT}[username]",
                 # The key of the current user is put back, or the key of the
                 # case is deleted when the user did not have one.
                 "IF    $has_original",
-                "    ${restore}=    IT COMMON - Run Fdx Command And Return"
+                "    ${restore}=    IT COMMON - Run Clish Command And Return"
                 "    configure crypto key import public-key \"${original_key}\"",
                 "    Log    The key of the current user was put back: ${restore}",
                 "ELSE",
-                "    ${delete}=    IT COMMON - Run Fdx Command And Return"
+                "    ${delete}=    IT COMMON - Run Clish Command And Return"
                 "    configure crypto key import public-key \"${pub}\" no",
                 "    Log    ${delete}",
                 "END",
-                "${remove}=    IT COMMON - Run Fdx Command And Return"
+                "${remove}=    IT COMMON - Run Clish Command And Return"
                 "    configure username ${user_without_password} no",
                 "Log    ${remove}",
                 "Should Contain    ${remove}    deleted successfully",
                 # The live sessions of the unit, the session of the suite is
                 # one of them.
-                "${sessions}=    IT COMMON - Run Fdx Command And Return    show users",
+                "${sessions}=    IT COMMON - Run Clish Command And Return    show users",
                 "Log    ${sessions}",
                 "Should Contain    ${sessions}    USER",
-                "Should Contain    ${sessions}    amp_admin",
+                "Should Contain    ${sessions}    ${SSH_DUT_IT}[username]",
             ],
         ),
     ],
@@ -1126,13 +1328,13 @@ S(
                 "Step 2. The modem has to be operational",
                 "Step 3. Check that the modem answers on its management address",
             ],
-            tags=[SHEET, "CLI"],
+            tags=["CLI"],
             log="1_ecm.log",
             body=[
-                "${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_snmp_cm_status",
+                "${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_snmp_cm_status",
                 "Log    ${status}",
                 "Should Contain    ${status}    eCM is OPERATIONAL",
-                "${ping}=    IT COMMON - Run Dut Command And Return"
+                "${ping}=    IT COMMON - Run Linux Command And Return"
                 "    ping -c 2 -W 3 ${CM_SNMP_ADDRESS}    timeout=30",
                 "Log    ${ping}",
                 "Should Contain    ${ping}    0% packet loss"
@@ -1147,13 +1349,13 @@ S(
                 "Step 3. The login itself needs the password of HttpPoD.exe, which is a step",
                 "        of the bench",
             ],
-            tags=[SHEET, "CLI"],
+            tags=["CLI"],
             log="2_ecm_ssh.log",
             body=[
                 # The command of the procedure is run with the batch mode of
                 # the ssh client, so that it answers instead of waiting for
                 # the password that only HttpPoD.exe can make.
-                "${ssh}=    IT COMMON - Run Dut Root Command And Return"
+                "${ssh}=    IT COMMON - Run Linux Command And Return Marked"
                 "    ssh -l '' -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
                 " -o BatchMode=yes -o ConnectTimeout=10 root@${CM_SNMP_ADDRESS} exit 2>&1    timeout=40",
                 "Log    ${ssh}",
@@ -1185,7 +1387,7 @@ S(
                 "Step 6. Read the MGC timeout",
                 "Step 7. Read the bypass controller decision",
             ],
-            tags=[SHEET, "CLI"],
+            tags=["CLI"],
             log="1_read.log",
             vars=[
                 ("states", MSC_STATES),
@@ -1193,7 +1395,7 @@ S(
                 ("decisions", BYPASS_DECISIONS),
             ],
             body=[
-                "${state}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state",
+                "${state}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state",
                 "Log    ${state}",
                 "${state_value}=    IT COMMON - Get Cli Field    ${state}    MSC state",
                 "${state_name}=    Evaluate    $state_value.split(' ')[0]    modules=builtins",
@@ -1208,7 +1410,7 @@ S(
                 "IF    $state_number is not None",
                 "    Should Be Equal As Integers    ${state_number}    ${state_expected}",
                 "END",
-                "${controller}=    IT COMMON - Run Dut Command And Return"
+                "${controller}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_msc_controller",
                 "Log    ${controller}",
                 "${controller_value}=    IT COMMON - Get Cli Field    ${controller}    MSC controller",
@@ -1223,7 +1425,7 @@ S(
                 "IF    $controller_number is not None",
                 "    Should Be Equal As Integers    ${controller_number}    ${controller_expected}",
                 "END",
-                "${stats}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_stats",
+                "${stats}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_stats",
                 "Log    ${stats}",
                 "${forwards}=    IT COMMON - Get Cli Field    ${stats}    successful_forwards",
                 "${failures}=    IT COMMON - Get Cli Field    ${stats}    failed_forwards",
@@ -1232,7 +1434,7 @@ S(
                 "Should Be True    ${are_numbers}"
                 "    msg=The MSC statistics report \"${forwards}\" successful and"
                 " \"${failures}\" failed forwards, expected two numbers",
-                "${timeout}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout",
+                "${timeout}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout",
                 "Log    ${timeout}",
                 "${timeout_value}=    IT COMMON - Get Cli Field    ${timeout}    MGC timeout",
                 "${seconds}=    Evaluate    float($timeout_value.split()[0])    modules=builtins",
@@ -1240,7 +1442,7 @@ S(
                 "Should Be True    ${in_range}"
                 "    msg=The MGC timeout is \"${timeout_value}\","
                 " expected a number of seconds between 1 and 3600",
-                "${bypass}=    IT COMMON - Run Dut Command And Return"
+                "${bypass}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_bypass_controller_decision",
                 "Log    ${bypass}",
                 "${bypass_value}=    IT COMMON - Get Cli Field    ${bypass}"
@@ -1258,61 +1460,100 @@ S(
                 "Step 3. Set the state with the name of the state and read the state again",
                 "Step 4. Set the controller to 3 (ASC) and read the controller again",
                 "Step 5. Set the controller with the name of the controller and read it again",
+                "",
+                "The state setter is not implemented: the command succeeds but the",
+                "state does not change. The controller setter is implemented on",
+                "007ER5, but the MSC hands the amplifier only up its priority",
+                "(NONE < ASC < MGC < PAB = ALN): a set to a controller of lower",
+                "priority is refused and the value stays. The restore of the",
+                "controller is attempted and its refusal is reported.",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="2_set_state.log",
             vars=[
                 ("states", MSC_STATES),
                 ("controllers", MSC_CONTROLLERS),
             ],
             body=[
-                "${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state",
-                "${state_before}=    IT COMMON - Get Cli Field    ${before}    MSC state",
-                "${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_msc_state 3",
-                "Log    ${set}",
-                "Should Contain    ${set}    MSC state set to: RUNNING",
-                "${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_state",
-                "${state_after}=    IT COMMON - Get Cli Field    ${after}    MSC state",
-                "Log    The MSC state is \"${state_before}\" before the set and"
-                " \"${state_after}\" after it",
-                # The setter is not implemented in this version: the command
-                # succeeds but the state does not change.
-                "Should Be Equal    ${state_after}    ${state_before}",
-                # A symbolic name is rejected or parsed as 0, so the state has
-                # to stay one of the three states.
-                "${symbolic}=    IT COMMON - Run Dut Command And Return"
-                "    sc_msc_cli set_msc_state RUNNING",
-                "Log    ${symbolic}",
-                "${after_symbolic}=    IT COMMON - Run Dut Command And Return"
-                "    sc_msc_cli get_msc_state",
-                "${state_symbolic}=    IT COMMON - Get Cli Field    ${after_symbolic}    MSC state",
-                "${state_name}=    Evaluate    $state_symbolic.split(' ')[0]    modules=builtins",
-                "IT COMMON - Value Should Be One Of    ${state_name}    ${states}",
-                "${controller_before}=    IT COMMON - Run Dut Command And Return"
+                "${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state",
+                "${state_value}=    IT COMMON - Get Cli Field    ${before}    MSC state",
+                "${state_number}=    Evaluate"
+                "    int($state_value.split('(')[1].split(')')[0]) if '(' in $state_value else None"
+                "    modules=builtins",
+                "${controller_before}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_msc_controller",
                 "${controller_value}=    IT COMMON - Get Cli Field    ${controller_before}"
                 "    MSC controller",
-                "${set_controller}=    IT COMMON - Run Dut Command And Return"
+                "${controller_number}=    Evaluate"
+                "    int($controller_value.split('(')[1].split(')')[0]) if '(' in $controller_value else None"
+                "    modules=builtins",
+                "TRY",
+                "    ${set}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_msc_state 3",
+                "    Log    ${set}",
+                "    Should Contain    ${set}    MSC state set to: RUNNING",
+                "    ${after}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state",
+                "    ${state_after}=    IT COMMON - Get Cli Field    ${after}    MSC state",
+                "    Log    The MSC state is \"${state_value}\" before the set and"
+                " \"${state_after}\" after it",
+                # The state setter is not implemented in this version: the
+                # command succeeds but the state does not change.
+                "    Should Be Equal    ${state_after}    ${state_value}",
+                # A symbolic name is rejected or parsed as 0, so the state has
+                # to stay one of the three states.
+                "    ${symbolic}=    IT COMMON - Run Linux Command And Return"
+                "    sc_msc_cli set_msc_state RUNNING",
+                "    Log    ${symbolic}",
+                "    ${after_symbolic}=    IT COMMON - Run Linux Command And Return"
+                "    sc_msc_cli get_msc_state",
+                "    ${state_symbolic}=    IT COMMON - Get Cli Field    ${after_symbolic}    MSC state",
+                "    ${state_name}=    Evaluate    $state_symbolic.split(' ')[0]    modules=builtins",
+                "    IT COMMON - Value Should Be One Of    ${state_name}    ${states}",
+                "    ${set_controller}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli set_msc_controller 3",
-                "Log    ${set_controller}",
-                "Should Contain    ${set_controller}    MSC controller set to: ASC",
-                "${controller_after}=    IT COMMON - Run Dut Command And Return"
+                "    Log    ${set_controller}",
+                "    ${controller_after}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_msc_controller",
-                "${controller_after_value}=    IT COMMON - Get Cli Field    ${controller_after}"
+                "    ${controller_after_value}=    IT COMMON - Get Cli Field    ${controller_after}"
                 "    MSC controller",
-                "Log    The MSC controller is \"${controller_value}\" before the set and"
+                "    Log    The MSC controller is \"${controller_value}\" before the set and"
                 " \"${controller_after_value}\" after it",
-                "Should Be Equal    ${controller_after_value}    ${controller_value}",
-                "${symbolic_controller}=    IT COMMON - Run Dut Command And Return"
+                # The controller setter is implemented on 007ER5, but the MSC
+                # hands the amplifier only up its priority (NONE < ASC < MGC <
+                # PAB = ALN): a set to a controller of lower priority is
+                # refused and the value stays.
+                "    ${refused}=    Evaluate    'Failed to set' in $set_controller    modules=builtins",
+                "    IF    $refused",
+                "        Should Be Equal    ${controller_after_value}    ${controller_value}",
+                "    ELSE",
+                "        Should Contain    ${set_controller}    MSC controller set to: ASC",
+                "        Should Be Equal    ${controller_after_value}    ASC (3)",
+                "    END",
+                "    ${symbolic_controller}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli set_msc_controller ASC",
-                "Log    ${symbolic_controller}",
-                "${controller_symbolic}=    IT COMMON - Run Dut Command And Return"
+                "    Log    ${symbolic_controller}",
+                "    ${controller_symbolic}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_msc_controller",
-                "${controller_symbolic_value}=    IT COMMON - Get Cli Field    ${controller_symbolic}"
-                "    MSC controller",
-                "${controller_name}=    Evaluate"
+                "    ${controller_symbolic_value}=    IT COMMON - Get Cli Field"
+                "    ${controller_symbolic}    MSC controller",
+                "    ${controller_name}=    Evaluate"
                 "    $controller_symbolic_value.split(' ')[0]    modules=builtins",
-                "IT COMMON - Value Should Be One Of    ${controller_name}    ${controllers}",
+                "    IT COMMON - Value Should Be One Of    ${controller_name}    ${controllers}",
+                "FINALLY",
+                # The state setter is a no-op, so the state is already as it
+                # was. The controller is set back to the value it had before:
+                # the MSC hands the amplifier only up its priority, so a
+                # restore to a lower priority is refused and reported.
+                "    IF    $state_number is not None",
+                "        ${back}=    IT COMMON - Run Linux Command And Return"
+                "        sc_msc_cli set_msc_state ${state_number}",
+                "        Log    The MSC state was put back: ${back}",
+                "    END",
+                "    IF    $controller_number is not None",
+                "        ${back}=    IT COMMON - Run Linux Command And Return"
+                "        sc_msc_cli set_msc_controller ${controller_number}",
+                "        Log    The MSC controller was put back: ${back}",
+                "    END",
+                "END",
             ],
         ),
         C(
@@ -1324,39 +1565,39 @@ S(
                 "Step 4. Set a timeout out of the range and check that the value does not change",
                 "Step 5. Put the timeout that was in place before back",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="3_timeout.log",
             body=[
-                "${before}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout",
+                "${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout",
                 "${old}=    IT COMMON - Get Cli Field    ${before}    MGC timeout",
                 "${old_seconds}=    Evaluate    int(float($old.split()[0]))    modules=builtins",
                 "TRY",
-                "    ${set}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 300",
+                "    ${set}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout 300",
                 "    Log    ${set}",
-                "    Should Contain    ${set}    MGC timeout set to: 300 seconds.",
-                "    ${after}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout",
+                "    Should Contain    ${set}    MGC timeout set to 300 seconds.",
+                "    ${after}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout",
                 "    ${value}=    IT COMMON - Get Cli Field    ${after}    MGC timeout",
                 "    ${seconds}=    Evaluate    int(float($value.split()[0]))    modules=builtins",
                 "    Should Be Equal As Integers    ${seconds}    300",
                 # The two ends of the range of the User Guide 10.14 are accepted.
-                "    ${low}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 1",
+                "    ${low}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout 1",
                 "    Log    ${low}",
-                "    Should Contain    ${low}    MGC timeout set to: 1 seconds.",
-                "    ${high}=    IT COMMON - Run Dut Command And Return"
+                "    Should Contain    ${low}    MGC timeout set to 1 seconds.",
+                "    ${high}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli set_mgc_timeout 3600",
                 "    Log    ${high}",
-                "    Should Contain    ${high}    MGC timeout set to: 3600 seconds.",
+                "    Should Contain    ${high}    MGC timeout set to 3600 seconds.",
                 # A timeout out of the range is refused and the value stays.
-                "    ${bad}=    IT COMMON - Run Dut Command And Return    sc_msc_cli set_mgc_timeout 3700",
+                "    ${bad}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout 3700",
                 "    Log    ${bad}",
                 "    Should Contain    ${bad}    invalid timeout 3700",
                 "    Should Contain    ${bad}    valid range: 1-3600 seconds",
-                "    ${still}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout",
+                "    ${still}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout",
                 "    ${value2}=    IT COMMON - Get Cli Field    ${still}    MGC timeout",
                 "    ${seconds2}=    Evaluate    int(float($value2.split()[0]))    modules=builtins",
                 "    Should Be Equal As Integers    ${seconds2}    3600",
                 "FINALLY",
-                "    ${back}=    IT COMMON - Run Dut Command And Return"
+                "    ${back}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli set_mgc_timeout ${old_seconds}",
                 "    Log    The MGC timeout was put back: ${back}",
                 "END",
@@ -1370,35 +1611,35 @@ S(
                 "Step 3. Set the decision to 0 and read it back",
                 "Step 4. Put the decision that was in place before back",
             ],
-            tags=[SHEET, "CLI", "WRITE"],
+            tags=["CLI", "WRITE"],
             log="4_bypass.log",
             body=[
-                "${before}=    IT COMMON - Run Dut Command And Return"
+                "${before}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_bypass_controller_decision",
                 "${old}=    IT COMMON - Get Cli Field    ${before}    Bypass controller decision",
                 "${old_argument}=    Evaluate"
                 "    1 if '${old}'.strip().lower() == 'enabled' else 0    modules=builtins",
                 "TRY",
-                "    ${on}=    IT COMMON - Run Dut Command And Return"
+                "    ${on}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli set_bypass_controller_decision 1",
                 "    Log    ${on}",
                 "    Should Contain    ${on}    Bypass controller decision set to: enabled",
-                "    ${on_state}=    IT COMMON - Run Dut Command And Return"
+                "    ${on_state}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_bypass_controller_decision",
                 "    ${on_value}=    IT COMMON - Get Cli Field    ${on_state}"
                 "    Bypass controller decision",
                 "    Should Be Equal    ${on_value}    enabled",
-                "    ${off}=    IT COMMON - Run Dut Command And Return"
+                "    ${off}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli set_bypass_controller_decision 0",
                 "    Log    ${off}",
                 "    Should Contain    ${off}    Bypass controller decision set to: disabled",
-                "    ${off_state}=    IT COMMON - Run Dut Command And Return"
+                "    ${off_state}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli get_bypass_controller_decision",
                 "    ${off_value}=    IT COMMON - Get Cli Field    ${off_state}"
                 "    Bypass controller decision",
                 "    Should Be Equal    ${off_value}    disabled",
                 "FINALLY",
-                "    ${back}=    IT COMMON - Run Dut Command And Return"
+                "    ${back}=    IT COMMON - Run Linux Command And Return"
                 "    sc_msc_cli set_bypass_controller_decision ${old_argument}",
                 "    Log    The bypass controller decision was put back: ${back}",
                 "END",

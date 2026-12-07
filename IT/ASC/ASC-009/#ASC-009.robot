@@ -24,20 +24,20 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    @{tcp_fields}    calib_npf_tcp    calib_npd_tcp    calib_ds_spf_tcp    target_soc_in_tcp
     VAR    @{state_fields}    np_ds_att_after_lna_attenuation_db    np_ds_att_before_lna_attenuation_db    np_ds_att_between_lnas_attenuation_db    np_ds_inverse_eq_tilt_db    np_ds_vceq_tilt_db    sp_ds_1p2g_veq_tilt_db    sp_ds_1p8g_veq_tilt_db    sp_ds_att_attenuation_db    us_fdx_in_att_attenuation_db    us_fdx_out_att_attenuation_db    us_fdx_out_vceq_tilt_db    us_legacy_att_after_lna_attenuation_db    us_legacy_att_before_lna_attenuation_db
     VAR    @{bin_fields}    pilot_wbfft    np_ds_reference_dsis    sp_ds_target_spectrum    np_f_reference_spectrum    fdx_path_gain_cal
-    ${show}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot show
+    ${show}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${show}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=No calibration snapshot to dump
-    ${dump_file}=    IT COMMON - Run Dut Root Command And Return    mktemp /tmp/it_asc009_XXXXXXXX
+    ${dump_file}=    IT COMMON - Run Linux Command And Return Marked    mktemp /tmp/it_asc009_XXXXXXXX
     ${dump_file}=    Evaluate    $dump_file.strip()
     Should Match Regexp    ${dump_file}    ^/tmp/it_asc009_[A-Za-z0-9]+$
     TRY
-        ${dump}=    IT COMMON - Run Dut Command And Return    sc_cli asc_calib_snapshot dump ${dump_file}    timeout=120
+        ${dump}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot dump ${dump_file}    timeout=120
         Should Contain    ${dump}    bytes written to ${dump_file}
         ${snapshot_file}=    Set Variable    ${dump_file}
-        ${agc}=    IT COMMON - Run Dut Command And Return    sc_cli get_agc_config
+        ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
         ${fdx_enabled}=    IT COMMON - Get Cli Field    ${agc}    Fdx enable
         Should Be True    $fdx_enabled in ('true', 'false')    msg=Invalid FDX enable state
-        ${summary}=    IT COMMON - Run Dut Root Command And Return    jq -Mce 'select([.pilot_wbfft,.np_ds_reference_dsis,.sp_ds_target_spectrum,.np_f_reference_spectrum,.fdx_path_gain_cal] | all(type == "array")) | {calib_npf_tcp,calib_npd_tcp,calib_ds_spf_tcp,target_soc_in_tcp,calibration_state,pilot_goertzel,counts:{pilot_wbfft:(.pilot_wbfft|length),np_ds_reference_dsis:(.np_ds_reference_dsis|length),sp_ds_target_spectrum:(.sp_ds_target_spectrum|length),np_f_reference_spectrum:(.np_f_reference_spectrum|length),fdx_path_gain_cal:(.fdx_path_gain_cal|length)}}' ${snapshot_file}    timeout=120
+        ${summary}=    IT COMMON - Run Linux Command And Return Marked    jq -Mce 'select([.pilot_wbfft,.np_ds_reference_dsis,.sp_ds_target_spectrum,.np_f_reference_spectrum,.fdx_path_gain_cal] | all(type == "array")) | {calib_npf_tcp,calib_npd_tcp,calib_ds_spf_tcp,target_soc_in_tcp,calibration_state,pilot_goertzel,counts:{pilot_wbfft:(.pilot_wbfft|length),np_ds_reference_dsis:(.np_ds_reference_dsis|length),sp_ds_target_spectrum:(.sp_ds_target_spectrum|length),np_f_reference_spectrum:(.np_f_reference_spectrum|length),fdx_path_gain_cal:(.fdx_path_gain_cal|length)}}' ${snapshot_file}    timeout=120
         ${parsed}=    Evaluate    json.loads($summary)    modules=json
         FOR    ${field}    IN    @{tcp_fields}
             ${actual}=    IT COMMON - Get Cli Field    ${show}    ${field}
@@ -70,7 +70,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Should Be Equal As Integers    ${actual.split()[0]}    ${count}    msg=Snapshot bin count ${field} differs from show
         END
     FINALLY
-        ${removed}=    IT COMMON - Run Dut Root Command And Return    rm -f -- ${dump_file} && echo REMOVED
+        ${removed}=    IT COMMON - Run Linux Command And Return Marked    rm -f -- ${dump_file} && echo REMOVED
         Should Contain    ${removed}    REMOVED
     END
 *** Keywords ***

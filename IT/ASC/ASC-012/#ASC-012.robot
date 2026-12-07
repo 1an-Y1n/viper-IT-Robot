@@ -23,22 +23,22 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    GNMI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_transient.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     ${timeout}=    Evaluate    max(int($interval), 120) + 600
-    ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+    ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
     VAR    ${external_attempted}    ${FALSE}
     TRY
-        IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l 7
-        ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+        IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l 7
+        ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
         ${debug_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
         Should Start With    ${debug_level}    DEBUG
-        IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 1
-        ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+        IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+        ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
         IT ASC - ADU State Should Be    TRACKING
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
@@ -56,8 +56,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
-        Run Keyword And Continue On Failure    IT COMMON - Run Dut Command And Return    sc_log_cli -z 20 -l ${level_number}
-        ${logger}=    IT COMMON - Run Dut Command And Return    sc_log_cli
+        Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l ${level_number}
+        ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
         ${restored_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
         Should Start With    ${restored_level}    ${level}
     END

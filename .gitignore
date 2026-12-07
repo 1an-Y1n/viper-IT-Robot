@@ -17,3 +17,9 @@ __pycache__/
 # Local-only Claude pointer and settings
 /CLAUDE.md
 /.claude/settings.local.json
+
+# The firmware images of the campaign are 288 MB each and live on the
+# firmware server; the local copies are a convenience, they never belong
+# into the repository.
+/images/*.img
+/images/*.md5

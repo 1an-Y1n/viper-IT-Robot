@@ -20,20 +20,20 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Restore attenuation, wait for MGC timeout, and verify ASC resumes
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_msc.log    scope=TEST
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
-    ${mgc}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_mgc_timeout
+    ${mgc}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout
     ${timeout}=    IT COMMON - Get Text After Label    ${mgc}    MGC timeout:
     ${timeout}=    Evaluate    int($timeout.split()[0])
     Should Be True    $timeout > int($interval) + 30    msg=MGC timeout is too short to observe one NP DS interval
-    ${bypass}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_bypass_controller_decision
-    ${controller}=    IT COMMON - Run Dut Command And Return    sc_msc_cli get_msc_controller
+    ${bypass}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_bypass_controller_decision
+    ${controller}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_controller
     Should Contain    ${bypass}    Bypass controller decision: disabled
     Should Contain    ${controller}    MSC controller: NONE
     IT ASC - All FSMs Should Have State    true
     Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
-    ${rf}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+    ${rf}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     ${old}=    AscTransient.Rf Component Value    ${rf}    NP_DS_ATT_BETWEEN_LNAS    config
     ${actual}=    AscTransient.Rf Component Value    ${rf}    NP_DS_ATT_BETWEEN_LNAS
     ${last}=    AscTransient.Rf Component Value    ${rf}    NP_DS_ATT_BETWEEN_LNAS    last_set
@@ -45,7 +45,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${rf_attempted}    ${FALSE}
     TRY
         VAR    ${rf_attempted}    ${TRUE}
-        ${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 1 ${changed}
+        ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 1 ${changed}
         Should Contain    ${set}    Success.
         Wait Until Keyword Succeeds    30s    2s    IT ASC - MSC Controller Should Be    MGC
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
@@ -63,7 +63,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Wait Until Keyword Succeeds    180s    5s    IT ASC - All FSMs Should Have State    true
     ${wait}=    Evaluate    int($interval) + 180
     Wait Until Keyword Succeeds    ${wait}s    2s    IT ASC - NP DS Should Be Running
-    ${journal}=    IT COMMON - Run Dut Root Command And Return    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
+    ${journal}=    IT COMMON - Run Linux Command And Return Marked    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
     Should Not Match Regexp    ${journal}    (?m)^[^\\n]* (ERR|CRIT)[ ]
 
 [ASC-031-2]Verify MSC refusal notice during preemption

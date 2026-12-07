@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Check the factory files, the non-volatile files and the EC PNM statistics
-Documentation    CUST_FACING | System & Basic Configuration
-...              Verify that the mandatory factory and non-volatile files exist and that the Broadcom EC PNM statistics can be collected (User Guide 2.1, 2.2, 10.1).
+# @comment: Show the version of the device and of every AMP module
+Documentation    CUST_FACING | Comcast CLI
+...              Display the device information and the version of every AMP module (User Guide 3.1).
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,35 +13,55 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-007-1]Check the mandatory factory files
+[CF-007-1]Show the version of the device
     [Documentation]
-    ...              Step 1. Check the factory files of the 1.2G band
-    ...              Step 2. Check the factory files of the 1.8G band, they are optional
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-1_factory_files.log    scope=TEST
-    ${mandatory}=    IT COMMON - Run Dut Command And Return    ls -l /mnt/sc_factory/MainBID.json /mnt/sc_factory/AmpMFGID.json /mnt/sc_factory/SP_DTS_OUT_1p2G_Mode.DAT /mnt/sc_factory/SF_WBFFT_ADC_DP0_Factory_1p2G_Mode.txt /mnt/sc_factory/SF_WBFFT_ADC_DP0_Factory_1p2G_Mode_Temp.txt
-    Log    ${mandatory}
-    Should Not Contain    ${mandatory}    No such file
-    ${optional}=    IT COMMON - Run Dut Command And Return    ls -l /mnt/sc_factory/SP_DTS_OUT_1p8G_Mode.DAT /mnt/sc_factory/SF_WBFFT_ADC_DP0_Factory_1p8G_Mode.txt /mnt/sc_factory/SF_WBFFT_ADC_DP0_Factory_1p8G_Mode_Temp.txt
-    Log    ${optional}
-
-[CF-007-2]Check the non-volatile files
-    [Documentation]
-    ...              Step 1. Check the non-volatile files of the DUT
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-2_nonvol_files.log    scope=TEST
-    ${out}=    IT COMMON - Run Dut Command And Return    ls -l /mnt/sc_nonvol/ampapp_data.json /mnt/sc_nonvol/rfboard_data.json /mnt/sc_nonvol/rfboard_data.json.default /mnt/sc_nonvol/sc_amp_cfg.json /mnt/sc_nonvol/s2p_files
-    Log    ${out}
-    Should Not Contain    ${out}    No such file
-
-[CF-007-3]Collect the EC PNM statistics
-    [Documentation]
-    ...              Step 1. Run the EC PNM statistics command through the Broadcom CLI wrapper
-    ...              Step 2. The command has to complete
+    ...              Step 1. Run show version
+    ...              Step 2. Read the six fields of the device information
+    ...              Step 3. Check that the firmware version is a version and that the number of components is a number
     [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-3_ec_pnm.log    scope=TEST
-    ${out}=    IT COMMON - Run Dut Command And Return    cliwrapper_client -c '/ec_pnm_stats 6 0' -s /tmp/brcmhal.sock -t 2000    timeout=60
+    VAR    ${sc_log}    ${case_name}-1_version.log    scope=TEST
+    ${out}=    IT COMMON - Run Clish Command And Return    show version
     Log    ${out}
+    ${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type
+    Should Not Be Empty    ${device_type}
+    ${hardware}=    IT COMMON - Get Cli Field    ${out}    Hardware Version
+    Should Not Be Empty    ${hardware}
+    ${part}=    IT COMMON - Get Cli Field    ${out}    Part Number / Revision
+    Should Not Be Empty    ${part}
+    ${software}=    IT COMMON - Get Cli Field    ${out}    Software Version
+    Should Not Be Empty    ${software}
+    Should Match Regexp    ${software}    ^[0-9]+[.][0-9]+[.][0-9]+
+    ${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components
+    Should Not Be Empty    ${components}
+    ${is_number}=    Evaluate    $components.isdigit()    modules=builtins
+    Should Be True    ${is_number}    msg=Number Of Components is ${components}, a number was expected.
+    ${uptime}=    IT COMMON - Get Cli Field    ${out}    System Uptime
+    Should Not Be Empty    ${uptime}
+
+[CF-007-2]Show the version of every AMP module
+    [Documentation]
+    ...              Step 1. Run show version details
+    ...              Step 2. Check that the device information is in the answer as well
+    ...              Step 3. Check that every component of the device has a name, a model number and a serial number
+    ...              Step 4. Check that the applications and the libraries are listed
+    [Tags]    CLI
+    VAR    ${sc_log}    ${case_name}-2_version_details.log    scope=TEST
+    ${out}=    IT COMMON - Run Clish Command And Return    show version details
+    Log    ${out}
+    Should Contain    ${out}    Device Details:
+    Should Contain    ${out}    Component Details:
+    ${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type
+    Should Not Be Empty    ${device_type}
+    ${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components
+    Should Not Be Empty    ${components}
+    ${names}=    Evaluate    $out.count('Component Name')    modules=builtins
+    Should Be Equal As Integers    ${names}    ${components}
+    ${models}=    Evaluate    $out.count('Model Number')    modules=builtins
+    Should Be Equal As Integers    ${models}    ${components}
+    ${serials}=    Evaluate    $out.count('Serial Number')    modules=builtins
+    Should Be Equal As Integers    ${serials}    ${components}
+    Should Contain    ${out}    Applications:
+    Should Contain    ${out}    Libraries:
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

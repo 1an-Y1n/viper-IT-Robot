@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: The ICS button, pressed three times
+# @comment: The SYS OK LED
 Documentation    CUST_FACING | LED Tests
-...              Press the ICS button three times on the bench: back to the default and no ICS LED turns on (User Guide 1.4). The button is a physical one, so the press is a step of the bench procedure and the suite reads the state of the RF board after it. The LED itself is not readable: the DUT does not report the state of the LEDs and the sc_led CLI can only override them. The suite checks that no entry of the attenuation table of the RF board carries the attenuation of one of the two ICS modes any more.
+...              Turn the SYS OK LED on and off with the sc_led CLI of the template (User Guide 1.3). The command prints nothing when it is accepted, so the suite checks that the CLI did not refuse the request; the LED itself is watched by eye, the template expects the second LED on the right to be green when it is on. The manual override has no readback on this firmware, so the suite puts the LED back into the state the functional state machine drives it: a solid green SYS OK LED.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,34 +13,30 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-028-1]Read the state of the RF board after three presses of the ICS button
+[CF-028-1]Turn the SYS OK LED on and off
     [Documentation]
-    ...              Step 1. The ICS button was pressed three times on the bench, every press held for 1 second (User Guide 1.4)
-    ...              Step 2. Read the attenuation table of the RF board
-    ...              Step 3. No entry of the table may carry the attenuation of an ICS mode
-    ...              Step 4. The LED of the ICS and the timeout of the mode are watched by eye
-    [Tags]    CUST_FACING    CLI
-    VAR    ${sc_log}    ${case_name}-1_ics_disable.log    scope=TEST
-    ${out}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
-    Log    ${out}
-    ${names}=    Evaluate    [l.split('=> ')[1].split(' (')[0] for l in $out.splitlines() if '=> ' in l]    modules=builtins
-    ${entries}=    Get Length    ${names}
-    Should Be True    $entries > 0    msg=The attenuation table of the RF board is empty. The answer of the DUT was: ${out}
-    ${volatiles}=    IT COMMON - Get Inline Values    ${out}    volatile
-    ${configs}=    IT COMMON - Get Inline Values    ${out}    config
-    ${volatile_count}=    Get Length    ${volatiles}
-    Should Be Equal As Integers    ${volatile_count}    ${entries}    msg=The attenuation table does not carry the volatile value of every entry. The answer of the DUT was: ${out}
-    ${config_count}=    Get Length    ${configs}
-    Should Be Equal As Integers    ${config_count}    ${entries}    msg=The attenuation table does not carry the configured value of every entry. The answer of the DUT was: ${out}
-    ${offsets}=    Evaluate    [abs(float($volatiles[i].split()[0]) - float($configs[i].split()[0])) for i in range(len($volatiles))]    modules=builtins
-    ${report}=    Evaluate    ['%s: %.2f dB' % (n, o) for n, o in zip($names, $offsets)]    modules=builtins
-    Log    The difference between the volatile value and the configured value of every entry of the table: ${report}
-    ${hit}=    Evaluate    [n for n, o in zip($names, $offsets) if abs(o - 8.0) < 0.05 or abs(o - 16.0) < 0.05]    modules=builtins
-    ${hits}=    Get Length    ${hit}
-    IF    $hits > 0
-        Fail    The ICS is not disabled: ${hit} still carries the attenuation of an ICS mode. The button has to be pressed three times.
+    ...              Step 1. Turn the sys_ok LED on
+    ...              Step 2. Check that the CLI accepted the command
+    ...              Step 3. Turn the sys_ok LED off again
+    ...              Step 4. Check that the CLI accepted the command
+    ...              Step 5. Put the LED back the way the functional state machine drives it
+    [Tags]    CLI    WRITE
+    VAR    ${sc_log}    ${case_name}-1_sys_ok.log    scope=TEST
+    TRY
+        ${on}=    IT COMMON - Run Linux Command And Return    sc_led -l sys_ok -c green -o on
+        Log    ${on}
+        ${on_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $on.lower()]    modules=builtins
+        ${on_count}=    Get Length    ${on_words}
+        Should Be Equal As Integers    ${on_count}    0    msg=The sc_led command did not turn the sys_ok LED on, it answered: ${on_words}. The answer of the CLI was: ${on}
+        ${off}=    IT COMMON - Run Linux Command And Return    sc_led -l sys_ok -c green -o off
+        Log    ${off}
+        ${off_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $off.lower()]    modules=builtins
+        ${off_count}=    Get Length    ${off_words}
+        Should Be Equal As Integers    ${off_count}    0    msg=The sc_led command did not turn the sys_ok LED off, it answered: ${off_words}. The answer of the CLI was: ${off}
+    FINALLY
+        Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_led -l sys_ok -c green -o on
+        Log    The sys_ok LED is put back the way the functional state machine drives it
     END
-    Log    No entry of the table carries the attenuation of an ICS mode, the ICS is disabled
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

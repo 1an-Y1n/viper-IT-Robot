@@ -13,7 +13,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ["sheet_pab.py", "sheet_alignment.py", "sheet_asc.py",
-         "sheet_cust_facing.py", "sheet_cust_facing2.py", "sheet_changelist.py"]
+         "sheet_cust_facing.py", "sheet_cust_facing2.py"]
 
 # The labels that live in the middle of a line.
 INLINE_LABELS = ["value", "name"]

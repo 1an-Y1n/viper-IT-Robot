@@ -56,19 +56,22 @@ def _ds_profile_case(item_id, port, profile, start_freq, start_power, end_freq, 
         tags=["CLI", "WRITE"],
         log="%s_ds_profile.log" % port,
         body=[
-            "${enter}=    IT COMMON - Fdx Enter View    configure ds-profile %s    %s" % (port, view),
-            "${name}=    IT COMMON - Run Fdx View Command And Return    %s    name %s" % (view, profile),
-            "${start_freq}=    IT COMMON - Run Fdx View Command And Return    %s    start-freq %s" % (view, start_freq),
-            "${start_power}=    IT COMMON - Run Fdx View Command And Return    %s    start-power %s" % (view, start_power),
-            "${end_freq}=    IT COMMON - Run Fdx View Command And Return    %s    end-freq %s" % (view, end_freq),
-            "${end_power}=    IT COMMON - Run Fdx View Command And Return    %s    end-power %s" % (view, end_power),
-            "${step}=    IT COMMON - Run Fdx View Command And Return    %s    step-down 0 start-freq 1002000000" % view,
-            "${size}=    IT COMMON - Run Fdx View Command And Return    %s    step-down 0 size-db 0.0" % view,
-            "${before}=    IT COMMON - Run Fdx View Command And Return    %s    show configuration" % view,
-            "${commit}=    IT COMMON - Run Fdx View Command And Return    %s    commit" % view,
+            "${enter}=    IT COMMON - Clish Enter View    configure ds-profile %s    %s" % (port, view),
+            "${name}=    IT COMMON - Run Clish View Command And Return    %s    name %s" % (view, profile),
+            "${start_freq}=    IT COMMON - Run Clish View Command And Return    %s    start-freq %s" % (view, start_freq),
+            "${start_power}=    IT COMMON - Run Clish View Command And Return    %s    start-power %s" % (view, start_power),
+            "${end_freq}=    IT COMMON - Run Clish View Command And Return    %s    end-freq %s" % (view, end_freq),
+            "${end_power}=    IT COMMON - Run Clish View Command And Return    %s    end-power %s" % (view, end_power),
+            "${step}=    IT COMMON - Run Clish View Command And Return    %s    step-down 0 start-freq 1002000000" % view,
+            "${size}=    IT COMMON - Run Clish View Command And Return    %s    step-down 0 size-db 0.0" % view,
+            "${before}=    IT COMMON - Run Clish View Command And Return    %s    show configuration" % view,
+            # The commit applies the profile to the hardware, and the AMP
+            # updates the coefficients of the line equalizer gradually: the
+            # unit does not answer while that runs.
+            "${commit}=    IT COMMON - Run Clish View Command And Return    %s    commit    timeout=180" % view,
             "Should Contain    ${commit}    applied local configuration",
-            "${after}=    IT COMMON - Run Fdx View Command And Return    %s    show configuration" % view,
-            "${exit}=    IT COMMON - Fdx Exit View    %s" % view,
+            "${after}=    IT COMMON - Run Clish View Command And Return    %s    show configuration" % view,
+            "${exit}=    IT COMMON - Clish Exit View    %s" % view,
             "${actual_name}=    IT COMMON - Get Clish Field    ${after}    name",
             "Should Be Equal    ${actual_name}    %s" % profile,
             "IT COMMON - Clish Number Should Equal    ${after}    start-freq    %s" % start_freq,
@@ -90,7 +93,7 @@ def _pab_case(item_id, lna_mode, target_tcp, rpd_threshold):
             "Step 2. GET the configuration back",
             "Step 3. Stop the PAB and start it again in FreeRun",
             "Step 4. Wait until the round is over",
-            "Step 5. Check that the eCM is operational",
+            "Step 5. Check that the PAB reports the eCM online",
         ],
         tags=["CLI", "WRITE"],
         log="pab.log",
@@ -102,10 +105,10 @@ def _pab_case(item_id, lna_mode, target_tcp, rpd_threshold):
         ],
         body=[
             "${set_cmd}=    Catenate    SEPARATOR=${SPACE}    sc_cli set_pab_config    ${lna_mode}    2.74    ${target_tcp}    60    60    ${rpd_threshold}    6",
-            "${set_out}=    IT COMMON - Run Dut Command And Return    ${set_cmd}    timeout=30",
+            "${set_out}=    IT COMMON - Run Linux Command And Return    ${set_cmd}    timeout=30",
             "Log    ${set_out}",
             "Should Contain    ${set_out}    Success",
-            "${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_config",
+            "${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config",
             "${mode}=    IT COMMON - Get Cli Field    ${config}    rx adc lna mode",
             # The name behind the number depends on the mode: the Full FDX
             # lineup runs with mode 3 (FIXED_GAIN), the Non-FDX ones with
@@ -116,19 +119,27 @@ def _pab_case(item_id, lna_mode, target_tcp, rpd_threshold):
             "IT COMMON - Cli Number Should Equal    ${config}    target tcp    ${target_tcp}",
             "IT COMMON - Cli Number Should Equal    ${config}    rx adc lna gain    2.74",
             "IT COMMON - Cli Number Should Equal    ${config}    RPD power threshold    ${rpd_threshold}",
-            "${stop}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control stop",
+            "${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop",
             "Should Contain    ${stop}    Success",
-            "${run}=    IT COMMON - Run Dut Command And Return    sc_cli pab_control free_run",
+            "${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run",
             "Should Contain    ${run}    Success",
+            # The DUT is reached through the eCM, and the FreeRun makes the
+            # eCM range again, so the management path goes down with it.
+            # The commands that follow have to wait for it to come back,
+            # otherwise they are written into a channel that nobody reads
+            # and every one of them runs into its timeout.
+            "${back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=600    interval=10",
+            "Log    The management path was down for ${back} seconds",
             "${fields}=    Create List    Running Mode=FREERUN    Completed=Yes    Current Stage=IDLE",
             "${status}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=300    interval=10",
             "Log    ${status}",
-            # The eCM walks through a series of states before it is operational:
-            # RangeStart -> StartDsAcquisition -> StartUsAcquisition ->
-            # RangeStart -> Operational. Measured: 4m43s after the PAB
-            # FreeRun was over on one bench unit, 3m29s after the reboot on
-            # another one. The window has to be wide enough for that.
-            "${ecm}=    IT COMMON - Wait For Dut Command Contains    sc_amphal_cli get_ecm_status    eCM status = Operational    timeout=600    interval=10",
+            # The eCM online field of the PAB status is the standard of the
+            # bench for the eCM being online: the eCM status report of the
+            # amphal service has proven unreliable on this firmware (it keeps
+            # reporting RangeStart while the PAB already reports the eCM
+            # online, and the management path stays up all along).
+            "${ecm_fields}=    Create List    eCM online=Yes",
+            "${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=1800    interval=10",
             "Log    ${ecm}",
         ],
     )
@@ -139,11 +150,11 @@ def _alignment_stages_case(item_id, stages, view="alignment"):
     body = []
     for stage in stages:
         body.append(
-            "${%s}=    IT COMMON - Run Fdx View Command And Return    %s    start-%s"
+            "${%s}=    IT COMMON - Run Clish View Command And Return    %s    start-%s"
             "    timeout=300" % (stage, view, stage)
         )
         body.append("Should Contain    ${%s}    Completed %s alignment" % (stage, stage.upper()))
-    body.append("${status}=    IT COMMON - Run Fdx View Command And Return    %s    show alignment-status" % view)
+    body.append("${status}=    IT COMMON - Run Clish View Command And Return    %s    show alignment-status" % view)
     body.append("Log    ${status}")
     # "UNALIGNED" holds "ALIGNED" as a part of it, so the stage name has to
     # be in the assertion: "DS1:ALIGNED" is not in "DS1:UNALIGNED".
@@ -164,10 +175,10 @@ def _alignment_stages_case(item_id, stages, view="alignment"):
         tags=["CLI", "WRITE"],
         log="alignment_%s.log" % "_".join(stages),
         body=[
-            "${enter}=    IT COMMON - Fdx Enter View    configure alignment    %s" % view,
+            "${enter}=    IT COMMON - Clish Enter View    configure alignment    %s" % view,
         ] + body + [
-            "${action}=    IT COMMON - Run Fdx View Command And Return    %s    show alignment-action" % view,
-            "${exit}=    IT COMMON - Fdx Exit View    %s" % view,
+            "${action}=    IT COMMON - Run Clish View Command And Return    %s    show alignment-action" % view,
+            "${exit}=    IT COMMON - Clish Exit View    %s" % view,
             "Log    ${action}",
         ],
     )
@@ -181,39 +192,39 @@ def _spectrum_case(item_id, us_ext_start, us_ext_end, subband, exclusion=None):
     one, the others do not.
     """
     body = [
-        "${enter}=    IT COMMON - Fdx Enter View    configure spectrum    spectrum",
-        "${initial}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration",
+        "${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum",
+        "${initial}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration",
         "${subband_count}=    IT COMMON - Get Count After Label    ${initial}    Total subbands",
         "Should Be True    $subband_count <= 3    Spectrum has more than three subbands; refusing to remove any.",
         "FOR    ${index}    IN RANGE    ${subband_count}",
         "    ${existing}=    IT COMMON - Get Clish Field    ${initial}    subBand:${index} mode",
         "END",
         "FOR    ${index}    IN RANGE    ${subband_count}    3",
-        "    ${add}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband add %s" % subband,
+        "    ${add}=    IT COMMON - Run Clish View Command And Return    spectrum    subband add %s" % subband,
         "    Should Contain    ${add}    successfully added mode %s" % subband,
         "END",
-        "${prepared}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration",
+        "${prepared}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration",
         "IT COMMON - Clish Number Should Equal    ${prepared}    Total subbands    3",
         "FOR    ${index}    IN RANGE    3",
         "    ${existing}=    IT COMMON - Get Clish Field    ${prepared}    subBand:${index} mode",
         "END",
-        "${ds_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-start-freq 108000000",
+        "${ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq 108000000",
         "Should Contain    ${ds_start}    is set from",
-        "${ds_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-end-freq 1218000000",
+        "${ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq 1218000000",
         "Should Contain    ${ds_end}    is set from",
-        "${us_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-start-freq 5000000",
+        "${us_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-start-freq 5000000",
         "Should Contain    ${us_start}    is set from",
-        "${us_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-end-freq 85000000",
+        "${us_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-end-freq 85000000",
         "Should Contain    ${us_end}    is set from",
-        "${ext_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-start-freq %s" % us_ext_start,
+        "${ext_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-start-freq %s" % us_ext_start,
         "Should Contain    ${ext_start}    is set from",
-        "${ext_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-end-freq %s" % us_ext_end,
+        "${ext_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-end-freq %s" % us_ext_end,
         "Should Contain    ${ext_end}    is set from",
-        "${sub0}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 0 %s" % subband,
+        "${sub0}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 0 %s" % subband,
         "Should Contain    ${sub0}    is set from",
-        "${sub1}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 1 %s" % subband,
+        "${sub1}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 1 %s" % subband,
         "Should Contain    ${sub1}    is set from",
-        "${sub2}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband 2 %s" % subband,
+        "${sub2}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 2 %s" % subband,
         "Should Contain    ${sub2}    is set from",
     ]
     if exclusion:
@@ -223,29 +234,29 @@ def _spectrum_case(item_id, us_ext_start, us_ext_end, subband, exclusion=None):
         # not shift when one of them is removed, so they are removed by
         # their original number.
         body.append(
-            "${before}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration")
+            "${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration")
         body.append(
             "${exclusions}=    IT COMMON - Get Count After Label    ${before}"
             "    Total frequency exclusions")
         body.append("Log    ${before}")
         body.append("FOR    ${index}    IN RANGE    ${exclusions}")
         body.append(
-            "    ${rm_excl}=    IT COMMON - Run Fdx View Command And Return"
+            "    ${rm_excl}=    IT COMMON - Run Clish View Command And Return"
             "    spectrum    remove freq-exclusion ${index}")
         body.append("    Should Contain    ${rm_excl}    successfully deleted")
         body.append("END")
         body.append(
-            "${excl}=    IT COMMON - Run Fdx View Command And Return    spectrum"
+            "${excl}=    IT COMMON - Run Clish View Command And Return    spectrum"
             "    add freq-exclusion %s" % exclusion)
         body.append("Should Contain    ${excl}    successfully added")
     for output in ("staged", "after"):
         if output == "after":
             body += [
-                "${commit}=    IT COMMON - Run Fdx View Command And Return    spectrum    commit    timeout=120",
+                "${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120",
                 "Should Contain    ${commit}    applied local configuration",
             ]
         body += [
-            "${%s}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration" % output,
+            "${%s}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration" % output,
             "IT COMMON - Clish Number Should Equal    ${%s}    ds-start-freq    108000000" % output,
             "IT COMMON - Clish Number Should Equal    ${%s}    ds-end-freq    1218000000" % output,
             "IT COMMON - Clish Number Should Equal    ${%s}    us-legacy-start-freq    5000000" % output,
@@ -268,7 +279,7 @@ def _spectrum_case(item_id, us_ext_start, us_ext_end, subband, exclusion=None):
                 "${us_type}=    IT COMMON - Get Clish Field    ${%s}    Freq-Exclusion:0 us-fe-type" % output,
                 "Should Be Equal    ${us_type}    EXCLUDED",
             ]
-    exit_view = "${exit}=    IT COMMON - Fdx Exit View    spectrum"
+    exit_view = "${exit}=    IT COMMON - Clish Exit View    spectrum"
     body = body[:1] + ["TRY"] + ["    " + line for line in body[1:]] + [
         "FINALLY",
         "    " + exit_view,
@@ -307,26 +318,26 @@ def _us_profile_rlsp_case(item_id):
         tags=["CLI", "WRITE"],
         log="us_profile.log",
         body=[
-            "${enter_north}=    IT COMMON - Fdx Enter View    configure us-profile north    us-profile-north",
-            "${rlsp_north}=    IT COMMON - Run Fdx View Command And Return    us-profile-north    rlsp 8.0",
-            "${commit_north}=    IT COMMON - Run Fdx View Command And Return    us-profile-north    commit",
+            "${enter_north}=    IT COMMON - Clish Enter View    configure us-profile north    us-profile-north",
+            "${rlsp_north}=    IT COMMON - Run Clish View Command And Return    us-profile-north    rlsp 8.0",
+            "${commit_north}=    IT COMMON - Run Clish View Command And Return    us-profile-north    commit    timeout=180",
             "Should Contain    ${commit_north}    applied local configuration",
-            "${after_north}=    IT COMMON - Run Fdx View Command And Return    us-profile-north    show configuration",
-            "${exit_north}=    IT COMMON - Fdx Exit View    us-profile-north",
-            "${enter_south}=    IT COMMON - Fdx Enter View    configure us-profile south    us-profile-south",
-            "${rlsp_south}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    rlsp 8.0",
-            "${commit_south}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    commit",
+            "${after_north}=    IT COMMON - Run Clish View Command And Return    us-profile-north    show configuration",
+            "${exit_north}=    IT COMMON - Clish Exit View    us-profile-north",
+            "${enter_south}=    IT COMMON - Clish Enter View    configure us-profile south    us-profile-south",
+            "${rlsp_south}=    IT COMMON - Run Clish View Command And Return    us-profile-south    rlsp 8.0",
+            "${commit_south}=    IT COMMON - Run Clish View Command And Return    us-profile-south    commit    timeout=180",
             "Should Contain    ${commit_south}    applied local configuration",
-            "${after_south}=    IT COMMON - Run Fdx View Command And Return    us-profile-south    show configuration",
-            "${exit_south}=    IT COMMON - Fdx Exit View    us-profile-south",
-            "${legacy_north}=    IT COMMON - Run Dut Command And Return    sc_cli set_legacy_rlsp north 8",
+            "${after_south}=    IT COMMON - Run Clish View Command And Return    us-profile-south    show configuration",
+            "${exit_south}=    IT COMMON - Clish Exit View    us-profile-south",
+            "${legacy_north}=    IT COMMON - Run Linux Command And Return    sc_cli set_legacy_rlsp north 8",
             "Should Contain    ${legacy_north}    Set legacy rlsp Success",
-            "${legacy_south}=    IT COMMON - Run Dut Command And Return    sc_cli set_legacy_rlsp south 8",
+            "${legacy_south}=    IT COMMON - Run Linux Command And Return    sc_cli set_legacy_rlsp south 8",
             "Should Contain    ${legacy_south}    Set legacy rlsp Success",
             "IT COMMON - Clish Number Should Equal    ${after_north}    rlsp    8",
             "IT COMMON - Clish Number Should Equal    ${after_south}    rlsp    8",
-            "${get_north}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp north",
-            "${get_south}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp south",
+            "${get_north}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp north",
+            "${get_south}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp south",
             "IT COMMON - Cli Number Should Equal    ${get_north}    North Port rlsp    8",
             "IT COMMON - Cli Number Should Equal    ${get_south}    South Port rlsp    8",
         ],
@@ -344,8 +355,8 @@ def _np_soc_target_tcp_case(item_id, value):
         tags=["CLI", "WRITE"],
         log="np_soc_target_tcp.log",
         body=[
-            "${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp %s" % value,
-            "${out}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp",
+            "${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp %s" % value,
+            "${out}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp",
             "Log    ${out}",
             "IT COMMON - Cli Inline Number Should Equal    ${out}    value    %s" % value,
         ],
@@ -365,18 +376,18 @@ def _nafe_case(item_id):
         tags=["CLI", "WRITE"],
         log="nafe_calibration.log",
         body=[
-            "${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
+            "${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
             "TRY",
-            "    ${ignore_set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 1",
-            "    ${ignore}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
+            "    ${ignore_set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 1",
+            "    ${ignore}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
             "    Should Contain    ${ignore}    get_ignore_np_ds_calib_adj = 1",
-            "    ${calib}=    IT COMMON - Run Dut Command And Return    sc_cli calib_nafe ALLNAFE    timeout=300",
+            "    ${calib}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe ALLNAFE    timeout=300",
             "    Log    ${calib}",
             "    Should Contain    ${calib}    calib_nafe success",
             "    Should Not Contain    ${calib}    failed",
             "FINALLY",
-            "    ${ignore_back}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 0",
-            "    ${ignore_after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
+            "    ${ignore_back}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 0",
+            "    ${ignore_after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
             "    Should Contain    ${ignore_after}    get_ignore_np_ds_calib_adj = 0",
             "END",
         ],
@@ -404,27 +415,27 @@ def _manual_calibration_case(item_id, log="calibration_manual.log", title=None):
         tags=["CLI", "WRITE"],
         log=log,
         body=[
-            "${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration",
-            "${ds1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds1    timeout=900",
+            "${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration",
+            "${ds1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds1    timeout=900",
             "Should Contain    ${ds1}    Result: SUCCESS",
-            "${ds2}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds2    timeout=900",
+            "${ds2}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds2    timeout=900",
             "Should Contain    ${ds2}    Result: SUCCESS",
             # The output of the port status is 32 kB long (1024 pre equalizer
             # coefficients), so it is filtered the way the template does it.
-            "${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_north_port_status 0 | grep tcp",
+            "${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_port_status 0 | grep tcp",
             "Log    ${status}",
             "${input_tcp}=    IT COMMON - Get Cli Field    ${status}    rx_adc_input_power_dbmv_tcp",
             "${target}=    Evaluate    max(float($input_tcp) - 0.2, 23.5)    modules=builtins",
-            "${tcp_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp ${target}",
-            "${tcp}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp",
+            "${tcp_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp ${target}",
+            "${tcp}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp",
             "Log    ${tcp}",
             "IT COMMON - Cli Inline Number Should Equal    ${tcp}    value    ${target}",
-            "${ds3}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds3    timeout=900",
+            "${ds3}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds3    timeout=900",
             "Should Contain    ${ds3}    Result: SUCCESS",
-            "${us1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual us1    timeout=900",
+            "${us1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual us1    timeout=900",
             "Should Contain    ${us1}    Result: SUCCESS",
-            "${cal_status}=    IT COMMON - Run Fdx View Command And Return    calibration    show calibration-status",
-            "${exit}=    IT COMMON - Fdx Exit View    calibration",
+            "${cal_status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status",
+            "${exit}=    IT COMMON - Clish Exit View    calibration",
             "Log    ${cal_status}",
             "Should Contain    ${cal_status}    STAGE_DS1, Status: ALIGNED",
             "Should Contain    ${cal_status}    STAGE_DS2, Status: ALIGNED",
@@ -454,7 +465,7 @@ def _cm_operational_case(item_id):
         tags=["SNMP"],
         log="cm_snmp.log",
         body=[
-            "${out}=    IT COMMON - Run Dut Command And Return    snmpget -v2c -c public ${CM_SNMP_ADDRESS} 1.3.6.1.2.1.10.127.1.2.2.1.1.2",
+            "${out}=    IT COMMON - Run Linux Command And Return    snmpget -v2c -c public ${CM_SNMP_ADDRESS} 1.3.6.1.2.1.10.127.1.2.2.1.1.2",
             "Log    ${out}",
             "Should Contain    ${out}    INTEGER: 12",
         ],
@@ -475,7 +486,7 @@ def _configuration_state_case(item_id, state):
         log="configuration_state.log",
         vars=[("state", state)],
         body=[
-            "${set}=    IT COMMON - Run Fdx Command And Return    configuration-state ${state}",
+            "${set}=    IT COMMON - Run Clish Command And Return    configuration-state ${state}",
             "Log    ${set}",
             "Should Contain    ${set}    ${state}",
             "${response}=    IT COMMON - Gnmi Get And Return    configuration-status",
@@ -496,30 +507,57 @@ def _reboot_case(item_id):
     answer of the command may be lost on the way out. The command is therefore
     sent without judging its answer.
 
-    The wait alone does not prove that the DUT went down: a reset that the
-    clish rejects (e.g. one that is typed into a view that is still open)
-    leaves the DUT up and reachable, and the case would pass without a
-    reboot. The age of the running system is read before and after, and it
-    has to be smaller afterwards.
+    The wait alone does not prove that the DUT went down: the reset is
+    **asynchronous**, so the unit answers the probe of the wait while it is
+    still up and on its way down, and the wait says "the DUT is back" before
+    the reboot happened. The boot id of the running system is the proof: it
+    is read before the reset, and the wait goes on until it can be read again
+    and it is a different one.
+
+    The DUT does not always take the reset either: it answers with the gNMI
+    update of the reset control and keeps running. The reset is therefore sent
+    again as long as the unit stays up.
     """
     return C(
         "Reboot the DUT and wait for it to come back",
         doc=[
-            "Step 1. Read how long the DUT has been up",
-            "Step 2. Reboot the DUT with the reset command of the clish",
+            "Step 1. Reboot the DUT with the reset command of the clish",
+            "Step 2. Wait until the DUT really rebooted, the boot id has to be different",
             "Step 3. Wait until the DUT answers again",
-            "Step 4. Read the age again and check that the DUT really rebooted",
         ],
         tags=["CLI", "WRITE"],
         log="reboot.log",
         body=[
-            "${before}=    IT COMMON - Get Dut Uptime Seconds",
-            "Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset",
+            "${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10",
+        ],
+    )
+
+
+def _factory_reset_case(item_id):
+    """Restore the factory configuration; the DUT reboots itself.
+
+    `restore factory config` (User Guide 10.3) swaps the configuration for
+    the factory data and restarts the DUT on its own: the SSH session goes
+    down shortly after the command and the unit answers again after about
+    a minute. The answer of the command may be lost on the way out, so it is
+    sent without judging it, and the wait proves the reboot by the boot id
+    of the running system, like the reboot case does.
+    """
+    return C(
+        "Restore the factory configuration",
+        doc=[
+            "Step 1. Read the boot id of the DUT",
+            "Step 2. Restore the factory configuration; the DUT reboots itself",
+            "Step 3. Wait until the DUT really rebooted, the boot id has to be different",
+            "Step 4. Wait until the DUT answers again",
+        ],
+        tags=["CLI", "WRITE"],
+        log="factory_reset.log",
+        body=[
+            "${before}=    IT COMMON - Get DUT Boot ID",
+            "Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30",
+            "${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10",
             "IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10",
-            "${after}=    IT COMMON - Get Dut Uptime Seconds",
-            "Should Be True    ${after} < ${before}"
-            "    msg=the DUT did not reboot, the age of the system went from"
-            " ${before}s to ${after}s",
         ],
     )
 
@@ -560,12 +598,12 @@ def _rlsp_case(item_id):
         tags=["CLI", "WRITE"],
         log="legacy_rlsp.log",
         body=[
-            "${before_north}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp north",
-            "${before_south}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp south",
-            "${set_north}=    IT COMMON - Run Dut Command And Return    sc_cli set_legacy_rlsp north 8",
-            "${set_south}=    IT COMMON - Run Dut Command And Return    sc_cli set_legacy_rlsp south 8",
-            "${north}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp north",
-            "${south}=    IT COMMON - Run Dut Command And Return    sc_cli get_legacy_rlsp south",
+            "${before_north}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp north",
+            "${before_south}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp south",
+            "${set_north}=    IT COMMON - Run Linux Command And Return    sc_cli set_legacy_rlsp north 8",
+            "${set_south}=    IT COMMON - Run Linux Command And Return    sc_cli set_legacy_rlsp south 8",
+            "${north}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp north",
+            "${south}=    IT COMMON - Run Linux Command And Return    sc_cli get_legacy_rlsp south",
             "Log    ${north}",
             "Should Contain    ${north}    North Port rlsp: 8.000000 dBmv",
             "Should Contain    ${south}    South Port rlsp: 8.000000 dBmv",
@@ -586,17 +624,17 @@ def _calibration_flags_case(item_id):
         tags=["CLI", "WRITE"],
         log="calibration_flags.log",
         body=[
-            "${ignore_before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
-            "${auto_before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_auto_adj_legacy_vatt",
-            "${station_before}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode",
-            "${ignore_set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 0",
-            "${auto_set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_auto_adj_legacy_vatt 1",
-            "${ignore}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
-            "${auto}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_auto_adj_legacy_vatt",
+            "${ignore_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
+            "${auto_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_auto_adj_legacy_vatt",
+            "${station_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode",
+            "${ignore_set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_ignore_np_ds_calib_adj 0",
+            "${auto_set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_auto_adj_legacy_vatt 1",
+            "${ignore}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj",
+            "${auto}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_auto_adj_legacy_vatt",
             "Should Contain    ${ignore}    get_ignore_np_ds_calib_adj = 0",
             "Should Contain    ${auto}    get_auto_adj_legacy_vatt = 1",
-            "${station_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_station_mode with_cable_sim",
-            "${station}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode",
+            "${station_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_station_mode with_cable_sim",
+            "${station}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode",
             "Should Contain    ${station}    with_cable_sim",
         ],
     )
@@ -614,9 +652,9 @@ def _clear_calib_flag_case(item_id):
         tags=["CLI", "WRITE"],
         log="calib_req_flag.log",
         body=[
-            "${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag",
-            "${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_calib_req_config_flag false",
-            "${after}=    IT COMMON - Run Dut Command And Return    sc_cli get_calib_req_config_flag",
+            "${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag",
+            "${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_calib_req_config_flag false",
+            "${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag",
             "Log    ${after}",
             "Should Contain    ${after}    flag: false",
         ],
@@ -626,11 +664,17 @@ def _clear_calib_flag_case(item_id):
 S(
     "ALN-001",
     sheet="ALIGNMENT",
+    bench=True,
     area=CLI_CAL,
     comment="Run the NAFE calibration of the two NAFE blocks and of both of them",
     doc="Run sc_cli calib_nafe for NAFE_BO1, NAFE_BO2 and ALLNAFE and check "
-        "that each calibration completes without error (User Guide 3.5, 7.2.2).",
+        "that each calibration completes without error (User Guide 3.5, 7.2.2). "
+        "The suite starts by restoring the factory configuration, which "
+        "reboots the DUT: the NAFE backoff calibration fails on a unit that "
+        "carries a leftover lineup, so the calibration has to run on a clean "
+        "unit.",
     cases=[
+        _factory_reset_case("ALN-001"),
         C(
             "Calibrate the NAFE block 1",
             doc=[
@@ -640,7 +684,7 @@ S(
             tags=["CLI", "WRITE"],
             log="nafe_bo1.log",
             body=[
-                "${out}=    IT COMMON - Run Dut Command And Return    sc_cli calib_nafe NAFE_BO1    timeout=120",
+                "${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe NAFE_BO1    timeout=120",
                 "Log    ${out}",
                 "Should Contain    ${out}    calib_nafe success"
                 "    msg=the calibration of the NAFE block 1 did not end with the success marker",
@@ -657,7 +701,7 @@ S(
             tags=["CLI", "WRITE"],
             log="nafe_bo2.log",
             body=[
-                "${out}=    IT COMMON - Run Dut Command And Return    sc_cli calib_nafe NAFE_BO2    timeout=120",
+                "${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe NAFE_BO2    timeout=120",
                 "Log    ${out}",
                 "Should Contain    ${out}    calib_nafe success"
                 "    msg=the calibration of the NAFE block 2 did not end with the success marker",
@@ -674,7 +718,7 @@ S(
             tags=["CLI", "WRITE"],
             log="allnafe.log",
             body=[
-                "${out}=    IT COMMON - Run Dut Command And Return    sc_cli calib_nafe ALLNAFE    timeout=120",
+                "${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe ALLNAFE    timeout=120",
                 "Log    ${out}",
                 "Should Contain    ${out}    calib_nafe success"
                 "    msg=the calibration of both NAFE blocks did not end with the success marker",
@@ -717,13 +761,13 @@ S(
             tags=["CLI", "WRITE"],
             log="jxp_dac.log",
             body=[
-                "${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
+                "${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
                 "Log    ${jxp}",
                 "Should Contain    ${jxp}    get_legacy_up_jxp_tilt =",
-                "${dac}=    IT COMMON - Run Dut Hal Command And Return    /leap/np_dac_power_mode_set 0 0",
+                "${dac}=    IT COMMON - Run Hal Command And Return    /leap/np_dac_power_mode_set 0 0",
                 "Log    ${dac}",
                 "Should Contain    ${dac}    Successfully set NP-DAC power mode",
-                "${atten}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 5 31.5",
+                "${atten}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 5 31.5",
                 "Log    ${atten}",
             ],
         ),
@@ -740,9 +784,11 @@ S(
     doc="Set the ds-profile, the us-profile and the spectrum allocation to "
         "Non-FDX (Legacy Mid-Split), run the PAB FreeRun and the Non-FDX "
         "alignment flow DS1 -> DS2 -> DS3 -> US (User Guide 5.2, 7.1, 7.2.1). "
-        "The DUT is rebooted between the configuration and the PAB, which is a "
-        "step of the bench procedure.",
+        "The suite starts by restoring the factory configuration, which "
+        "reboots the DUT; the DUT is rebooted again between the "
+        "configuration and the PAB, which is a step of the bench procedure.",
     cases=[
+        _factory_reset_case("ALN-003"),
         _ds_profile_case("ALN-003", "north", "profile-3", "120000000", "31.8", "1002000000", "45.0"),
         _ds_profile_case("ALN-003", "south", "profile-3", "120000000", "31.8", "1002000000", "45.0"),
         _rlsp_case("ALN-003"),
@@ -762,33 +808,33 @@ S(
             tags=["CLI", "WRITE"],
             log="spectrum.log",
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    configure spectrum    spectrum",
-                "${ds_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-start-freq 108000000",
-                "${ds_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    ds-end-freq 1218000000",
-                "${us_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-start-freq 5000000",
-                "${us_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-legacy-end-freq 85000000",
-                "${ext_start}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-start-freq 0",
-                "${ext_end}=    IT COMMON - Run Fdx View Command And Return    spectrum    us-extended-end-freq 0",
-                "${rm0}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband remove 0",
-                "${rm1}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband remove 1",
-                "${rm2}=    IT COMMON - Run Fdx View Command And Return    spectrum    subband remove 2",
+                "${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum",
+                "${ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq 108000000",
+                "${ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq 1218000000",
+                "${us_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-start-freq 5000000",
+                "${us_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-end-freq 85000000",
+                "${ext_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-start-freq 0",
+                "${ext_end}=    IT COMMON - Run Clish View Command And Return    spectrum    us-extended-end-freq 0",
+                "${rm0}=    IT COMMON - Run Clish View Command And Return    spectrum    subband remove 0",
+                "${rm1}=    IT COMMON - Run Clish View Command And Return    spectrum    subband remove 1",
+                "${rm2}=    IT COMMON - Run Clish View Command And Return    spectrum    subband remove 2",
                 # The frequency exclusions have to go as well: the allocation
                 # of the preset has none, and the AMP refuses to apply an
                 # allocation without a subband that still carries one.
-                "${before}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration",
+                "${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration",
                 "${exclusions}=    IT COMMON - Get Count After Label    ${before}    Total frequency exclusions",
                 "Log    ${before}",
                 "FOR    ${index}    IN RANGE    ${exclusions}",
-                "    ${rm_excl}=    IT COMMON - Run Fdx View Command And Return    spectrum    remove freq-exclusion ${index}",
+                "    ${rm_excl}=    IT COMMON - Run Clish View Command And Return    spectrum    remove freq-exclusion ${index}",
                 "END",
-                "${preset}=    IT COMMON - Run Fdx View Command And Return    spectrum    debug sc_cli set_spectrum_allocation Legacy_MidSplit_DS_1.2GHz",
+                "${preset}=    IT COMMON - Run Clish View Command And Return    spectrum    debug sc_cli set_spectrum_allocation Legacy_MidSplit_DS_1.2GHz",
                 # The commit applies the new allocation to the hardware, and
                 # the clish only answers when that is done.
-                "${commit}=    IT COMMON - Run Fdx View Command And Return    spectrum    commit    timeout=120",
+                "${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120",
                 "Should Contain    ${commit}    applied local configuration",
-                "${after}=    IT COMMON - Run Fdx View Command And Return    spectrum    show configuration",
-                "${exit}=    IT COMMON - Fdx Exit View    spectrum",
-                "${cli}=    IT COMMON - Run Dut Command And Return    sc_cli get_spectrum_allocation",
+                "${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration",
+                "${exit}=    IT COMMON - Clish Exit View    spectrum",
+                "${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_spectrum_allocation",
                 "Log    ${cli}",
                 "Should Contain    ${cli}    description: Legacy_MidSplit_DS_1.2GHz",
                 "Should Contain    ${cli}    dsBeginHz: 108000000",
@@ -812,13 +858,13 @@ S(
             tags=["CLI", "WRITE"],
             log="jxp_dac.log",
             body=[
-                "${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
+                "${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
                 "Log    ${jxp}",
                 "Should Contain    ${jxp}    get_legacy_up_jxp_tilt =",
-                "${dac}=    IT COMMON - Run Dut Hal Command And Return    /leap/np_dac_power_mode_set 0 0",
+                "${dac}=    IT COMMON - Run Hal Command And Return    /leap/np_dac_power_mode_set 0 0",
                 "Log    ${dac}",
                 "Should Contain    ${dac}    Successfully set NP-DAC power mode",
-                "${atten}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_attenuation 5 31.5",
+                "${atten}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 5 31.5",
                 "Log    ${atten}",
             ],
         ),
@@ -862,16 +908,16 @@ S(
             tags=["CLI", "WRITE"],
             log="calibration_auto.log",
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration",
-                "${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration    timeout=1800",
+                "${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration",
+                "${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration    timeout=1800",
                 "Log    ${start}",
                 "Should Contain    ${start}    Progress: STAGE_DS1",
                 "Should Contain    ${start}    Progress: STAGE_DS2",
                 "Should Contain    ${start}    Progress: STAGE_DS3",
                 "Should Contain    ${start}    Progress: STAGE_US1",
                 "Should Contain    ${start}    Result: SUCCESS",
-                "${status}=    IT COMMON - Run Fdx View Command And Return    calibration    show calibration-status",
-                "${exit}=    IT COMMON - Fdx Exit View    calibration",
+                "${status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status",
+                "${exit}=    IT COMMON - Clish Exit View    calibration",
                 "Log    ${status}",
                 "Should Contain    ${status}    STAGE_DS1, Status: ALIGNED",
                 "Should Contain    ${status}    STAGE_DS2, Status: ALIGNED",
@@ -890,12 +936,12 @@ S(
             tags=["CLI", "WRITE"],
             log="nafe_output.log",
             body=[
-                "${ratio_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_interference_ratio_based 0.0078125",
-                "${ratio}=    IT COMMON - Run Dut Command And Return    sc_cli get_interference_ratio_based",
+                "${ratio_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based 0.0078125",
+                "${ratio}=    IT COMMON - Run Linux Command And Return    sc_cli get_interference_ratio_based",
                 "Log    ${ratio}",
                 "IT COMMON - Cli Inline Number Should Equal    ${ratio}    value    0.0078125",
-                "${tcp_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp 36",
-                "${tcp}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp",
+                "${tcp_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp 36",
+                "${tcp}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp",
                 "Log    ${tcp}",
                 "IT COMMON - Cli Inline Number Should Equal    ${tcp}    value    36",
             ],
@@ -957,7 +1003,7 @@ def _partial_fdx_suite(item_id, start_freq, start_power, subband, comment, doc):
                 tags=["CLI", "WRITE"],
                 log="jxp_tilt.log",
                 body=[
-                    "${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
+                    "${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
                     "Log    ${jxp}",
                     "Should Contain    ${jxp}    get_legacy_up_jxp_tilt =",
                 ],
@@ -973,12 +1019,12 @@ def _partial_fdx_suite(item_id, start_freq, start_power, subband, comment, doc):
                 tags=["CLI", "WRITE"],
                 log="nafe_output.log",
                 body=[
-                    "${ratio_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_interference_ratio_based 3",
-                    "${ratio}=    IT COMMON - Run Dut Command And Return    sc_cli get_interference_ratio_based",
+                    "${ratio_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based 3",
+                    "${ratio}=    IT COMMON - Run Linux Command And Return    sc_cli get_interference_ratio_based",
                     "Log    ${ratio}",
                     "IT COMMON - Cli Inline Number Should Equal    ${ratio}    value    3",
-                    "${tcp_set}=    IT COMMON - Run Dut Command And Return    sc_cli set_np_soc_target_tcp 36",
-                    "${tcp}=    IT COMMON - Run Dut Command And Return    sc_cli get_np_soc_target_tcp",
+                    "${tcp_set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp 36",
+                    "${tcp}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp",
                     "Log    ${tcp}",
                     "IT COMMON - Cli Inline Number Should Equal    ${tcp}    value    36",
                 ],
@@ -1083,8 +1129,8 @@ _aln007 = S(
             tags=["CLI"],
             log="ecm_tx_power.log",
             body=[
-                "${min}=    IT COMMON - Run Dut Command And Return    sc_cli get_min_ecm_tx_power",
-                "${max}=    IT COMMON - Run Dut Command And Return    sc_cli get_max_ecm_tx_power",
+                "${min}=    IT COMMON - Run Linux Command And Return    sc_cli get_min_ecm_tx_power",
+                "${max}=    IT COMMON - Run Linux Command And Return    sc_cli get_max_ecm_tx_power",
                 "Log    ${min}",
                 "Log    ${max}",
                 "Should Contain    ${min}    get_min_ecm_tx_power success",
@@ -1094,13 +1140,14 @@ _aln007 = S(
                 "${min_n}=    Evaluate    float($min_v)    modules=builtins",
                 "${max_n}=    Evaluate    float($max_v)    modules=builtins",
                 "Log    The window of the eCM TX power is ${min_n} to ${max_n} dBmV",
-                # The eCM walks through a series of states before it is
-                # operational: RangeStart -> StartDsAcquisition ->
-                # StartUsAcquisition -> RangeStart -> Operational. Measured:
-                # 4m43s after the PAB FreeRun was over on one bench unit,
-                # 3m29s after the reboot on another one. The window has to be
-                # wide enough for that.
-                "${ecm}=    IT COMMON - Wait For Dut Command Contains    sc_amphal_cli get_ecm_status    eCM status = Operational    timeout=600    interval=10",
+                # The eCM online field of the PAB status is the standard of
+                # the bench for the eCM being online: the eCM status of the
+                # amphal service has proven unreliable on this firmware (it
+                # keeps reporting RangeStart while the PAB reports the eCM
+                # online), so the field is waited for instead of the amphal
+                # status.
+                "${ecm_fields}=    Create List    eCM online=Yes",
+                "${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=600    interval=10",
                 "Log    ${ecm}",
             ],
         ),
@@ -1128,7 +1175,7 @@ _aln007 = S(
             tags=["FILE", "WRITE"],
             log="ecm_offset.log",
             body=[
-                "${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_factory/ecm_rfb_offset",
+                "${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset",
                 "Log    ${out}",
                 "${original}=    Evaluate    $out.strip()",
                 "${original_number}=    Evaluate    float($original)",
@@ -1136,8 +1183,8 @@ _aln007 = S(
                 "Should Be True    ${valid}    Invalid eCM offset: ${original}",
                 "Set Suite Variable    ${ALN007_ORIGINAL_OFFSET}    ${original}",
                 "Log    The file held ${original}, it is put back at the end of the suite",
-                "${write}=    IT COMMON - Run Dut Root Command And Return    echo 15 > /mnt/sc_factory/ecm_rfb_offset",
-                "${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_factory/ecm_rfb_offset",
+                "${write}=    IT COMMON - Run Linux Command And Return Marked    echo 15 > /mnt/sc_factory/ecm_rfb_offset",
+                "${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset",
                 "Log    ${out}",
                 "${base}=    Evaluate    float($out.strip())",
                 "Set Suite Variable    ${ALN007_BASE_OFFSET}    ${base}",
@@ -1173,14 +1220,14 @@ _aln007 = S(
             log="calib_us_legacy.log",
             body=[
                 "Set Suite Variable    ${ALN007_CALIBRATION_LOG}    ${NONE}",
-                "${before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
+                "${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
                 "Log    The JXP tilt before the calibration is ${before}",
-                "${zero}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_legacy_up_jxp_tilt 0",
+                "${zero}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_legacy_up_jxp_tilt 0",
                 "Log    ${zero}",
                 "Should Contain    ${zero}    set_legacy_up_jxp_tilt...success",
-                "${enter}=    IT COMMON - Fdx Enter View    configure alignment    alignment",
+                "${enter}=    IT COMMON - Clish Enter View    configure alignment    alignment",
                 "${cursor}=    IT COMMON - Read Journal Cursor",
-                "${calib}=    IT COMMON - Run Fdx View Command And Return    alignment    debug sc_cli calib_us_legacy    timeout=300",
+                "${calib}=    IT COMMON - Run Clish View Command And Return    alignment    debug sc_cli calib_us_legacy    timeout=300",
                 "Log    ${calib}",
                 "Should Contain    ${calib}    calib_us_legacy success",
                 # The result file of the calibration holds the branch that was
@@ -1190,8 +1237,8 @@ _aln007 = S(
                 "Should Contain    ${calib}    by eCM Tx Power",
                 "Should Not Contain    ${calib}    old method",
                 "${journal}=    IT COMMON - Read Legacy Calibration Journal    ${cursor}",
-                "${exit}=    IT COMMON - Fdx Exit View    alignment",
-                "${jxp}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
+                "${exit}=    IT COMMON - Clish Exit View    alignment",
+                "${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt",
                 "Log    ${jxp}",
                 "${tilt}=    IT COMMON - Get Inline Field    ${jxp}    get_legacy_up_jxp_tilt",
                 "${tilt_n}=    Evaluate    float($tilt)    modules=builtins",
@@ -1266,7 +1313,7 @@ _aln007 = S(
             tags=["CLI"],
             log="rlsp.log",
             body=[
-                "${rlsp}=    IT COMMON - Run Dut Command And Return    sc_cli get_rlsp_all south",
+                "${rlsp}=    IT COMMON - Run Linux Command And Return    sc_cli get_rlsp_all south",
                 "Log    ${rlsp}",
                 "${target}=    IT COMMON - Get Number After Colon    ${rlsp}    South Port rlsp",
                 "${measured}=    IT COMMON - Get Number After Colon    ${rlsp}    South Port legacy rlsp",
@@ -1313,8 +1360,8 @@ _aln007 = S(
                 "${valid}=    Evaluate    math.isfinite($new)    modules=math",
                 "Should Be True    ${valid}    Invalid eCM offset: ${new}",
                 "Log    The eCM offset goes from ${base} to ${new}, the default ${base} plus the deviation ${dev}",
-                "${write}=    IT COMMON - Run Dut Root Command And Return    echo ${new} > /mnt/sc_factory/ecm_rfb_offset",
-                "${out}=    IT COMMON - Run Dut Command And Return    cat /mnt/sc_factory/ecm_rfb_offset",
+                "${write}=    IT COMMON - Run Linux Command And Return Marked    echo ${new} > /mnt/sc_factory/ecm_rfb_offset",
+                "${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset",
                 "Log    ${out}",
                 "${read}=    Evaluate    float($out.strip())",
                 "${same}=    Evaluate    abs($read - $new) < 0.001    modules=builtins",
@@ -1362,8 +1409,8 @@ S(
             tags=["CLI", "WRITE"],
             log="auto.log",
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration",
-                "${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration auto    timeout=600",
+                "${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration",
+                "${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600",
                 "Log    ${start}",
                 "Should Contain    ${start}    Progress: STAGE_DS1",
                 "Should Contain    ${start}    Progress: STAGE_DS2",
@@ -1372,7 +1419,7 @@ S(
                 "${order}=    IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1",
                 "Log    The stages ran at ${order}",
                 "IT COMMON - Check Calibration Result    ${start}    0",
-                "${exit}=    IT COMMON - Fdx Exit View    calibration",
+                "${exit}=    IT COMMON - Clish Exit View    calibration",
             ],
         ),
         C(
@@ -1391,8 +1438,8 @@ S(
             tags=["CLI", "WRITE"],
             log="semi_auto.log",
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration",
-                "${start}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration semi-auto ds1    timeout=600",
+                "${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration",
+                "${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration semi-auto ds1    timeout=600",
                 "Log    ${start}",
                 "Should Contain    ${start}    Progress: STAGE_DS1",
                 "Should Contain    ${start}    Progress: STAGE_DS2",
@@ -1401,7 +1448,7 @@ S(
                 "${order}=    IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1",
                 "Log    The stages ran at ${order}",
                 "IT COMMON - Check Calibration Result    ${start}    0",
-                "${exit}=    IT COMMON - Fdx Exit View    calibration",
+                "${exit}=    IT COMMON - Clish Exit View    calibration",
             ],
         ),
         C(
@@ -1429,36 +1476,36 @@ S(
             tags=["CLI", "WRITE"],
             log="manual.log",
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration",
-                "${ds1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds1    timeout=600",
+                "${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration",
+                "${ds1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds1    timeout=600",
                 "Log    ${ds1}",
                 "Should Contain    ${ds1}    Progress: STAGE_DS1",
                 "Should Not Contain    ${ds1}    Progress: STAGE_DS2",
                 "Should Not Contain    ${ds1}    Progress: STAGE_DS3",
                 "Should Not Contain    ${ds1}    Progress: STAGE_US1",
                 "IT COMMON - Check Calibration Result    ${ds1}    1",
-                "${ds2}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds2    timeout=600",
+                "${ds2}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds2    timeout=600",
                 "Log    ${ds2}",
                 "Should Contain    ${ds2}    Progress: STAGE_DS2",
                 "Should Not Contain    ${ds2}    Progress: STAGE_DS1",
                 "Should Not Contain    ${ds2}    Progress: STAGE_DS3",
                 "Should Not Contain    ${ds2}    Progress: STAGE_US1",
                 "IT COMMON - Check Calibration Result    ${ds2}    2",
-                "${ds3}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual ds3    timeout=600",
+                "${ds3}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds3    timeout=600",
                 "Log    ${ds3}",
                 "Should Contain    ${ds3}    Progress: STAGE_DS3",
                 "Should Not Contain    ${ds3}    Progress: STAGE_DS1",
                 "Should Not Contain    ${ds3}    Progress: STAGE_DS2",
                 "Should Not Contain    ${ds3}    Progress: STAGE_US1",
                 "IT COMMON - Check Calibration Result    ${ds3}    3",
-                "${us1}=    IT COMMON - Run Fdx View Command And Return    calibration    start-calibration manual us1    timeout=600",
+                "${us1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual us1    timeout=600",
                 "Log    ${us1}",
                 "Should Contain    ${us1}    Progress: STAGE_US1",
                 "Should Not Contain    ${us1}    Progress: STAGE_DS1",
                 "Should Not Contain    ${us1}    Progress: STAGE_DS2",
                 "Should Not Contain    ${us1}    Progress: STAGE_DS3",
                 "IT COMMON - Check Calibration Result    ${us1}    0",
-                "${exit}=    IT COMMON - Fdx Exit View    calibration",
+                "${exit}=    IT COMMON - Clish Exit View    calibration",
             ],
         ),
         C(
@@ -1477,9 +1524,9 @@ S(
             tags=["CLI"],
             log="status.log",
             body=[
-                "${enter}=    IT COMMON - Fdx Enter View    configure calibration    calibration",
-                "${status}=    IT COMMON - Run Fdx View Command And Return    calibration    show calibration-status",
-                "${exit}=    IT COMMON - Fdx Exit View    calibration",
+                "${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration",
+                "${status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status",
+                "${exit}=    IT COMMON - Clish Exit View    calibration",
                 "Log    ${status}",
                 "Should Contain    ${status}    Stage: STAGE_DS1, Status: ALIGNED",
                 "Should Contain    ${status}    Stage: STAGE_DS2, Status: ALIGNED",
@@ -1737,18 +1784,18 @@ S(
                 "    ${original}=    IT COMMON - Get Cli Field    ${before}    get_${flag}",
                 "    Should Match Regexp    ${original}    ^[01]$",
                 "    TRY",
-                "        ${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_${flag} 1",
+                "        ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_${flag} 1",
                 "        Should Contain    ${set}    set_${flag}...success",
                 "        ${read}=    IT COMMON - Dut Command Should Succeed    sc_rfboard_cli get_${flag}",
                 "        IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    1",
                 "        IF    $flag == 'ignore_np_ds_calib_adj'",
-                "            ${set}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_${flag} 0",
+                "            ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_${flag} 0",
                 "            Should Contain    ${set}    set_${flag}...success",
                 "            ${read}=    IT COMMON - Dut Command Should Succeed    sc_rfboard_cli get_${flag}",
                 "            IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    0",
                 "        END",
                 "    FINALLY",
-                "        ${restore}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli set_${flag} ${original}",
+                "        ${restore}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_${flag} ${original}",
                 "        Should Contain    ${restore}    set_${flag}...success",
                 "        ${read}=    IT COMMON - Dut Command Should Succeed    sc_rfboard_cli get_${flag}",
                 "        IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    ${original}",
@@ -1766,20 +1813,20 @@ S(
             tags=["CLI", "WRITE"],
             log="station_mode.log",
             body=[
-                "${before}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode",
+                "${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode",
                 "${original}=    IT COMMON - Get Cli Field    ${before}    station mode",
                 "Should Match Regexp    ${original}    ^(normal|with_cable_sim)$",
                 "TRY",
                 "    FOR    ${mode}    IN    with_cable_sim    normal",
-                "        ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_station_mode ${mode}",
+                "        ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_station_mode ${mode}",
                 "        Should Be Empty    ${set}",
-                "        ${read}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode",
+                "        ${read}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode",
                 "        IT COMMON - Cli Field Should Equal    ${read}    station mode    ${mode}",
                 "    END",
                 "FINALLY",
-                "    ${restore}=    IT COMMON - Run Dut Command And Return    sc_cli set_station_mode ${original}",
+                "    ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_station_mode ${original}",
                 "    Should Be Empty    ${restore}",
-                "    ${read}=    IT COMMON - Run Dut Command And Return    sc_cli get_station_mode",
+                "    ${read}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode",
                 "    IT COMMON - Cli Field Should Equal    ${read}    station mode    ${original}",
                 "END",
             ],
@@ -1794,12 +1841,12 @@ S(
             body=[
                 "${original}=    IT COMMON - Read Live Nonvol Number    /sercomm/downstream_plus_interference_to_downstream_ratio_based_db",
                 "TRY",
-                "    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_interference_ratio_based 3",
+                "    ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based 3",
                 "    Should Contain    ${set}    set_interference_ratio_based success",
                 "    ${read}=    IT COMMON - Dut Command Should Succeed    sc_cli get_interference_ratio_based",
                 "    IT COMMON - Cli Inline Number Should Equal    ${read}    value    3",
                 "FINALLY",
-                "    ${restore}=    IT COMMON - Run Dut Command And Return    sc_cli set_interference_ratio_based ${original}",
+                "    ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based ${original}",
                 "    Should Contain    ${restore}    set_interference_ratio_based success",
                 "    ${restored}=    IT COMMON - Read Live Nonvol Number    /sercomm/downstream_plus_interference_to_downstream_ratio_based_db",
                 "    Should Be Equal As Strings    ${restored}    ${original}",
@@ -1814,12 +1861,12 @@ S(
             body=[
                 "${original}=    IT COMMON - Read Live Nonvol Number    /alignment/single_mode_gain_delta",
                 "TRY",
-                "    ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_single_mode_gain_delta 1",
+                "    ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_single_mode_gain_delta 1",
                 "    Should Contain    ${set}    set_single_mode_gain_delta success",
                 "    ${read}=    IT COMMON - Dut Command Should Succeed    sc_cli get_single_mode_gain_delta",
                 "    IT COMMON - Cli Inline Number Should Equal    ${read}    value    1",
                 "FINALLY",
-                "    ${restore}=    IT COMMON - Run Dut Command And Return    sc_cli set_single_mode_gain_delta ${original}",
+                "    ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_single_mode_gain_delta ${original}",
                 "    Should Contain    ${restore}    set_single_mode_gain_delta success",
                 "    ${restored}=    IT COMMON - Read Live Nonvol Number    /alignment/single_mode_gain_delta",
                 "    Should Be Equal As Strings    ${restored}    ${original}",

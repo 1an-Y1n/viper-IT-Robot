@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Set the north port switch path over gNMI
+# @comment: The firmware upgrade over gNMI
 Documentation    CUST_FACING | GNMI Tests
-...              Get and set the np_monitor_input over gNMI (User Guide 9.2.2). The switch path is a factory value of a shared bench unit, so the teardown of the suite puts it back.
+...              Send a SET request that starts a firmware upgrade over the software-upgrade tree (User Guide 9.18). The upgrade itself is a step of the bench procedure: the image has to be on the firmware server and the unit reboots into the new firmware. Every update type is sent only when the upgrade activity of the one before it is over: a SET while a download is running is refused with LoadMgrInitiateSSD Failed.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,43 +11,142 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-${original_0}    ${EMPTY}
+${upgrade_image}    ${FW_IMAGE_NEW}
+${upgrade_server}    ${FW_SERVER}
 *** Test Cases ***
-[CF-050-1]SET the north port switch path over gNMI and read it back
+[CF-050-1]GET the software upgrade tree
     [Documentation]
-    ...              Step 1. GET the switch path that is in place now
-    ...              Step 2. SET it to the upstream and then to the downstream path
-    ...              Step 3. GET it again and compare it with the value that was
-    ...                      written
-    ...              
-    ...              The value that was in place is kept in the scope of the suite,
-    ...              so the teardown can put it back.
-    [Tags]    CUST_FACING    GNMI    WRITE
-    VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
-    ${before}=    IT COMMON - Gnmi Get And Return    /rf-components/north-port-switch-path
-    ${original_0}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /rf-components/north-port-switch-path
-    Log    The switch path is ${original_0}
-    VAR    ${original_0}    ${original_0}    scope=SUITE
-    ${set_up}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/north-port-switch-path:::string:::NP_SWITCH_UPSTREAM']}}
-    Log    ${set_up}
-    Should Contain    ${set_up}    UPDATE
-    Should Contain    ${set_up}    rf-components/north-port-switch-path
-    ${value_up}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/north-port-switch-path    ${{['NP_SWITCH_UPSTREAM']}}    timeout=60
-    Log    The switch path reads ${value_up}
-    ${set_down}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/north-port-switch-path:::string:::NP_SWITCH_DOWNSTREAM']}}
-    Log    ${set_down}
-    Should Contain    ${set_down}    UPDATE
-    Should Contain    ${set_down}    rf-components/north-port-switch-path
-    ${value_down}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/north-port-switch-path    ${{['NP_SWITCH_DOWNSTREAM']}}    timeout=60
-    Log    The switch path reads ${value_down}
+    ...              Step 1. GET software-upgrade
+    ...              Step 2. The answer has to hold the four fields of the upgrade
+    [Tags]    GNMI    BENCH
+    VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
+    ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade
+    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    software-upgrade
+    Log    ${value}
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    file-name
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    mac-address
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    server-address
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    update-type
 
-[CF-050-2]Read the switch path back with the sc_rfboard_cli
+[CF-050-2]SET the update type of the firmware upgrade
     [Documentation]
-    ...              Step 1. Read the monitor input with sc_rfboard_cli
-    ...              Step 2. It has to be the downstream path that was set
-    [Tags]    CUST_FACING    CLI
-    VAR    ${sc_log}    ${case_name}-2_cli.log    scope=TEST
-    IT COMMON - Dut Command Should Contain    sc_rfboard_cli get_np_monitor_input    downstream
+    ...              Step 1. Read the MAC address of the unit and the boot id
+    ...              Step 2. SET the mac address, the file name, the server address
+    ...                      and the update type in one request
+    ...              Step 3. The answer has to report the UPDATE of the four paths
+    ...              Step 4. Read the update type back
+    ...              Step 5. Wait until the unit rebooted: the boot id has to be a
+    ...                      different one
+    ...              Step 6. The unit has to run the version of the image and the image
+    ...                      has to be the active one of software-upgrade-status
+    ...              
+    ...              The AMP wants the whole request, so the update type is not sent
+    ...              on its own. The value of an update type is written without a
+    ...              blank in front of it.
+    ...              
+    ...              UPDATE_NOW downloads the image, writes it to flash and reboots the
+    ...              unit (the template: Device upgraded and rebooted). The tree of
+    ...              software-upgrade carries the defaults again after the reboot, so
+    ...              the update type is read back before the unit goes down.
+    [Tags]    GNMI    WRITE    BENCH
+    VAR    ${sc_log}    ${case_name}-2_set.log    scope=TEST
+    ${id}=    IT COMMON - Gnmi Get And Return    amp-identification
+    ${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification
+    ${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address
+    Log    The MAC address of the unit is ${mac}
+    ${boot_before}=    IT COMMON - Get DUT Boot ID
+    ${updates}=    Evaluate    ['/software-upgrade/mac-address:::string:::' + $mac, '/software-upgrade/file-name:::string:::' + $upgrade_image, '/software-upgrade/server-address:::string:::' + $upgrade_server, '/software-upgrade/update-type:::string:::UPDATE_NOW']    modules=builtins
+    ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
+    Log    ${set}
+    Should Contain    ${set}    UPDATE
+    Should Contain    ${set}    software-upgrade/mac-address
+    Should Contain    ${set}    software-upgrade/file-name
+    Should Contain    ${set}    software-upgrade/server-address
+    Should Contain    ${set}    software-upgrade/update-type
+    ${after}=    IT COMMON - Gnmi Get And Return    software-upgrade
+    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    software-upgrade
+    ${current}=    IT COMMON - Get Dict Field    ${value}    update-type
+    Should Be Equal    ${current}    UPDATE_NOW
+    ${boot_after}=    IT COMMON - Wait For Dut To Have Rebooted    ${boot_before}    timeout=1200    interval=10
+    Log    The DUT rebooted, the boot id went from ${boot_before} to ${boot_after}
+    IT COMMON - Wait For Dut To Come Back    timeout=1800    interval=10
+    ${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
+    Log    ${file}
+    ${version}=    Evaluate    $upgrade_image.split('-')[2]    modules=builtins
+    Should Contain    ${file}    SW_VERSION=${version}
+    Should Contain    ${file}    IMAGE_NAME=Viper_LE-CAMP-${version}
+    ${status}=    IT COMMON - Gnmi Get And Return    software-upgrade-status[file-name=*]
+    Log    ${status}
+    ${active}=    IT COMMON - Gnmi Instances With    ${status}    is-active    ${True}
+    ${active_names}=    Evaluate    [e.get('file-name') for e in $active]    modules=builtins
+    Should Contain    ${active_names}    ${upgrade_image}    msg=The image ${upgrade_image} is not the active one after the upgrade.
+
+[CF-050-3]SET the other five update types
+    [Documentation]
+    ...              Step 1. SET the update types of the User Guide 9.18.2 that do
+    ...                      not start the upgrade now
+    ...              Step 2. Every answer has to report the UPDATE of the four paths
+    ...                      and the update type has to be reflected by the tree
+    ...              Step 3. Wait until the upgrade activity of a type is over before
+    ...                      the next one is sent: a SET while a download is running is
+    ...                      refused with LoadMgrInitiateSSD Failed
+    ...              Step 4. The unit still has to run the image of the campaign
+    ...              
+    ...              The type is read back right after the SET: a type that reboots the
+    ...              unit leaves the defaults in the tree.
+    ...              
+    ...              A type that is not accepted, not reflected or whose activity does
+    ...              not settle is collected, and the case fails at the end with the
+    ...              list: the five types are all sent, whatever the one before them
+    ...              answered.
+    ...              
+    ...              UPDATE_ROLL_BACK is sent last: it may switch the unit to the other
+    ...              bank, and the four types before it then run on the firmware of the
+    ...              campaign.
+    [Tags]    GNMI    WRITE    BENCH
+    VAR    ${sc_log}    ${case_name}-3_types.log    scope=TEST
+    VAR    @{types}    UPDATE_PUSH_ONLY    UPDATE_STAGE_ONLY    UPDATE_ACTIVATE    UPDATE_DEACTIVATE    UPDATE_ROLL_BACK
+    ${id}=    IT COMMON - Gnmi Get And Return    amp-identification
+    ${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification
+    ${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address
+    ${refused}=    Create List
+    FOR    ${type}    IN    @{types}
+        ${updates}=    Evaluate    ['/software-upgrade/mac-address:::string:::' + $mac, '/software-upgrade/file-name:::string:::' + $upgrade_image, '/software-upgrade/server-address:::string:::' + $upgrade_server, '/software-upgrade/update-type:::string:::' + $type]    modules=builtins
+        ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
+        Log    ${set}
+        ${accepted}=    Evaluate    'UPDATE' in $set and 'software-upgrade/update-type' in $set and 'failed' not in $set    modules=builtins
+        ${reason}=    Evaluate    '' if $accepted else ' | ' + ' '.join($set.split())[:200]    modules=builtins
+        ${read}=    Run Keyword And Ignore Error    IT COMMON - Wait For Gnmi Leaf Value    software-upgrade/update-type    ${{[$type]}}    timeout=30    poll=2
+        ${reflected}=    Evaluate    $read[0] == 'PASS'    modules=builtins
+        ${settled}=    Run Keyword And Ignore Error    IT COMMON - Wait For Software Upgrade To Settle    timeout=1800    interval=10
+        ${settled_ok}=    Evaluate    $settled[0] == 'PASS'    modules=builtins
+        Log    ${type}: accepted=${accepted}, reflected=${reflected}, settled=${settled_ok} | ${read[1]}
+        IF    not $accepted or not $reflected or not $settled_ok
+            ${refused}=    Append To List    ${refused}    ${type}: accepted=${accepted}, reflected=${reflected}, settled=${settled_ok}${reason}
+        END
+    END
+    Should Be Empty    ${refused}    msg=These update types were not accepted and reflected: ${refused}
+    ${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
+    Log    ${file}
+    ${version}=    Evaluate    $upgrade_image.split('-')[2]    modules=builtins
+    Should Contain    ${file}    SW_VERSION=${version}    msg=The DUT does not run ${upgrade_image} any more after the update types.
+
+[CF-050-4]Check the leaves of the software upgrade status
+    [Documentation]
+    ...              Step 1. GET software-upgrade-status[file-name=*]
+    ...              Step 2. Every entry has to hold the five leaves of the User
+    ...                      Guide 9.18.3
+    [Tags]    GNMI    BENCH
+    VAR    ${sc_log}    ${case_name}-4_status.log    scope=TEST
+    VAR    @{leaves}    file-name    mac-address    status    is-active    is-next-active
+    ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade-status[file-name=*]
+    Log    ${response}
+    ${entries}=    IT COMMON - Gnmi Get All Values    ${response}
+    Log    ${entries}
+    Should Be True    ${entries}    msg=The unit has no upgrade in its history, so there is no status to read.
+    FOR    ${entry}    IN    @{entries}
+        IT COMMON - Gnmi Leaves Should Exist    ${entry}    ${leaves}
+    END
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===
@@ -59,16 +158,7 @@ Suite Initialization
 
 Suite Teardown
     log to console  \n\t=== Suite Teardown START ===
-    # Put the switch path back, so the DUT is left as it was.
-    ${restore_0}=    Get Variable Value    ${original_0}    default=${EMPTY}
-    IF    "${restore_0}" != "${EMPTY}"
-        ${update_0}=    Catenate    SEPARATOR=    /rf-components/north-port-switch-path:::string:::    ${restore_0}
-        ${set_0}=    IT COMMON - Gnmi Set And Return    ${{[$update_0]}}
-        Log    ${set_0}
-        Run Keyword And Continue On Failure    Should Contain    ${set_0}    UPDATE
-        ${value_0}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/north-port-switch-path    ${{['${restore_0}']}}    timeout=60
-        Log    The switch path is back at ${value_0}
-    END
+    # the suite has nothing to clean up
     # SSH Close can only put in Suite Teardown
     SSH_IT.Close
     SSH_IT_ROOT.Close

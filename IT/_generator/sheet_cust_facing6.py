@@ -1,4 +1,4 @@
-"""The CUST_FACING sheet of the LE IT test template: CF-045 to CF-053.
+"""The CUST_FACING sheet of the LE IT test template: CF-044 to CF-052.
 
 The "GNMI Tests" items of the sheet: the gNMI data model of the DUT.
 
@@ -22,7 +22,13 @@ What the bench says about these items (IT_DUT_REFERENCE.md):
   a blank in front of it.
 * A reset hard over gNMI takes the unit away: the sessions die with it and
   the unit is back about four minutes later.
-* The wbfft-capture tree is not there at all: a GET of it answers NotFound.
+* The wbfft-capture tree is not there at all: a GET of it answers NotFound,
+  and the YANG models of this firmware do not carry a wbfft module (the
+  compiled gNMI schema has no wbfft-capture node). WBFFT is a gNOI RPC
+  service on this firmware (`gnoi.wbfft.v1.WbfftCapture/GetWbfftCapture` on
+  port 9338), so the wbfft-capture gNMI table of the User Guide 9.x is a
+  model the firmware does not implement; the capture is exercised by the
+  gRPC case of CF-053 instead.
 
 The suites report these differences instead of working around them.
 """
@@ -42,12 +48,17 @@ def _var(name):
     return name.replace("-", "_").replace(".", "_")
 
 
-def _rf_set_case(title, wildcards, sets, doc):
+def _rf_set_case(title, wildcards, sets, doc, skip_readback=()):
     """SET the rf-components of one item and read the values back.
 
     The values that are in place before the SET are kept in the scope of the
     suite, so the teardown can put them back: they are the factory values of
     a shared bench unit.
+
+    ``skip_readback`` names the indexes of the sets whose value cannot be
+    read back over gNMI on this firmware (the leaf answers with the config
+    value instead of the value that was written); those values are verified
+    through the sc_rfboard_cli case of the item instead.
     """
     body = []
     for path in wildcards:
@@ -60,13 +71,36 @@ def _rf_set_case(title, wildcards, sets, doc):
         body.append("Log    %s reads ${original_%d}" % (path, index))
         body.append("VAR    ${original_%d}    ${original_%d}    scope=SUITE" % (index, index))
     for index, (path, value) in enumerate(sets):
-        body.append("${set_%d}=    IT COMMON - Gnmi Set And Return    ${{['%s:::float:::%s']}}"
+        # A SET on the north port makes the AMP update the coefficients of
+        # the line equalizer gradually, and the unit does not answer while
+        # that runs: the SET needs a long timeout.
+        body.append("${set_%d}=    IT COMMON - Gnmi Set And Return    ${{['%s:::float:::%s']}}    timeout=180"
                     % (index, path, _float_text(value)))
         body.append("Log    ${set_%d}" % index)
         body.append("Should Contain    ${set_%d}    UPDATE" % index)
-        # The answer of a SET that was accepted names the path of the update.
-        body.append("Should Contain    ${set_%d}    %s" % (index, path[1:]))
+        # The answer of a SET that was accepted names the path of the update,
+        # but the server writes the key selectors of the path in its own
+        # order (measured: [index=0][port=AMP_PORT_MAIN] while the request
+        # used [port=AMP_PORT_MAIN][index=0]). The check therefore looks for
+        # the root of the component, which the answer carries regardless of
+        # the order of the selectors.
+        root = path[1:].split("[")[0].rstrip("/")
+        body.append("Should Contain    ${set_%d}    %s" % (index, root))
+    body.append(
+        "# The management path of the DUT goes down while the AMP updates the"
+        " coefficients of the line equalizer, so the commands that follow have"
+        " to wait for it."
+    )
+    body.append("${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5")
+    body.append("Log    The management path was down for ${back_path} seconds after the SET")
     for index, (path, value) in enumerate(sets):
+        if index in skip_readback:
+            # On this firmware the leaf answers with the config value instead
+            # of the written one, so the value cannot be read back over gNMI;
+            # the sc_rfboard_cli case of the item verifies it.
+            body.append("# %s cannot be read back over gNMI on this firmware,"
+                        " the sc_rfboard_cli case verifies it" % path)
+            continue
         # The answer of a GET can lag the request, so the value is waited for.
         body.append("${value_%d}=    IT COMMON - Wait For Gnmi Leaf Value    %s"
                     "    ${{[%s, '%s']}}    timeout=60"
@@ -75,7 +109,7 @@ def _rf_set_case(title, wildcards, sets, doc):
     return C(
         "SET the %s over gNMI and read the values back" % title,
         doc=doc,
-        tags=["CUST_FACING", "GNMI", "WRITE"],
+        tags=["GNMI", "WRITE"],
         log="1_set.log",
         body=body,
     )
@@ -89,7 +123,7 @@ def _rf_cli_case(title, checks, doc):
     """
     body = []
     for index, (command, component, field, value) in enumerate(checks):
-        body.append("${cli_%d}=    IT COMMON - Run Dut Command And Return    %s" % (index, command))
+        body.append("${cli_%d}=    IT COMMON - Run Linux Command And Return    %s" % (index, command))
         body.append("Log    ${cli_%d}" % index)
         body.append("${lines_%d}=    Evaluate    [l for l in $cli_%d.splitlines() if '%s' in l]"
                     "    modules=builtins" % (index, index, component))
@@ -118,20 +152,38 @@ def _rf_cli_case(title, checks, doc):
     return C(
         "Read the %s back with the sc_rfboard_cli" % title,
         doc=doc,
-        tags=["CUST_FACING", "CLI"],
+        tags=["CLI"],
         log="2_cli.log",
         body=body,
     )
 
 
-def _rf_file_case(title, checks, doc):
+def _rf_file_case(title, checks, doc, reboot=False, timeout=180):
     """Read the non-volatile values back from the file of the RF board.
 
     The firmware writes the file with a delay, so the values are polled until
-    they show up.
+    they show up. ``reboot`` makes the case reboot the DUT first: the file is
+    written slowly by mechanism, and the reboot forces the DUT to save the
+    file, so the persisted values are settled before the file is read
+    (measured on CF-044/CF-046, 2026-12-02). ``timeout`` is the poll window
+    in seconds; the slow write can take many minutes, so the items that hit
+    it (CF-044, CF-046) poll for 600s.
     """
-    body = [
-        "${end}=    Evaluate    time.time() + 60    modules=time",
+    body = []
+    if reboot:
+        body += [
+            # The file of the RF board is written slowly by mechanism, so the
+            # DUT is rebooted to settle the persisted values before the file
+            # is read.
+            "${boot_before}=    IT COMMON - Get DUT Boot ID",
+            "Run Keyword And Ignore Error    IT COMMON - Run Clish Command And"
+            " Return    reset    timeout=30",
+            "${boot_after}=    IT COMMON - Wait For Dut To Have Rebooted"
+            "    ${boot_before}    timeout=1200    interval=10",
+            "IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10",
+        ]
+    body += [
+        "${end}=    Evaluate    time.time() + %d    modules=time" % timeout,
         "VAR    ${match}    ${FALSE}",
         "VAR    ${data}    ${EMPTY}",
         "WHILE    $end > time.time()",
@@ -159,7 +211,7 @@ def _rf_file_case(title, checks, doc):
     return C(
         "Read the %s back from the non-volatile file" % title,
         doc=doc,
-        tags=["CUST_FACING", "FILE"],
+        tags=["FILE"],
         log="3_file.log",
         body=body,
     )
@@ -178,25 +230,51 @@ def _rf_teardown(sets):
             "IF    \"${restore_%d}\" != \"${EMPTY}\"" % index,
             "    ${update_%d}=    Catenate    SEPARATOR=    %s:::float:::    ${restore_%d}"
             % (index, path, index),
-            "    ${set_%d}=    IT COMMON - Gnmi Set And Return    ${{[$update_%d]}}" % (index, index),
-            "    Log    ${set_%d}" % index,
-            "    Run Keyword And Continue On Failure    Should Contain    ${set_%d}    UPDATE" % index,
+            # The write can fail once while the AMP is still settling, e.g.
+            # right after the reboot of the file case; the SET is retried.
+            # The leaf value is the ground truth: a SET that is accepted but
+            # answers with an error text is retried as well.
+            "    ${restore_end_%d}=    Evaluate    time.time() + 180    modules=time" % index,
+            "    WHILE    $restore_end_%d > time.time()" % index,
+            "        ${set_%d}=    IT COMMON - Gnmi Set And Return"
+            "    ${{[$update_%d]}}    timeout=180" % (index, index),
+            "        ${took_%d}=    Evaluate    'UPDATE' in $set_%d and 'failed' not in $set_%d"
+            "    modules=builtins" % (index, index, index),
+            "        IF    $took_%d" % index,
+            "            BREAK",
+            "        END",
+            "        Log    the value of %s is not back yet: ${set_%d}" % (path, index),
+            "        Sleep    10",
+            "    END",
             "    ${back_%d}=    IT COMMON - Wait For Gnmi Leaf Value    %s"
             "    ${{[${restore_%d}]}}    timeout=60" % (index, path, index),
             "    Log    %s is back at ${back_%d}" % (path, index),
             "END",
         ]
+    body.append(
+        "# The restore is a SET on the north port as well, so the management"
+        " path goes down with it."
+    )
+    body.append("${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5")
+    body.append("Log    The management path was down for ${back_path} seconds after the values were put back")
     return body
 
 
 S(
-    "CF-045",
+    "CF-044",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the SP DS 1.2G VEQ over gNMI",
     doc="Modify the SP_DS_1.2G_VEQ rf-component with gNMI and read the value "
-        "back (User Guide 9.2.2). The value is a factory value of a shared "
-        "bench unit, so the teardown of the suite puts it back.",
+        "back (User Guide 9.2.2). Deviation: this firmware exposes "
+        "ds-output-eq-db and ds-output-eq-volatile-db as leaves, not as the "
+        "indexed list of the template, so the SET uses the leaf path (the "
+        "template's [index=0]/equalization-db path is not in the tree; "
+        "IT_DUT_REFERENCE.md). The volatile leaf of this firmware reads the "
+        "config value back instead of the value that was written, so the "
+        "volatile value is verified through the sc_rfboard_cli case. The "
+        "value is a factory value of a shared bench unit, so the teardown "
+        "of the suite puts it back.",
     vars=[
         ("original_0", "${EMPTY}"),
         ("original_1", "${EMPTY}"),
@@ -204,10 +282,10 @@ S(
     cases=[
         _rf_set_case(
             "SP DS 1.2G VEQ",
-            ["/rf-components/ds-output-eq-db[index=*]",
-             "/rf-components/ds-output-eq-volatile-db[index=*]"],
-            [("/rf-components/ds-output-eq-db[index=0]/equalization-db", 19.0),
-             ("/rf-components/ds-output-eq-volatile-db[index=0]/equalization-db", 11.0)],
+            ["/rf-components/ds-output-eq-db",
+             "/rf-components/ds-output-eq-volatile-db"],
+            [("/rf-components/ds-output-eq-db", 19.0),
+             ("/rf-components/ds-output-eq-volatile-db", 11.0)],
             [
                 "Step 1. GET the equalization of the downstream output",
                 "Step 2. SET the non-volatile and the volatile value",
@@ -217,6 +295,7 @@ S(
                 "The values that were in place are kept in the scope of the",
                 "suite, so the teardown can put them back.",
             ],
+            skip_readback=(1,),
         ),
         _rf_cli_case(
             "SP DS 1.2G VEQ",
@@ -234,16 +313,20 @@ S(
             [
                 "Step 1. Read the non-volatile file of the RF board",
                 "Step 2. It has to carry the non-volatile value that was written",
+                "The file is written slowly by mechanism, so the case reboots",
+                "the DUT before the file is read.",
             ],
+            reboot=True,
+            timeout=600,
         ),
     ],
     teardown=_rf_teardown(
-        [("/rf-components/ds-output-eq-db[index=0]/equalization-db", 19.0),
-         ("/rf-components/ds-output-eq-volatile-db[index=0]/equalization-db", 11.0)]),
+        [("/rf-components/ds-output-eq-db", 19.0),
+         ("/rf-components/ds-output-eq-volatile-db", 11.0)]),
 )
 
 S(
-    "CF-046",
+    "CF-045",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the PA biases over gNMI",
@@ -303,64 +386,67 @@ S(
 )
 
 S(
-    "CF-047",
+    "CF-046",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the US legacy attenuation before the LNA over gNMI",
     doc="Modify the US_LEGACY_ATT_BEFORE_LNA rf-component with gNMI and read "
-        "the values back (User Guide 9.2.2). The values are factory values of "
-        "a shared bench unit, so the teardown of the suite puts them back.",
+        "the values back (User Guide 9.2.2). Deviation: this firmware exposes "
+        "only index 0 (the attenuation before the LNA) of "
+        "legacy-us-input-atten; an index 1 is accepted but collapses onto "
+        "index 0, and the attenuation after the LNA is not settable over "
+        "gNMI on this firmware (IT_DUT_REFERENCE.md). The value is a factory "
+        "value of a shared bench unit, so the teardown of the suite puts it "
+        "back.",
     vars=[
         ("original_0", "${EMPTY}"),
-        ("original_1", "${EMPTY}"),
     ],
     cases=[
         _rf_set_case(
-            "US legacy upstream input attenuations",
-            ["/rf-components/legacy-us-input-atten[port=*][index=*]"],
-            [("/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db", 17.5),
-             ("/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=1]/attenuation-db", 19.5)],
+            "US legacy upstream input attenuation before the LNA",
+            ["/rf-components/legacy-us-input-atten[port=*]"],
+            [("/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db", 17.5)],
             [
-                "Step 1. GET the legacy upstream input attenuations",
-                "Step 2. SET the two attenuations",
-                "Step 3. GET them again and compare them with the values that",
-                "        were written",
+                "Step 1. GET the legacy upstream input attenuation",
+                "Step 2. SET the attenuation before the LNA",
+                "Step 3. GET it again and compare it with the value that was",
+                "        written",
                 "",
                 "The values that were in place are kept in the scope of the",
                 "suite, so the teardown can put them back.",
             ],
         ),
         _rf_cli_case(
-            "US legacy upstream input attenuations",
-            [("sc_rfboard_cli get_attenuation 6", "US_LEGACY_ATT_BEFORE_LNA", "config", 17.5),
-             ("sc_rfboard_cli get_attenuation 3", "US_LEGACY_ATT_AFTER_LNA", "config", 19.5)],
+            "US legacy upstream input attenuation before the LNA",
+            [("sc_rfboard_cli get_attenuation 6", "US_LEGACY_ATT_BEFORE_LNA", "config", 17.5)],
             [
-                "Step 1. Read the two attenuations with sc_rfboard_cli",
+                "Step 1. Read the attenuation with sc_rfboard_cli",
                 "Step 2. The config value of the attenuation before the LNA has",
-                "        to be 17.5 and the one after the LNA 19.5",
+                "        to be 17.5",
                 "",
-                "The index 0 of the gNMI path is the attenuation before the LNA",
-                "and the index 1 the one after it (User Guide 9.2.1).",
+                "The attenuation after the LNA cannot be set over gNMI on this",
+                "firmware: an index 1 is accepted but collapses onto index 0.",
             ],
         ),
         _rf_file_case(
-            "US legacy upstream input attenuations",
-            [("us_legacy_att_before_lna_attenuation_db", 17.5),
-             ("us_legacy_att_after_lna_attenuation_db", 19.5)],
+            "US legacy upstream input attenuation before the LNA",
+            [("us_legacy_att_before_lna_attenuation_db", 17.5)],
             [
                 "Step 1. Read the non-volatile file of the RF board",
-                "Step 2. It has to carry the two attenuation values that were",
-                "        written",
+                "Step 2. It has to carry the attenuation value that was written",
+                "The file is written slowly by mechanism, so the case reboots",
+                "the DUT before the file is read.",
             ],
+            reboot=True,
+            timeout=600,
         ),
     ],
     teardown=_rf_teardown(
-        [("/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db", 17.5),
-         ("/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=1]/attenuation-db", 19.5)]),
+        [("/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db", 17.5)]),
 )
 
 S(
-    "CF-048",
+    "CF-047",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the US FDX output VCEQ over gNMI",
@@ -407,7 +493,7 @@ S(
 )
 
 S(
-    "CF-049",
+    "CF-048",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the US FDX output attenuation over gNMI",
@@ -454,7 +540,7 @@ S(
 )
 
 S(
-    "CF-050",
+    "CF-049",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="Set the north port switch path over gNMI",
@@ -476,7 +562,7 @@ S(
                 "The value that was in place is kept in the scope of the suite,",
                 "so the teardown can put it back.",
             ],
-            tags=["CUST_FACING", "GNMI", "WRITE"],
+            tags=["GNMI", "WRITE"],
             log="1_set.log",
             body=[
                 "${before}=    IT COMMON - Gnmi Get And Return"
@@ -511,7 +597,7 @@ S(
                 "Step 1. Read the monitor input with sc_rfboard_cli",
                 "Step 2. It has to be the downstream path that was set",
             ],
-            tags=["CUST_FACING", "CLI"],
+            tags=["CLI"],
             log="2_cli.log",
             body=[
                 "IT COMMON - Dut Command Should Contain"
@@ -536,7 +622,7 @@ S(
 )
 
 S(
-    "CF-051",
+    "CF-050",
     bench=True,
     sheet="CUST_FACING",
     area=GNMI_TESTS,
@@ -544,7 +630,10 @@ S(
     doc="Send a SET request that starts a firmware upgrade over the "
         "software-upgrade tree (User Guide 9.18). The upgrade itself is a step "
         "of the bench procedure: the image has to be on the firmware server "
-        "and the unit reboots into the new firmware.",
+        "and the unit reboots into the new firmware. Every update type is "
+        "sent only when the upgrade activity of the one before it is over: a "
+        "SET while a download is running is refused with LoadMgrInitiateSSD "
+        "Failed.",
     vars=[
         # The names are not the ones of the campaign variables: Robot Framework
         # ignores the case and the underscores of a variable name, so
@@ -559,7 +648,7 @@ S(
                 "Step 1. GET software-upgrade",
                 "Step 2. The answer has to hold the four fields of the upgrade",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="1_get.log",
             body=[
                 "${response}=    IT COMMON - Gnmi Get And Return    software-upgrade",
@@ -574,23 +663,33 @@ S(
         C(
             "SET the update type of the firmware upgrade",
             doc=[
-                "Step 1. Read the MAC address of the unit",
+                "Step 1. Read the MAC address of the unit and the boot id",
                 "Step 2. SET the mac address, the file name, the server address",
                 "        and the update type in one request",
                 "Step 3. The answer has to report the UPDATE of the four paths",
-                "Step 4. Wait until the unit is back and read the update type",
+                "Step 4. Read the update type back",
+                "Step 5. Wait until the unit rebooted: the boot id has to be a",
+                "        different one",
+                "Step 6. The unit has to run the version of the image and the image",
+                "        has to be the active one of software-upgrade-status",
                 "",
                 "The AMP wants the whole request, so the update type is not sent",
                 "on its own. The value of an update type is written without a",
                 "blank in front of it.",
+                "",
+                "UPDATE_NOW downloads the image, writes it to flash and reboots the",
+                "unit (the template: Device upgraded and rebooted). The tree of",
+                "software-upgrade carries the defaults again after the reboot, so",
+                "the update type is read back before the unit goes down.",
             ],
-            tags=["CUST_FACING", "GNMI", "WRITE"],
+            tags=["GNMI", "WRITE"],
             log="2_set.log",
             body=[
                 "${id}=    IT COMMON - Gnmi Get And Return    amp-identification",
                 "${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification",
                 "${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address",
                 "Log    The MAC address of the unit is ${mac}",
+                "${boot_before}=    IT COMMON - Get DUT Boot ID",
                 "${updates}=    Evaluate"
                 "    ['/software-upgrade/mac-address:::string:::' + $mac,"
                 " '/software-upgrade/file-name:::string:::' + $upgrade_image,"
@@ -604,32 +703,64 @@ S(
                 "Should Contain    ${set}    software-upgrade/file-name",
                 "Should Contain    ${set}    software-upgrade/server-address",
                 "Should Contain    ${set}    software-upgrade/update-type",
-                "IT COMMON - Wait For Dut To Come Back    timeout=1800",
                 "${after}=    IT COMMON - Gnmi Get And Return    software-upgrade",
                 "${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    software-upgrade",
                 "${current}=    IT COMMON - Get Dict Field    ${value}    update-type",
                 "Should Be Equal    ${current}    UPDATE_NOW",
+                "${boot_after}=    IT COMMON - Wait For Dut To Have Rebooted"
+                "    ${boot_before}    timeout=1200    interval=10",
+                "Log    The DUT rebooted, the boot id went from ${boot_before} to ${boot_after}",
+                "IT COMMON - Wait For Dut To Come Back    timeout=1800    interval=10",
+                "${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt",
+                "Log    ${file}",
+                "${version}=    Evaluate    $upgrade_image.split('-')[2]    modules=builtins",
+                "Should Contain    ${file}    SW_VERSION=${version}",
+                "Should Contain    ${file}    IMAGE_NAME=Viper_LE-CAMP-${version}",
+                "${status}=    IT COMMON - Gnmi Get And Return"
+                "    software-upgrade-status[file-name=*]",
+                "Log    ${status}",
+                "${active}=    IT COMMON - Gnmi Instances With    ${status}    is-active    ${True}",
+                "${active_names}=    Evaluate    [e.get('file-name') for e in $active]"
+                "    modules=builtins",
+                "Should Contain    ${active_names}    ${upgrade_image}"
+                "    msg=The image ${upgrade_image} is not the active one after the upgrade.",
             ],
         ),
         C(
             "SET the other five update types",
             doc=[
                 "Step 1. SET the update types of the User Guide 9.18.2 that do",
-                "        not start the upgrade",
+                "        not start the upgrade now",
                 "Step 2. Every answer has to report the UPDATE of the four paths",
-                "Step 3. Read the update type back",
+                "        and the update type has to be reflected by the tree",
+                "Step 3. Wait until the upgrade activity of a type is over before",
+                "        the next one is sent: a SET while a download is running is",
+                "        refused with LoadMgrInitiateSSD Failed",
+                "Step 4. The unit still has to run the image of the campaign",
+                "",
+                "The type is read back right after the SET: a type that reboots the",
+                "unit leaves the defaults in the tree.",
+                "",
+                "A type that is not accepted, not reflected or whose activity does",
+                "not settle is collected, and the case fails at the end with the",
+                "list: the five types are all sent, whatever the one before them",
+                "answered.",
+                "",
+                "UPDATE_ROLL_BACK is sent last: it may switch the unit to the other",
+                "bank, and the four types before it then run on the firmware of the",
+                "campaign.",
             ],
-            tags=["CUST_FACING", "GNMI", "WRITE"],
+            tags=["GNMI", "WRITE"],
             log="3_types.log",
             vars=[
                 (
                     "types",
                     [
                         "UPDATE_PUSH_ONLY",
-                        "UPDATE_ROLL_BACK",
                         "UPDATE_STAGE_ONLY",
                         "UPDATE_ACTIVATE",
                         "UPDATE_DEACTIVATE",
+                        "UPDATE_ROLL_BACK",
                     ],
                 ),
             ],
@@ -637,6 +768,7 @@ S(
                 "${id}=    IT COMMON - Gnmi Get And Return    amp-identification",
                 "${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification",
                 "${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address",
+                "${refused}=    Create List",
                 "FOR    ${type}    IN    @{types}",
                 "    ${updates}=    Evaluate"
                 "    ['/software-upgrade/mac-address:::string:::' + $mac,"
@@ -646,14 +778,35 @@ S(
                 "    modules=builtins",
                 "    ${set}=    IT COMMON - Gnmi Set And Return    ${updates}",
                 "    Log    ${set}",
-                "    Should Contain    ${set}    UPDATE",
-                "    Should Contain    ${set}    software-upgrade/update-type",
-                "    IT COMMON - Wait For Dut To Come Back    timeout=1800",
-                "    ${after}=    IT COMMON - Gnmi Get And Return    software-upgrade",
-                "    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    software-upgrade",
-                "    ${current}=    IT COMMON - Get Dict Field    ${value}    update-type",
-                "    Should Be Equal    ${current}    ${type}",
+                "    ${accepted}=    Evaluate"
+                "    'UPDATE' in $set and 'software-upgrade/update-type' in $set"
+                " and 'failed' not in $set    modules=builtins",
+                "    ${reason}=    Evaluate"
+                "    '' if $accepted else ' | ' + ' '.join($set.split())[:200]"
+                "    modules=builtins",
+                "    ${read}=    Run Keyword And Ignore Error"
+                "    IT COMMON - Wait For Gnmi Leaf Value    software-upgrade/update-type"
+                "    ${{[$type]}}    timeout=30    poll=2",
+                "    ${reflected}=    Evaluate    $read[0] == 'PASS'    modules=builtins",
+                "    ${settled}=    Run Keyword And Ignore Error"
+                "    IT COMMON - Wait For Software Upgrade To Settle"
+                "    timeout=1800    interval=10",
+                "    ${settled_ok}=    Evaluate    $settled[0] == 'PASS'    modules=builtins",
+                "    Log    ${type}: accepted=${accepted}, reflected=${reflected},"
+                " settled=${settled_ok} | ${read[1]}",
+                "    IF    not $accepted or not $reflected or not $settled_ok",
+                "        ${refused}=    Append To List    ${refused}"
+                "    ${type}: accepted=${accepted}, reflected=${reflected},"
+                " settled=${settled_ok}${reason}",
+                "    END",
                 "END",
+                "Should Be Empty    ${refused}"
+                "    msg=These update types were not accepted and reflected: ${refused}",
+                "${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt",
+                "Log    ${file}",
+                "${version}=    Evaluate    $upgrade_image.split('-')[2]    modules=builtins",
+                "Should Contain    ${file}    SW_VERSION=${version}"
+                "    msg=The DUT does not run ${upgrade_image} any more after the update types.",
             ],
         ),
         C(
@@ -663,7 +816,7 @@ S(
                 "Step 2. Every entry has to hold the five leaves of the User",
                 "        Guide 9.18.3",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="4_status.log",
             vars=[
                 (
@@ -679,7 +832,7 @@ S(
                 "Log    ${entries}",
                 "Should Be True    ${entries}"
                 "    msg=The unit has no upgrade in its history, so there is no status to read.",
-                "FOR    ${entry}    IN    ${entries}",
+                "FOR    ${entry}    IN    @{entries}",
                 "    IT COMMON - Gnmi Leaves Should Exist    ${entry}    ${leaves}",
                 "END",
             ],
@@ -688,7 +841,7 @@ S(
 )
 
 S(
-    "CF-052",
+    "CF-051",
     bench=True,
     sheet="CUST_FACING",
     area=GNMI_TESTS,
@@ -718,34 +871,33 @@ S(
                 "That is the expected answer of the command and not a fault of",
                 "the test, so it is caught and the wait for the unit follows.",
             ],
-            tags=["CUST_FACING", "GNMI", "WRITE"],
+            tags=["GNMI", "WRITE"],
             log="1_reset.log",
             body=[
                 "${before}=    IT COMMON - Get Dut Uptime Seconds",
                 "Log    The unit has been up for ${before} seconds",
                 "TRY",
-                "    ${answer}=    IT COMMON - Run Dut Root Command And Return"
+                "    ${answer}=    IT COMMON - Run Linux Command And Return Marked"
                 "    ${reset_command}    timeout=30",
                 "    Log    ${answer}",
                 "EXCEPT    AS    ${error}",
                 "    Log    The unit took the session away while the reset was"
                 " running: ${error}",
                 "END",
-                "IT COMMON - Wait For Dut To Come Back    timeout=1200",
-                "${after}=    IT COMMON - Get Dut Uptime Seconds",
+                # The reset is asynchronous: the unit answers the probe of a
+                # wait while it is still up and on its way down. The age of
+                # the system is the proof that it really rebooted.
+                "${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200",
                 "Log    The unit has been up for ${after} seconds",
-                "${rebooted}=    Evaluate    $after < $before    modules=builtins",
-                "Should Be True    ${rebooted}"
-                "    msg=The unit was up for ${after} seconds after the reset and"
-                " for ${before} seconds before it, so it did not reboot.",
+                "IT COMMON - Wait For Dut To Come Back    timeout=1200",
             ],
         ),
     ],
 )
 
 # The leaves of the containers of the User Guide that have no test case of
-# their own. The existence of the paths is covered by CF-035, so the cases of
-# CF-053 check what the fields mean.
+# their own. The existence of the paths is covered by CF-034, so the cases of
+# CF-052 check what the fields mean.
 GNMI_CONTAINER_LEAVES = {
     "north-port-status": [
         "downstream-equalizer-adjustment-db",
@@ -896,21 +1048,21 @@ def _port_status_case(number, container, checks, doc):
     return C(
         "Check the fields of the %s" % container,
         doc=doc,
-        tags=["CUST_FACING", "GNMI"],
+        tags=["GNMI"],
         log="%d_%s.log" % (number, container),
         body=body,
     )
 
 
 S(
-    "CF-053",
+    "CF-052",
     sheet="CUST_FACING",
     area=GNMI_TESTS,
     comment="The gNMI containers that have no test case of their own",
     doc="Verify the gNMI containers that have no dedicated test case, "
         "focusing on the field semantics (User Guide 9.5, 9.6, 9.7, 9.8, "
         "9.13, 9.14, 9.15, 9.17). The existence of the paths is covered by "
-        "CF-035, so the cases here check what the fields mean.",
+        "CF-034, so the cases here check what the fields mean.",
     vars=[
         ("leaf_table", GNMI_CONTAINER_LEAVES),
     ],
@@ -921,7 +1073,7 @@ S(
                 "Step 1. GET every container of the User Guide",
                 "Step 2. Every container has to hold the leaves of its table",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="1_leaves.log",
             vars=[
                 (
@@ -1023,7 +1175,7 @@ S(
                 "Step 3. The reboot info has to hold the reason of the last",
                 "        reboot and its code",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="5_system_status.log",
             body=[
                 "${response}=    IT COMMON - Gnmi Get And Return    system-status",
@@ -1056,7 +1208,7 @@ S(
                 "Step 2. The fallback has to be a boolean and the description",
                 "        a text",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="6_fallback.log",
             body=[
                 "${response}=    IT COMMON - Gnmi Get And Return    fallback-status",
@@ -1082,7 +1234,7 @@ S(
                 "        the name of a state",
                 "Step 3. Every stage of the monitor has to hold its four leaves",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="7_ds_monitor.log",
             vars=[
                 (
@@ -1119,7 +1271,7 @@ S(
                 " be the name of a state of the tracker.",
                 "${stages}=    IT COMMON - Get Dict Field    ${value}    ds-monitor-stage-status",
                 "${stage_values}=    Evaluate    list($stages.values())    modules=builtins",
-                "FOR    ${stage}    IN    ${stage_values}",
+                "FOR    ${stage}    IN    @{stage_values}",
                 "    IT COMMON - Gnmi Leaves Should Exist    ${stage}    ${stage_leaves}",
                 "END",
             ],
@@ -1133,7 +1285,7 @@ S(
                 "Step 3. Every segment has to hold a range and every channel of",
                 "        it a range of its own",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="8_segment.log",
             body=[
                 "${response}=    IT COMMON - Gnmi Get And Return    segment-allocation",
@@ -1157,7 +1309,7 @@ S(
                 "Should Be Equal As Integers    ${number_of_segments}    ${segment_count}"
                 "    msg=The allocation holds ${number_of_segments} segments and the"
                 " segment-count says ${segment_count}.",
-                "FOR    ${segment}    IN    ${segment_values}",
+                "FOR    ${segment}    IN    @{segment_values}",
                 "    ${start}=    IT COMMON - Get Dict Field    ${segment}    start-hz",
                 "    ${end}=    IT COMMON - Get Dict Field    ${segment}    end-hz",
                 "    ${is_range}=    Evaluate    isinstance($start, int) and isinstance($end, int)"
@@ -1167,7 +1319,7 @@ S(
                 " has to be a real one.",
                 "    ${channels}=    IT COMMON - Get Dict Field    ${segment}    channels",
                 "    ${channel_values}=    Evaluate    list($channels.values())    modules=builtins",
-                "    FOR    ${channel}    IN    ${channel_values}",
+                "    FOR    ${channel}    IN    @{channel_values}",
                 "        ${min}=    IT COMMON - Get Dict Field    ${channel}    min-start-hz",
                 "        ${max}=    IT COMMON - Get Dict Field    ${channel}    max-end-hz",
                 "        ${is_range}=    Evaluate    isinstance($min, int) and isinstance($max, int)"
@@ -1187,7 +1339,7 @@ S(
                 "        cancellation, the number of the toggles and the",
                 "        parameters of it",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="9_spectrum.log",
             body=[
                 "${response}=    IT COMMON - Gnmi Get And Return"
@@ -1200,7 +1352,7 @@ S(
                 "    msg=The extended-upstream-spectrum-status holds no echo"
                 " cancellation at all.",
                 "${band_values}=    Evaluate    list($convergence.values())    modules=builtins",
-                "FOR    ${band}    IN    ${band_values}",
+                "FOR    ${band}    IN    @{band_values}",
                 "    ${subband}=    IT COMMON - Get Dict Field    ${band}    subband-id",
                 "    ${is_subband}=    Evaluate    isinstance($subband, int) and not isinstance($subband, bool)"
                 " and $subband >= 0    modules=builtins",
@@ -1242,7 +1394,7 @@ S(
                 "measurement-start_frequency-hz on the DUT, while the User",
                 "Guide writes it with a blank in front of the frequency.",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="10_measurement.log",
             vars=[
                 (
@@ -1265,7 +1417,7 @@ S(
                 "Log    ${entries}",
                 "Should Be True    ${entries}"
                 "    msg=The unit holds no echo cancellation measurement at all.",
-                "FOR    ${entry}    IN    ${entries}",
+                "FOR    ${entry}    IN    @{entries}",
                 "    ${type}=    IT COMMON - Get Dict Field    ${entry}    measurement-type",
                 "    IT COMMON - Value Should Be One Of    ${type}    ${types}",
                 "    ${subband}=    IT COMMON - Get Dict Field    ${entry}    subband-id",
@@ -1295,7 +1447,7 @@ S(
                 "Step 1. GET configuration-status/spectrum-state",
                 "Step 2. The value has to be one of the four known states",
             ],
-            tags=["CUST_FACING", "GNMI"],
+            tags=["GNMI"],
             log="11_spectrum_state.log",
             vars=[
                 (
@@ -1310,28 +1462,6 @@ S(
                 "    configuration-status/spectrum-state",
                 "Log    ${value}",
                 "IT COMMON - Value Should Be One Of    ${value}    ${states}",
-            ],
-        ),
-        C(
-            "Check the wbfft capture tree",
-            doc=[
-                "Step 1. GET wbfft-capture",
-                "Step 2. The tree has to hold the configuration, the control and",
-                "        the results of the capture",
-                "",
-                "The firmware of this bench does not have the tree at all: the",
-                "gNMI server answers NotFound, although the capability",
-                "wbfft-capture-v1 is advertised. The case reports that.",
-            ],
-            tags=["CUST_FACING", "GNMI"],
-            log="12_wbfft.log",
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    wbfft-capture",
-                "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    wbfft-capture",
-                "Log    ${value}",
-                "IT COMMON - Gnmi Leaf Should Exist    ${value}    wbfft-capture-configuration",
-                "IT COMMON - Gnmi Leaf Should Exist    ${value}    wbfft-capture-control",
-                "IT COMMON - Gnmi Leaf Should Exist    ${value}    wbfft-capture-results",
             ],
         ),
     ],

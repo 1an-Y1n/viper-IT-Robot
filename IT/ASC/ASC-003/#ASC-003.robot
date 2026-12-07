@@ -21,7 +21,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Reset AGC config, verify agc_data.json is absent, reboot, and verify factory defaults
     [Tags]    ASC    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_agc_reset.log    scope=TEST
-    ${factory_json}=    IT COMMON - Run Dut Root Command And Return    jq -Mce '[.. | objects | select(has("fdx_flag"))] | select(length == 1) | .[0].fdx_flag' /card0/amp/agc_data.json.default
+    ${factory_json}=    IT COMMON - Run Linux Command And Return Marked    jq -Mce '[.. | objects | select(has("fdx_flag"))] | select(length == 1) | .[0].fdx_flag' /card0/amp/agc_data.json.default
     ${factory_fdx}=    Evaluate    $factory_json.strip()
     Should Be True    $factory_fdx in ('true', 'false')    msg=Could not read the factory FDX default
     ${fdx_json}=    Set Variable    jq -Mce '[.. | objects | select(has("fdx_flag"))] | select(length == 1) | .[0].fdx_flag' /mnt/sc_nonvol/agc_data.json
@@ -30,26 +30,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     TRY
         ${agc_reset_started}=    Set Variable    ${TRUE}
         ${boot_id}=    IT ASC - Get DUT Boot ID
-        ${factory_reset_status}    ${factory_reset_out}=    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    restore factory config    timeout=30
+        ${factory_reset_status}    ${factory_reset_out}=    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
         Log    ${factory_reset_status}: ${factory_reset_out}
         Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
         IT ASC - Ensure PAB and Calibration Ready
-        ${factory_config}=    IT COMMON - Run Fdx Command And Return    debug sc_cli get_agc_config
+        ${factory_config}=    IT COMMON - Run Clish Command And Return    debug sc_cli get_agc_config
         IT COMMON - Cli Field Should Equal    ${factory_config}    Fdx enable    ${factory_fdx}
         ${boot_id}=    IT ASC - Get DUT Boot ID
-        ${reboot_status}    ${reboot_out}=    Run Keyword And Ignore Error    IT COMMON - Run Dut Root Command And Return    rm -f /mnt/sc_nonvol/agc_data.json && sync && sleep 5 && reboot    timeout=60
+        ${reboot_status}    ${reboot_out}=    Run Keyword And Ignore Error    IT COMMON - Run Linux Command And Return Marked    rm -f /mnt/sc_nonvol/agc_data.json && sync && sleep 5 && reboot    timeout=60
         Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
         ${default_file}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/agc_data.json    timeout=60
         Should Be True    int($default_file) > 0
-        ${default_config}=    IT COMMON - Run Fdx Command And Return    debug sc_cli get_agc_config
+        ${default_config}=    IT COMMON - Run Clish Command And Return    debug sc_cli get_agc_config
         Log    ${default_config}
         IT COMMON - Cli Field Should Equal    ${default_config}    Fdx enable    ${factory_fdx}
         IT COMMON - Wait For Dut Command Contains    ${fdx_json}    ${factory_fdx}    timeout=300    interval=5
         ${before_fdx}=    IT COMMON - Get Cli Field    ${default_config}    Fdx enable
-        ${set}=    IT COMMON - Run Fdx Command And Return    debug sc_cli set_agc_config 4 1
+        ${set}=    IT COMMON - Run Clish Command And Return    debug sc_cli set_agc_config 4 1
         Should Contain    ${set}    set_agc_config...success
         Should Not Contain    ${set}    failed
-        ${after_set}=    IT COMMON - Run Fdx Command And Return    debug sc_cli get_agc_config
+        ${after_set}=    IT COMMON - Run Clish Command And Return    debug sc_cli get_agc_config
         Log    ${after_set}
         IT COMMON - Cli Field Should Equal    ${after_set}    Fdx enable    true
         IF    $before_fdx != 'true'
@@ -61,28 +61,28 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Run Keyword And Continue On Failure    Should Be Equal    ${set_file_status}    PASS    msg=AGC file is not valid JSON after set: ${set_file}
         Log    ${set_file}
         ${boot_id}=    IT ASC - Get DUT Boot ID
-        ${reboot_status}    ${reboot_out}=    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset
+        ${reboot_status}    ${reboot_out}=    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
         Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
         ${persisted_json_status}    ${persisted_json}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Command Contains    ${fdx_json}    true    timeout=120    interval=5
         Run Keyword And Continue On Failure    Should Be Equal    ${persisted_json_status}    PASS    msg=FDX JSON flag did not persist after reboot: ${persisted_json}
-        ${persisted_status}    ${persisted}=    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    debug sc_cli get_agc_config
+        ${persisted_status}    ${persisted}=    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    debug sc_cli get_agc_config
         Run Keyword And Continue On Failure    Should Be Equal    ${persisted_status}    PASS    msg=FDX CLI flag did not persist after reboot: ${persisted}
         ${persisted_value_status}    ${persisted_value}=    Run Keyword And Ignore Error    IT COMMON - Get Cli Field    ${persisted}    Fdx enable
         Run Keyword And Continue On Failure    Should Be Equal    ${persisted_value_status}    PASS    msg=Could not read the persisted FDX CLI flag: ${persisted_value}
         Run Keyword And Continue On Failure    Should Be Equal    ${persisted_value}    true    msg=FDX CLI flag did not persist after reboot
-        ${reset}=    IT COMMON - Run Fdx Command And Return    debug sc_cli reset_agc_config
+        ${reset}=    IT COMMON - Run Clish Command And Return    debug sc_cli reset_agc_config
         Log    ${reset}
         Should Not Contain    ${reset}    failed
-        ${file_status}    ${file_state}=    Run Keyword And Ignore Error    IT COMMON - Run Dut Root Command And Return    if test -e /mnt/sc_nonvol/agc_data.json; then echo present; else echo absent; fi
+        ${file_status}    ${file_state}=    Run Keyword And Ignore Error    IT COMMON - Run Linux Command And Return Marked    if test -e /mnt/sc_nonvol/agc_data.json; then echo present; else echo absent; fi
         Run Keyword And Continue On Failure    Should Be Equal    ${file_status}    PASS    msg=Could not check the AGC file after reset: ${file_state}
         ${file_state_text}=    Evaluate    $file_state.strip()
         Run Keyword And Continue On Failure    Should Be Equal    ${file_state_text}    absent    msg=AGC file should not exist immediately after reset
         ${boot_id}=    IT ASC - Get DUT Boot ID
-        ${reboot_status}    ${reboot_out}=    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    reset
+        ${reboot_status}    ${reboot_out}=    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
         Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
         ${restored_file}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/agc_data.json    timeout=60
         Should Be True    int($restored_file) > 0
-        ${after_reboot}=    IT COMMON - Run Fdx Command And Return    debug sc_cli get_agc_config
+        ${after_reboot}=    IT COMMON - Run Clish Command And Return    debug sc_cli get_agc_config
         ${after_reboot_value}=    IT COMMON - Get Cli Field    ${after_reboot}    Fdx enable
         Run Keyword And Continue On Failure    Should Be Equal    ${after_reboot_value}    ${factory_fdx}    msg=Factory FDX CLI value did not return after reboot
         ${after_reboot_json_status}    ${after_reboot_json}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Command Contains    ${fdx_json}    ${factory_fdx}    timeout=120    interval=5
@@ -91,11 +91,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     FINALLY
         IF    $agc_reset_started and not $factory_verified
             Run Keyword And Continue On Failure    IT ASC - Ensure PAB and Calibration Ready
-            Run Keyword And Continue On Failure    IT COMMON - Run Fdx Command And Return    debug sc_cli reset_agc_config
+            Run Keyword And Continue On Failure    IT COMMON - Run Clish Command And Return    debug sc_cli reset_agc_config
             Run Keyword And Continue On Failure    IT ASC - Ensure PAB and Calibration Ready
             Run Keyword And Continue On Failure    IT COMMON - Wait For Dut Command Contains    ${fdx_json}    ${factory_fdx}    timeout=300    interval=5
             Run Keyword And Continue On Failure    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/agc_data.json    timeout=300    interval=5
-            ${cleanup_config_status}    ${cleanup_config}=    Run Keyword And Ignore Error    IT COMMON - Run Fdx Command And Return    debug sc_cli get_agc_config
+            ${cleanup_config_status}    ${cleanup_config}=    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    debug sc_cli get_agc_config
             Run Keyword And Continue On Failure    Should Be Equal    ${cleanup_config_status}    PASS    msg=Could not read FDX config during cleanup: ${cleanup_config}
             IF    $cleanup_config_status == 'PASS'
                 ${cleanup_value_status}    ${cleanup_value}=    Run Keyword And Ignore Error    IT COMMON - Get Cli Field    ${cleanup_config}    Fdx enable
@@ -117,23 +117,23 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${sc_log}    ${case_name}-2_asc_disable.log    scope=TEST
     VAR    @{fsms}    sp_ds    np_ds    clipping    np_us
     IT ASC - Ensure PAB and Calibration Ready
-    ${config}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_config
+    ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     Should Be True    int($interval) > 0    msg=Invalid ASC input interval
     Wait Until Keyword Succeeds    600s    5s    IT ASC - All FSMs Should Have State    true    ${TRUE}
     ${loop_counts}=    Create Dictionary
     FOR    ${fsm}    IN    @{fsms}
-        ${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status ${fsm}
+        ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_fsm_status ${fsm}
         ${count}=    IT COMMON - Get Cli Field    ${status}    loop_count
         Set To Dictionary    ${loop_counts}    ${fsm}=${count}
     END
-    ${rf_before}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+    ${rf_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     ${rf_values_before}=    IT COMMON - Get Inline Values    ${rf_before}    last_set
     Should Not Be Empty    ${rf_values_before}
     ${cursor}=    IT COMMON - Read Journal Cursor
     TRY
-        ${set}=    IT COMMON - Run Dut Command And Return    sc_cli set_asc_config operationMode 0
+        ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
         ${disabled_config}=    IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_config    operationMode    Disable    timeout=30    interval=2
         Log    ${disabled_config}
         ${journal_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
@@ -141,7 +141,7 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Should Contain    ${stop_log}    Disable AGC
         Should Contain    ${stop_log}    ASC enable=0
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
-        ${start}=    IT COMMON - Run Dut Command And Return    sc_cli set_agc_control start
+        ${start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Log    ${start}
         Should Contain    ${start}    set_agc_control failed (1)
         Should Not Contain    ${start}    set_agc_control success
@@ -152,15 +152,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Sleep    5s
         END
         ${quiet_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${disabled_cursor}'
-        ${quiet_log}=    IT COMMON - Run Dut Root Command And Return    ${quiet_cmd}
+        ${quiet_log}=    IT COMMON - Run Linux Command And Return Marked    ${quiet_cmd}
         Should Not Contain    ${quiet_log}    [Adjust]
         FOR    ${fsm}    IN    @{fsms}
-            ${status}=    IT COMMON - Run Dut Command And Return    sc_cli get_asc_fsm_status ${fsm}
+            ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_fsm_status ${fsm}
             ${count}=    IT COMMON - Get Cli Field    ${status}    loop_count
             ${before_count}=    Get From Dictionary    ${loop_counts}    ${fsm}
             Should Be Equal As Integers    ${count}    ${before_count}    msg=${fsm} started a new round after ASC was disabled
         END
-        ${rf_after}=    IT COMMON - Run Dut Command And Return    sc_rfboard_cli get_attenuation 0
+        ${rf_after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${rf_values_after}=    IT COMMON - Get Inline Values    ${rf_after}    last_set
         Should Be Equal    ${rf_values_after}    ${rf_values_before}    msg=RF settings changed while ASC was disabled
     FINALLY

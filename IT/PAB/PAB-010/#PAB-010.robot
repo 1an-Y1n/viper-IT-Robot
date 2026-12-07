@@ -39,7 +39,7 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabConfiguration
     VAR    ${sc_log}    ${case_name}-2_grpc_cli.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
     ${config}=    IT COMMON - Grpc Get Field    ${response}    pabConfig
-    ${cli}=    IT COMMON - Run Dut Command And Return    sc_cli get_pab_config
+    ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config
     IT COMMON - Cli Number Should Equal    ${cli}    rx adc lna gain    ${{$config['rxAdcLnaGain']}}
     IT COMMON - Cli Number Should Equal    ${cli}    target tcp    ${{$config['pabTargetTcp']}}
     IT COMMON - Cli Number Should Equal    ${cli}    online interval    ${{$config['checkEcmOnlineInterval']}}
