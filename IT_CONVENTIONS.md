@@ -340,6 +340,41 @@ updates the coefficients of the line equalizer ("Update gradually the DS
 north line EQ coefficients table" in its journal). The connect therefore waits
 for the DUT instead of giving up after the timeout of the setting.
 
+### `resp_timeout` is an idle timeout, and a rebuilt session is on the top level of clish
+
+The timeout of the SSH keywords bounds **the wait for the next chunk** of the
+answer, not the command as a whole: the library sets the timeout of the channel
+and reads until a prompt ends the buffer, so an answer that trickles in never
+trips it. `show calibration-status` prints its four lines about 1.1 s apart and
+needs 6 s in total, and it comes back even with `resp_timeout=2`; a DUT that
+goes silent, as the bench unit did on 2026-12-07 for about 30 s after a
+calibration pass, trips the 15 s of the default.
+
+So a timeout says "the DUT went silent", not "the DUT is slow". Two things
+follow:
+
+- A command that only reads may be sent again, and the command that follows a
+  long operation is worth a retry: the DUT does not always answer the first
+  command after a calibration pass. A command that changes the state of the DUT
+  is still never retried.
+- The session that the library rebuilds after a timeout lands on the **top
+  level** of clish (`FDX-AMP>$`), not inside the view it was in. A retry of a
+  view command therefore has to enter the view again first, and that is what
+  `IT COMMON - Clish View Command With Retry` does:
+
+```
+${cal_status}=    IT COMMON - Clish View Command With Retry    configure calibration    calibration    show calibration-status
+```
+
+  It sends the command once, and when it does not come back it repeats
+  `IT COMMON - Clish Enter View And Run` (enter the view, run the command) with
+  `Wait Until Keyword Succeeds`, three times ten seconds apart by default. On
+  the top level the same command is answered with the top level prompt, which
+  the read of the view does not accept, so the retry enters the view first.
+  For a command on the linux shell a plain
+  `Wait Until Keyword Succeeds    3x    10 s    IT COMMON - Run Linux Command
+  And Return    <read>` is enough: a rebuilt root session is a root session.
+
 ## Where the logs go
 
 The raw traffic of every command is written into a log file of its own, one

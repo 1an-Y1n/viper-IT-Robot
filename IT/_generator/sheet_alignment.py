@@ -434,7 +434,12 @@ def _manual_calibration_case(item_id, log="calibration_manual.log", title=None):
             "Should Contain    ${ds3}    Result: SUCCESS",
             "${us1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual us1    timeout=900",
             "Should Contain    ${us1}    Result: SUCCESS",
-            "${cal_status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status",
+            # The status is read with a retry: the DUT does not always answer the
+            # command that follows a calibration pass. On 2026-12-07 the bench
+            # unit stayed silent for about 30 s after the US1 stage and both this
+            # read and the one of the next case ran into the default timeout of
+            # 15 s, while a DUT that answers needs 6 s for the status.
+            "${cal_status}=    IT COMMON - Clish View Command With Retry    configure calibration    calibration    show calibration-status",
             "${exit}=    IT COMMON - Clish Exit View    calibration",
             "Log    ${cal_status}",
             "Should Contain    ${cal_status}    STAGE_DS1, Status: ALIGNED",
@@ -562,6 +567,34 @@ def _factory_reset_case(item_id):
     )
 
 
+def _pab_idle_case(item_id):
+    """Wait until the PAB round that the reboot started has finished.
+
+    This is the second precondition of the template: after the factory reset
+    the DUT runs a PAB round of its own, and the lineup must not be changed
+    while it runs ("PAB must finished after reboot ... wait until Running
+    Status = DONE and Current Stage = IDLE").
+    """
+    return C(
+        "Wait for the PAB to finish after the reboot",
+        doc=[
+            "Step 1. Read the PAB status",
+            "Step 2. Wait until Running Status = DONE and Current Stage = IDLE",
+        ],
+        tags=["CLI"],
+        log="pab_after_reboot.log",
+        body=[
+            "${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status",
+            "Log    ${status}",
+            # The round of a fresh unit takes a couple of minutes; the wait is
+            # generous because the eCM ranges again in the middle of it.
+            "${fields}=    Create List    Running Status=DONE    Current Stage=IDLE",
+            "${done}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=1800    interval=10",
+            "Log    ${done}",
+        ],
+    )
+
+
 def _spectrum_state_after_reboot_case(item_id, state):
     """Read the spectrum state over gNMI after the reboot."""
     return C(
@@ -641,7 +674,14 @@ def _calibration_flags_case(item_id):
 
 
 def _clear_calib_flag_case(item_id):
-    """Clear the calibration required flag so that the ASC is not gated."""
+    """Clear the calibration required flag so that the ASC is not gated.
+
+    The case runs right behind a calibration pass, and the DUT does not always
+    answer the first command after one: on 2026-12-07 the read of the flag ran
+    into the default timeout of 15 s on the root session as well. The read is
+    therefore retried. The write is not retried, a command that changes the
+    state of the DUT must not run twice.
+    """
     return C(
         "Clear the calibration required flag",
         doc=[
@@ -652,7 +692,7 @@ def _clear_calib_flag_case(item_id):
         tags=["CLI", "WRITE"],
         log="calib_req_flag.log",
         body=[
-            "${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag",
+            "${before}=    Wait Until Keyword Succeeds    3x    10 s    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag",
             "${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_calib_req_config_flag false",
             "${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag",
             "Log    ${after}",
@@ -738,11 +778,15 @@ S(
     doc="Set the ds-profile, the us-profile and the spectrum allocation to "
         "Non-FDX (Down, Down, Down), run the PAB FreeRun and the Non-FDX "
         "alignment flow DS1 -> DS2 -> DS3 -> US (User Guide 5.1, 7.1, 7.2.1). "
-        "The DUT is rebooted between the configuration and the PAB, which is a "
-        "step of the bench procedure.",
+        "The suite starts by restoring the factory configuration and waits for "
+        "the PAB round that the reboot starts, which are the preconditions of "
+        "the template; the DUT is rebooted again between the configuration and "
+        "the PAB, which is a step of the bench procedure.",
     cases=[
-        _ds_profile_case("ALN-002", "north", "profile-3", "120000000", "31.8", "1002000000", "45.0"),
-        _ds_profile_case("ALN-002", "south", "profile-3", "120000000", "31.8", "1002000000", "45.0"),
+        _factory_reset_case("ALN-002"),
+        _pab_idle_case("ALN-002"),
+        _ds_profile_case("ALN-002", "north", "profile-3", "110000000", "31.8", "1216000000", "45.0"),
+        _ds_profile_case("ALN-002", "south", "profile-3", "110000000", "31.8", "1216000000", "45.0"),
         _rlsp_case("ALN-002"),
         _spectrum_case("ALN-002", "108000000", "684000000", "ds"),
         _configuration_state_case("ALN-002", "MID_SPLIT"),
@@ -784,13 +828,15 @@ S(
     doc="Set the ds-profile, the us-profile and the spectrum allocation to "
         "Non-FDX (Legacy Mid-Split), run the PAB FreeRun and the Non-FDX "
         "alignment flow DS1 -> DS2 -> DS3 -> US (User Guide 5.2, 7.1, 7.2.1). "
-        "The suite starts by restoring the factory configuration, which "
-        "reboots the DUT; the DUT is rebooted again between the "
-        "configuration and the PAB, which is a step of the bench procedure.",
+        "The suite starts by restoring the factory configuration and waits for "
+        "the PAB round that the reboot starts, which are the preconditions of "
+        "the template; the DUT is rebooted again between the configuration and "
+        "the PAB, which is a step of the bench procedure.",
     cases=[
         _factory_reset_case("ALN-003"),
-        _ds_profile_case("ALN-003", "north", "profile-3", "120000000", "31.8", "1002000000", "45.0"),
-        _ds_profile_case("ALN-003", "south", "profile-3", "120000000", "31.8", "1002000000", "45.0"),
+        _pab_idle_case("ALN-003"),
+        _ds_profile_case("ALN-003", "north", "profile-3", "110000000", "31.8", "1216000000", "45.0"),
+        _ds_profile_case("ALN-003", "south", "profile-3", "110000000", "31.8", "1216000000", "45.0"),
         _rlsp_case("ALN-003"),
         C(
             "Apply the Legacy Mid-Split spectrum allocation",
@@ -881,11 +927,15 @@ S(
     doc="Configure the Full FDX lineup, run the PAB FreeRun until the eCM is "
         "operational, then run the full FDX calibration: AUTO calibration, "
         "NAFE backoff, reboot and a second manual pass (IT-025, User Guide "
-        "5.3, 7.2.2). The DUT is rebooted twice, which is a step of the bench "
-        "procedure.",
+        "5.3, 7.2.2). The suite starts by restoring the factory configuration "
+        "and waits for the PAB round that the reboot starts, which are the "
+        "preconditions of the template; the DUT is rebooted twice more, which "
+        "is a step of the bench procedure.",
     cases=[
-        _ds_profile_case("ALN-004", "north", "profile-4", "108000000", "32.0", "1218000000", "53.0"),
-        _ds_profile_case("ALN-004", "south", "profile-4", "108000000", "32.0", "1218000000", "53.0"),
+        _factory_reset_case("ALN-004"),
+        _pab_idle_case("ALN-004"),
+        _ds_profile_case("ALN-004", "north", "profile-4", "110000000", "32.0", "1216000000", "53.0"),
+        _ds_profile_case("ALN-004", "south", "profile-4", "110000000", "32.0", "1216000000", "53.0"),
         _us_profile_rlsp_case("ALN-004"),
         _spectrum_case("ALN-004", "108000000", "684000000", "bidi"),
         _configuration_state_case("ALN-004", "FDX_FINE"),
@@ -977,8 +1027,10 @@ def _partial_fdx_suite(item_id, start_freq, start_power, subband, comment, doc):
         comment=comment,
         doc=doc,
         cases=[
-            _ds_profile_case(item_id, "north", "profile-3", start_freq, start_power, "1098000000", "46.4"),
-            _ds_profile_case(item_id, "south", "profile-3", start_freq, start_power, "1098000000", "46.4"),
+            _factory_reset_case(item_id),
+            _pab_idle_case(item_id),
+            _ds_profile_case(item_id, "north", "profile-3", start_freq, start_power, "1096000000", "46.4"),
+            _ds_profile_case(item_id, "south", "profile-3", start_freq, start_power, "1096000000", "46.4"),
             _us_profile_rlsp_case(item_id),
             _spectrum_case(
                 item_id, "108000000", "396000000", subband,
@@ -1042,20 +1094,22 @@ def _partial_fdx_suite(item_id, start_freq, start_power, subband, comment, doc):
 
 _partial_fdx_suite(
     "ALN-005",
-    "384000000", "36.0", "us",
+    "110000000", "36.0", "us",
     comment="Partial FDX alignment without dummy DS energy",
     doc="Set the ds-profile, the us-profile and the spectrum allocation to "
         "Partial FDX without Dummy DS Energy (the three subbands are "
         "upstream only), run the PAB FreeRun, the FDX calibration flow, the "
         "NAFE calibration and the second pass (User Guide 5.5, 7.1, 7.2.2). "
         "The AUTO calibration is not used here, the stages are run manually "
-        "the way the workaround of the User Guide says. The DUT is rebooted "
-        "twice, which is a step of the bench procedure.",
+        "the way the workaround of the User Guide says. The suite starts by "
+        "restoring the factory configuration and waits for the PAB round that "
+        "the reboot starts, which are the preconditions of the template; the "
+        "DUT is rebooted twice more, which is a step of the bench procedure.",
 )
 
 _partial_fdx_suite(
     "ALN-006",
-    "108000000", "31.8", "bidi",
+    "110000000", "31.8", "bidi",
     comment="Partial FDX alignment with dummy DS energy",
     doc="Set the ds-profile, the us-profile and the spectrum allocation to "
         "Partial FDX with Dummy DS Energy (the three subbands are bidi and "
@@ -1063,20 +1117,28 @@ _partial_fdx_suite(
         "calibration flow, the NAFE calibration and the second pass (User "
         "Guide 5.4, 7.1, 7.2.2). The AUTO calibration is not used here, the "
         "stages are run manually the way the workaround of the User Guide "
-        "says. The DUT is rebooted twice, which is a step of the bench "
-        "procedure.",
+        "says. The suite starts by restoring the factory configuration and "
+        "waits for the PAB round that the reboot starts, which are the "
+        "preconditions of the template; the DUT is rebooted twice more, which "
+        "is a step of the bench procedure.",
 )
 
 for _spec in SUITES:
         if _spec["id"] in {"ALN-002", "ALN-003", "ALN-004", "ALN-005", "ALN-006"}:
             _spec["vars"].append(("ALN_LINEUP_FAILED", "${FALSE}"))
+            # The cases that build the lineup set the flag; the rest of the
+            # suite only checks it. In front of the lineup come the two
+            # preconditions of the template (the factory reset and the wait
+            # for the PAB), then the four lineup cases: the two ds-profiles,
+            # the RLSP and the spectrum allocation.
+            _lineup_cases = 6
             for _index, _case in enumerate(_spec["cases"]):
                 _guard = [
                     "IF    $ALN_LINEUP_FAILED",
                     "    Skip    A preceding lineup configuration failed; dependent steps must not run.",
                     "END",
                 ]
-                if _index < 4:
+                if _index < _lineup_cases:
                     _case["body"] = (_guard
                                      + ["Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}"]
                                      + _case["body"]

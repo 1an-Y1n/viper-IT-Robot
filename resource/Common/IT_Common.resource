@@ -50,6 +50,7 @@
 #   clish        Run Clish Command And Return           Run Clish Command And Return Raw
 #                Run Clish Command And Return Buffer    Run Clish View Command And Return
 #                Clish Enter View                       Clish Exit View
+#                Clish Enter View And Run               Clish View Command With Retry
 #                Run Hal Command And Return    (the HAL is reached from the clish)
 #
 #   linux shell  Run Linux Command And Return           Run Linux Command And Return Raw
@@ -228,6 +229,50 @@ IT COMMON - Run Clish View Command And Return
     [Arguments]    ${view}    ${cmd}    ${timeout}=15    ${log_name}=${sc_log}
     ${prompt}=    Catenate    SEPARATOR=    FDX-AMP(    ${view}    )>$
     ${text}=    IT COMMON - Run Clish Command And Return    ${cmd}    ${timeout}    ${log_name}    ${prompt}
+    RETURN    ${text}
+
+IT COMMON - Clish Enter View And Run
+    [Documentation]    Enter a clish view and run one command inside it.
+
+    ...              A command that runs into its timeout makes the SSH library
+    ...              rebuild the session, and the rebuilt session lands on the top
+    ...              level of clish, not inside the view. A second try of a view
+    ...              command therefore has to enter the view again first, which is
+    ...              what this keyword is for: it is the unit that
+    ...              "Clish View Command With Retry" repeats. Only a command that
+    ...              may be sent twice belongs here, a read for instance.
+
+    ...              ${command} is what enters the view ("configure calibration")
+    ...              and ${view} is the name of the view as it shows up in the
+    ...              prompt ("calibration").
+
+    [Arguments]    ${command}    ${view}    ${cmd}    ${timeout}=15    ${log_name}=${sc_log}
+    ${enter}=    IT COMMON - Clish Enter View    ${command}    ${view}    ${timeout}    ${log_name}
+    ${text}=    IT COMMON - Run Clish View Command And Return    ${view}    ${cmd}    ${timeout}    ${log_name}
+    RETURN    ${text}
+
+IT COMMON - Clish View Command With Retry
+    [Documentation]    Run a command inside a clish view and try again when the DUT does not answer.
+
+    ...              The DUT does not always answer the command that follows a
+    ...              long one: after a calibration pass the clish of the bench unit
+    ...              stayed silent for about 30 s, and the default timeout of 15 s
+    ...              is not much for a command that prints its output line by line
+    ...              (the calibration status takes 6 s on a DUT that answers). The
+    ...              command is sent once, and when it does not come back it is
+    ...              sent again after the view has been entered again, up to
+    ...              ${retries} times ${interval} apart.
+
+    ...              Only a command that may be sent twice belongs here: a command
+    ...              that changes the state of the DUT must not run a second time.
+
+    [Arguments]    ${command}    ${view}    ${cmd}    ${timeout}=15    ${retries}=3    ${interval}=10 s    ${log_name}=${sc_log}
+    ${status}    ${text}=    Run Keyword And Ignore Error    IT COMMON - Run Clish View Command And Return    ${view}    ${cmd}    ${timeout}    ${log_name}
+    IF    $status == 'PASS'
+        RETURN    ${text}
+    END
+    Log    the command did not come back, the view is entered again and the command is sent once more
+    ${text}=    Wait Until Keyword Succeeds    ${retries}x    ${interval}    IT COMMON - Clish Enter View And Run    ${command}    ${view}    ${cmd}    ${timeout}    ${log_name}
     RETURN    ${text}
 
 IT COMMON - Run Exec Command And Return

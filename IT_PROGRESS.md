@@ -14,6 +14,95 @@
 | 工作流 | `AGENT.md`（逐项复核的步骤、生成器怎么用、实机怎么探、不能做的事） |
 | 复核顺序 | 按模板 sheet 顺序：PAB → ALIGNMENT → ASC → CUST_FACING |
 
+## 2026-12-08 ALN-002/003/004/005/006 按模板补 preconditions、频点改回 Procedure 的值
+
+用户核对模板后提出两点，都改了：
+
+1. **Preconditions 没做**。模板 ALN-002/003/004/005/006 的 Preconditions 都是
+   「1. `restore factory config` + reboot；2. 重启后等 PAB `Running Status = DONE` /
+   `Current Stage = IDLE`」，脚本之前只有 ALN-001/ALN-003 做了 factory reset，
+   第二条哪里都没做，ALN-002/004/005/006 直接从配 lineup 开始。
+   新增 `_pab_idle_case`（读 `sc_cli get_pab_status`，`Wait For Dut Cli Fields` 等
+   DONE/IDLE，超时 1800 s），并把 `_factory_reset_case` + `_pab_idle_case` 放到
+   五条套件最前面；ALN-003 原本就有 factory reset，只补了「等 PAB」。
+   lineup 守卫的判定从「前 4 条」改成「前 6 条」（2 条 precondition + 4 条 lineup），
+   否则 RLSP / spectrum 失败不会再跳过后面的用例。
+
+   > 这也解释了 ALN-005 的 commit 为什么慢：没做 factory reset，ALN-005 是在
+   > ALN-004 校准过的单位上直接改 lineup 的。同样的 commit 在没校准的单位上是
+   > 5–6 s（ALN-002/003/004），校准之后 north 62–63 s、south >180 s。
+
+2. **clish 里的数值以 Procedure 列为准**（用户明确要求）。之前脚本按 Expected Output
+   列写，和 Procedure 列不一致，这次全部改成 Procedure 的值：
+
+| 套件 | ds-profile（north / south） |
+| --- | --- |
+| ALN-002 | profile-3，110000000~1216000000 Hz，31.8 / 45.0 dBmV |
+| ALN-003 | profile-3，110000000~1216000000 Hz，31.8 / 45.0 dBmV |
+| ALN-004 | profile-4，110000000~1216000000 Hz，32.0 / 53.0 dBmV |
+| ALN-005 | profile-3，110000000~1096000000 Hz，36.0 / 46.4 dBmV |
+| ALN-006 | profile-3，110000000~1096000000 Hz，31.8 / 46.4 dBmV |
+
+其余 clish 数值（spectrum、PAB `set_pab_config`、target TCP、rlsp、interference
+ratio、legacy rlsp 等）逐条对过，和用户给的 Procedure 一致。用例数：ALN-002 14、
+ALN-003 14、ALN-004 18、ALN-005 19、ALN-006 19。dryrun 全过。
+
+**还没对齐的地方（有意保留，或需要模板作者定）**
+
+- **Expected Output 列还是旧数值**（ALN-002/003 写 120000000~1002000000、ALN-004 写
+  108000000~1218000000、ALN-005 写 384000000~1098000000、ALN-006 写 108000000/31.8）。
+  和 Procedure 列矛盾，这次按用户的指示以 Procedure 为准，Expected Output 列需要模板作者改。
+- **spectrum 用例多几步「housekeeping」**：模板直接给 `subband 0/1/2 us`，脚本会先
+  `subband add us` 补足三个 subband、再 `remove freq-exclusion` 清掉残留的 exclusion，
+  因为出厂/上一轮留下的 spectrum 形状不一定是三个 subband。设的值和模板一致。
+- **eCM 检查**：模板是 `sc_amphal_cli get_ecm_status` / `snmpget`，脚本用 PAB status 的
+  `eCM online=Yes`（这版固件上 amphal 的状态不可靠，已记录）。
+- **ALN-004 第二次 pass 的 target TCP**：模板 Procedure 写死了 `24.5`（现场日志的值），
+  Expected Output 写的是「AFE 输入 TCP − 0.2 dB，不低于 23.5」；脚本按 Expected Output 算。
+- **ALN-008** 也有同样的 precondition（factory reset + 等 PAB），这次没动（用户没要求）；
+  它在 .233 上是 4/4 通过的。
+
+## 2026-12-08 ALN-004 第二次校准之后 DUT 静默：两条读命令改成带重试
+
+2026-12-07 的全表 campaign（`run_20261207_175553_PAB_ALIGNMENT_CUST_FACING`）里
+ALN-004 只挂了最后两条：
+
+- **ALN-004-15**（第二遍手动校准）：ds1/ds2/ds3/us1 四个 stage 都 `Result: SUCCESS`，
+  最后一条 `show calibration-status` 等 15 s 没等到 `FDX-AMP(calibration)>`
+  （18:44:21 发出，15.6 s 超时）。它一挂，后面的 `Clish Exit View` 和四条
+  `STAGE_xx, Status: ALIGNED` 断言都没执行。
+- **ALN-004-16**（清校准标志）：紧接着的 `sc_cli get_calib_req_config_flag`
+  走 **root 会话**，同样 15.6 s 超时；`set_calib_req_config_flag false` 没执行，
+  `ALN-004-calib_req_flag.log` 是空文件。
+
+两个**独立**会话同时不响应约 30 s（18:44:21 → 约 18:44:53），18:44:54 ALN-005 的第一条
+命令 0.6 s 就回了。所以不是「上一条把会话留在视图里」，是设备那 30 s 没回。
+
+**2026-12-08 单独重跑 ALN-004：16/16 通过**（`result/aln004_20261208_111136`，936 s）。
+同一位置 `show calibration-status` 6.0 s 返回、四个 stage 全 ALIGNED，
+`get_calib_req_config_flag` 0.04 s 返回 `flag: false`。
+
+**改法（用户定：用 `Wait Until Keyword Succeeds` 重试）**
+
+- 新增 `IT COMMON - Clish View Command With Retry`（`resource/Common/IT_Common.resource`）：
+  先按原样发一次；没回来就用 `Wait Until Keyword Succeeds    3x    10 s` 重复
+  `IT COMMON - Clish Enter View And Run`（进视图 + 发命令）。超时后库会把会话重建到
+  clish **顶层**，所以重试必须先进视图再发，不能只重发命令。
+- `ALN-004-15` 的 `show calibration-status` 改用它；`ALN-002/-003/-004/-005/-006`
+  的「清校准标志」第一条读改成
+  `Wait Until Keyword Succeeds    3x    10 s    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag`
+  （root 会话重建后就在 root 层，直接重发即可）。**写操作不重试。**
+- 生成器 `IT/_generator/sheet_alignment.py` 改完重新生成 `IT/ALIGNMENT/`（15 个套件），
+  套件本身没有手改。
+
+**实测（不只是 dryrun）**：新关键字在台子上探过两次（`/tmp/probe_retry`，两条都 PASS）——
+从视图内调用一次就过；从 clish 顶层调用时第一次故意失败（等不到视图提示符，回来的提示符是
+`FDX-AMP>`），重试进视图后成功。dryrun 另外 16/16 通过。
+
+**顺带确认的一件事**：`resp_timeout` 是**空闲超时**（等不到下一段数据才算超时），不是整条
+命令的时限——`show calibration-status` 慢到 6 s 也不会超 2 s 的 timeout，只有设备**完全静默**
+才会触发。所以那次 15 s 超时真的是设备不吭声，不是「命令慢」。记到 `IT_CONVENTIONS.md` 了。
+
 ## 2026-12-07 CUST_FACING 按新模板重编号（CF-005 补齐，旧 CF-054 拆成 CF-053 / CF-054）
 
 新模板 `Viper_LE-CAMP-00.04.008_IT_20261204.xlsx`（和 `Viper_LE-CAMP-00.04.707_IT_20261203.xlsx`
@@ -315,9 +404,9 @@ default=`/card0/amp/ampapp_data.json.default`）。
 | ID | 模块 | 脚本 | 用例 | 状态 |
 | --- | --- | --- | --- | --- |
 | ALN-001 | Alignment \| Sercomm CLI Calibration | `IT/ALIGNMENT/ALN-001/#ALN-001.robot` | 3 | 已复核（3/3 通过；断言原来太松，是假通过，已收紧） |
-| ALN-002 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-002/#ALN-002.robot` | 12 | 历史 .233 运行报告 12/12；断言修改后待完整复测 |
-| ALN-003 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-003/#ALN-003.robot` | 12 | 历史运行报告 12/12；断言修改后待完整复测 |
-| ALN-004 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-004/#ALN-004.robot` | 16 | 历史运行有假通过；修复后 profile、RLSP、spectrum 定向实机通过，待完整复测 |
+| ALN-002 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-002/#ALN-002.robot` | 14 | 2026-12-08 按模板补上 preconditions（factory reset + 等 PAB）；ds-profile 改成模板 Procedure 的 110000000~1216000000 / 31.8~45.0；dryrun 14/14，待实机复测 |
+| ALN-003 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-003/#ALN-003.robot` | 14 | 2026-12-08 补上「等 PAB」precondition；ds-profile 改成模板 Procedure 的 110000000~1216000000 / 31.8~45.0；dryrun 14/14，待实机复测 |
+| ALN-004 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-004/#ALN-004.robot` | 18 | 2026-12-08 整轮 16/16 通过（`result/aln004_20261208_111136`）；之后按模板补上 preconditions（2 条）并把 ds-profile 改成 Procedure 的 110000000~1216000000 / 32.0~53.0，dryrun 18/18，待实机复测 |
 | ALN-007 | Alignment \| Legacy US Calibration Error Factory Compensation | `IT/ALIGNMENT/ALN-007/#ALN-007.robot` | 6 | 全项跳过：标定后需人工测量 RLSP，脚本尚不支持暂停等待；历史前 4 项实机通过 |
 | ALN-008 | Alignment \| CLISH Calibration Modes | `IT/ALIGNMENT/ALN-008/#ALN-008.robot` | 4 | **已复核（.233 上 4/4 通过；断言原来太松，已收紧）** |
 | ALN-009 | Alignment \| GNMI Alignment (DS1 / DS2 / DS3 / US) | `IT/ALIGNMENT/ALN-009/#ALN-009.robot` | 1 | 已复核（.233 上 1/1 通过；失败分支未实测） |
@@ -327,8 +416,8 @@ default=`/card0/amp/ampapp_data.json.default`）。
 | ALN-013 | Alignment \| GNMI Alignment (DS1 / DS2 / DS3 / US) | `IT/ALIGNMENT/ALN-013/#ALN-013.robot` | 2 | 已复核（.233 上 2/2 通过；16 条 GET） |
 | ALN-014 | Alignment \| GRPC Calibration Service | `IT/ALIGNMENT/ALN-014/#ALN-014.robot` | 4 | 已复核（.233 当前脚本完整运行 4/4 通过；人工调整和失败分支未实测） |
 | ALN-015 | Alignment \| Calibration Control Flags | `IT/ALIGNMENT/ALN-015/#ALN-015.robot` | 4 | 已复核（按用户确认的 sc_cli 命令与 SET/GET 范围，.233 上 4/4 通过） |
-| ALN-005 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-005/#ALN-005.robot` | 17 | 历史运行有假通过；修复后 profile、RLSP、spectrum 定向实机通过，待完整复测 |
-| ALN-006 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-006/#ALN-006.robot` | 17 | 历史运行有假通过；修复后 profile、RLSP、spectrum 定向实机通过，待完整复测 |
+| ALN-005 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-005/#ALN-005.robot` | 19 | 2026-12-08 补上 preconditions（factory reset + 等 PAB）；ds-profile 改成 Procedure 的 110000000~1096000000 / 36.0~46.4；上轮 -2 挂在 south commit 180 s 超时（配置其实生效），dryrun 19/19，待实机复测 |
+| ALN-006 | Alignment \| FDX & Non-FDX Alignment | `IT/ALIGNMENT/ALN-006/#ALN-006.robot` | 19 | 2026-12-08 补上 preconditions（factory reset + 等 PAB）；ds-profile 改成 Procedure 的 110000000~1096000000 / 31.8~46.4；dryrun 19/19，待实机复测 |
 
 ### ASC（39 项，36 项有脚本）
 
@@ -2524,6 +2613,28 @@ earlier run`），复现不了。**当成台子的环境问题**，脚本这边�
 - `run_it.sh` 跑之前先 ping DUT，不在就等 5 分钟，还不在就**直接退出**，
   而不是把一整轮打成红
 
+#### 2026-12-08 整轮重测 16/16，两条读命令改成带重试
+
+2026-12-07 的全表 campaign 里 -15/-16 挂在「第二遍校准之后 DUT 静默约 30 s」（详见本文件
+开头 2026-12-08 那一节），2026-12-08 单独重跑 **16/16 通过**
+（`result/aln004_20261208_111136`，936 s）。同一位置 `show calibration-status` 6.0 s 返回、
+四个 stage 全 ALIGNED，`get_calib_req_config_flag` 0.04 s 返回 `flag: false`。
+
+代码上是两条读命令加了 `Wait Until Keyword Succeeds` 重试：
+
+```
+${cal_status}=    IT COMMON - Clish View Command With Retry    configure calibration    calibration    show calibration-status
+${before}=    Wait Until Keyword Succeeds    3x    10 s    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
+```
+
+`Clish View Command With Retry` 是这轮新加的关键字：视图里的命令超时后会话会被重建到
+clish 顶层，重试必须先 `configure <view>` 再发命令，不能只重发。ALN-002/003/005/006 的
+「清校准标志」用的是同一个 `_clear_calib_flag_case`，所以一起变了；写操作不重试。
+新关键字在台子上探过两次（`/tmp/probe_retry`），视图内调用一次就过、顶层调用时第一次
+失败后重试成功。
+
+另外确认了 `resp_timeout` 是**空闲超时**而不是整条命令的时限（`show calibration-status`
+6 s 的输出也不会超 2 s 的 timeout），只有设备完全静默才触发——写进 `IT_CONVENTIONS.md` 了。
 
 ### ALN-005 / ALN-006 — ALIGNMENT | Partial FDX（无 / 有 Dummy DS Energy）
 

@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Non FDX alignment, Legacy Mid-Split
 Documentation    ALIGNMENT | FDX & Non-FDX Alignment
-...              Set the ds-profile, the us-profile and the spectrum allocation to Non-FDX (Legacy Mid-Split), run the PAB FreeRun and the Non-FDX alignment flow DS1 -> DS2 -> DS3 -> US (User Guide 5.2, 7.1, 7.2.1). The suite starts by restoring the factory configuration, which reboots the DUT; the DUT is rebooted again between the configuration and the PAB, which is a step of the bench procedure.
+...              Set the ds-profile, the us-profile and the spectrum allocation to Non-FDX (Legacy Mid-Split), run the PAB FreeRun and the Non-FDX alignment flow DS1 -> DS2 -> DS3 -> US (User Guide 5.2, 7.1, 7.2.1). The suite starts by restoring the factory configuration and waits for the PAB round that the reboot starts, which are the preconditions of the template; the DUT is rebooted again between the configuration and the PAB, which is a step of the bench procedure.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -31,7 +31,24 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
 
-[ALN-003-2]Configure the north port ds-profile
+[ALN-003-2]Wait for the PAB to finish after the reboot
+    [Documentation]
+    ...              Step 1. Read the PAB status
+    ...              Step 2. Wait until Running Status = DONE and Current Stage = IDLE
+    [Tags]    CLI    BENCH
+    VAR    ${sc_log}    ${case_name}-pab_after_reboot.log    scope=TEST
+    IF    $ALN_LINEUP_FAILED
+        Skip    A preceding lineup configuration failed; dependent steps must not run.
+    END
+    Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
+    ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
+    Log    ${status}
+    ${fields}=    Create List    Running Status=DONE    Current Stage=IDLE
+    ${done}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=1800    interval=10
+    Log    ${done}
+    Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
+
+[ALN-003-3]Configure the north port ds-profile
     [Documentation]
     ...              Step 1. Enter the ds-profile view of the north port
     ...              Step 2. Set the name and the frequency / power range
@@ -45,9 +62,9 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
     ${enter}=    IT COMMON - Clish Enter View    configure ds-profile north    ds-profile-north
     ${name}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    name profile-3
-    ${start_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    start-freq 120000000
+    ${start_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    start-freq 110000000
     ${start_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    start-power 31.8
-    ${end_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    end-freq 1002000000
+    ${end_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    end-freq 1216000000
     ${end_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    end-power 45.0
     ${step}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    step-down 0 start-freq 1002000000
     ${size}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    step-down 0 size-db 0.0
@@ -58,15 +75,15 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${exit}=    IT COMMON - Clish Exit View    ds-profile-north
     ${actual_name}=    IT COMMON - Get Clish Field    ${after}    name
     Should Be Equal    ${actual_name}    profile-3
-    IT COMMON - Clish Number Should Equal    ${after}    start-freq    120000000
+    IT COMMON - Clish Number Should Equal    ${after}    start-freq    110000000
     IT COMMON - Clish Number Should Equal    ${after}    start-power    31.8
-    IT COMMON - Clish Number Should Equal    ${after}    end-freq    1002000000
+    IT COMMON - Clish Number Should Equal    ${after}    end-freq    1216000000
     IT COMMON - Clish Number Should Equal    ${after}    end-power    45.0
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 start-freq    1002000000
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 size-db    0
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
 
-[ALN-003-3]Configure the south port ds-profile
+[ALN-003-4]Configure the south port ds-profile
     [Documentation]
     ...              Step 1. Enter the ds-profile view of the south port
     ...              Step 2. Set the name and the frequency / power range
@@ -80,9 +97,9 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
     ${enter}=    IT COMMON - Clish Enter View    configure ds-profile south    ds-profile-south
     ${name}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    name profile-3
-    ${start_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    start-freq 120000000
+    ${start_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    start-freq 110000000
     ${start_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    start-power 31.8
-    ${end_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    end-freq 1002000000
+    ${end_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    end-freq 1216000000
     ${end_power}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    end-power 45.0
     ${step}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    step-down 0 start-freq 1002000000
     ${size}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    step-down 0 size-db 0.0
@@ -93,15 +110,15 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${exit}=    IT COMMON - Clish Exit View    ds-profile-south
     ${actual_name}=    IT COMMON - Get Clish Field    ${after}    name
     Should Be Equal    ${actual_name}    profile-3
-    IT COMMON - Clish Number Should Equal    ${after}    start-freq    120000000
+    IT COMMON - Clish Number Should Equal    ${after}    start-freq    110000000
     IT COMMON - Clish Number Should Equal    ${after}    start-power    31.8
-    IT COMMON - Clish Number Should Equal    ${after}    end-freq    1002000000
+    IT COMMON - Clish Number Should Equal    ${after}    end-freq    1216000000
     IT COMMON - Clish Number Should Equal    ${after}    end-power    45.0
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 start-freq    1002000000
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 size-db    0
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
 
-[ALN-003-4]Set the legacy RLSP of both ports
+[ALN-003-5]Set the legacy RLSP of both ports
     [Documentation]
     ...              Step 1. Read the legacy RLSP of both ports
     ...              Step 2. Set both to 8 dBmV
@@ -123,7 +140,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     Should Contain    ${south}    South Port rlsp: 8.000000 dBmv
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
 
-[ALN-003-5]Apply the Legacy Mid-Split spectrum allocation
+[ALN-003-6]Apply the Legacy Mid-Split spectrum allocation
     [Documentation]
     ...              Step 1. Enter the spectrum view
     ...              Step 2. Set the downstream and the legacy upstream range
@@ -139,6 +156,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
+    Set Suite Variable    ${ALN_LINEUP_FAILED}    ${TRUE}
     ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
     ${ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq 108000000
     ${ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq 1218000000
@@ -166,8 +184,9 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     Should Contain    ${cli}    dsBeginHz: 108000000
     Should Contain    ${cli}    dsEndHz: 1218000000
     Should Contain    ${cli}    usExtendedBeginHz: 0
+    Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
 
-[ALN-003-6]Set the configuration state to MID_SPLIT
+[ALN-003-7]Set the configuration state to MID_SPLIT
     [Documentation]
     ...              Step 1. Set the configuration state
     ...              Step 2. GET configuration-status over gNMI
@@ -190,7 +209,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${leaf}=    IT COMMON - Gnmi Get Leaf Value    ${leaf_response}    configuration-status/spectrum-state
     Should Be Equal    ${leaf}    ${state}
 
-[ALN-003-7]Reboot the DUT and wait for it to come back
+[ALN-003-8]Reboot the DUT and wait for it to come back
     [Documentation]
     ...              Step 1. Reboot the DUT with the reset command of the clish
     ...              Step 2. Wait until the DUT really rebooted, the boot id has to be different
@@ -202,7 +221,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     END
     ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
 
-[ALN-003-8]Check the spectrum state after the reboot
+[ALN-003-9]Check the spectrum state after the reboot
     [Documentation]
     ...              Step 1. GET configuration-status over gNMI
     ...              Step 2. The spectrum state has to be MID_SPLIT
@@ -221,7 +240,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${leaf}=    IT COMMON - Gnmi Get Leaf Value    ${leaf_response}    configuration-status/spectrum-state
     Should Be Equal    ${leaf}    ${state}
 
-[ALN-003-9]Run the PAB FreeRun round
+[ALN-003-10]Run the PAB FreeRun round
     [Documentation]
     ...              Step 1. Set the PAB configuration
     ...              Step 2. GET the configuration back
@@ -260,7 +279,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=1800    interval=10
     Log    ${ecm}
 
-[ALN-003-10]Allow the calibration to adjust the attenuations
+[ALN-003-11]Allow the calibration to adjust the attenuations
     [Documentation]
     ...              Step 1. Read the four calibration control flags
     ...              Step 2. Allow the NP DS calibration adjustment and the legacy vATT adjustment
@@ -284,7 +303,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${station}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode
     Should Contain    ${station}    with_cable_sim
 
-[ALN-003-11]Run the alignment stages ds1, ds2, ds3, us
+[ALN-003-12]Run the alignment stages ds1, ds2, ds3, us
     [Documentation]
     ...              Step 1. Enter the alignment view
     ...              Step 2. Run the stages in order: ds1, ds2, ds3, us
@@ -314,7 +333,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${exit}=    IT COMMON - Clish Exit View    alignment
     Log    ${action}
 
-[ALN-003-12]Adjust the JXP tilt and the US DAC
+[ALN-003-13]Adjust the JXP tilt and the US DAC
     [Documentation]
     ...              Step 1. Read the JXP tilt of the RF board
     ...              Step 2. Disable the US DAC so that it does not affect the FDX US path
@@ -333,7 +352,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${atten}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 5 31.5
     Log    ${atten}
 
-[ALN-003-13]Clear the calibration required flag
+[ALN-003-14]Clear the calibration required flag
     [Documentation]
     ...              Step 1. Read the calibration required flag
     ...              Step 2. Clear it
@@ -343,7 +362,7 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
-    ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
+    ${before}=    Wait Until Keyword Succeeds    3x    10 s    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
     ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_calib_req_config_flag false
     ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
     Log    ${after}
