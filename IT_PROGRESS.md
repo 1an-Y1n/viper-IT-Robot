@@ -382,7 +382,7 @@ default=`/card0/amp/ampapp_data.json.default`）。
 
 | ID | 模块 | 脚本 | 用例 | 状态 |
 | --- | --- | --- | --- | --- |
-| PAB-001 | PAB \| Sercomm CLI | `IT/PAB/PAB-001/#PAB-001.robot` | 3 | 已复核（3/3 通过；第 3 条依赖台子的 eCM 状态） |
+| PAB-001 | PAB \| Sercomm CLI | `IT/PAB/PAB-001/#PAB-001.robot` | 1 | 已复核；**2026-12-09 优化：3 条用例合并为 1 条**（配置预设+FreeRun+终态检查一体），删除重复的 eCM 轮询；实机 1/1 通过（约 55 s） |
 | PAB-002 | PAB \| GNMI Result (Container & Stage 1~7) | `IT/PAB/PAB-002/#PAB-002.robot` | 2 | 已复核（2/2 通过） |
 | PAB-003 | PAB \| GNMI Result (Container & Stage 1~7) | `IT/PAB/PAB-003/#PAB-003.robot` | 1 | 已复核（1/1 通过） |
 | PAB-004 | PAB \| GNMI Result (Container & Stage 1~7) | `IT/PAB/PAB-004/#PAB-004.robot` | 1 | 已复核（1/1 通过） |
@@ -837,6 +837,20 @@ TRACKING，并恢复原模式和日志级别。接口未实现，整项标记跳
 ## 逐项记录
 
 ### PAB-001 — PAB | Sercomm CLI
+
+**2026-12-09 优化：3 条用例合并为 1 条**（实机 1/1 通过，约 55 s）
+
+用户 review 时提出：用例 1（预设配置）和用例 2（触发 FreeRun 检查状态）合并成
+一个；合并后又把用例 3（eCM 验证）也并入。最终 `[PAB-001-1]` 一条完整流程：
+
+1. `sc_cli get_pab_config` 留底 → `set_pab_config 2 2.74 36.00 60 60 -21.78 6.00`
+   → 断言 Success → 读回逐字段比对 7 个值
+2. `pab_control stop` → `pab_control free_run` → 等管理路径恢复（600 s）
+3. 轮询 `get_pab_status` 直到 `FREERUN / Completed=Yes / IDLE`（300 s）
+   → 断言 6 个终态字段（含 `eCM online=Yes`）
+
+删掉的冗余：原用例 3 在合并后又重复轮询 `eCM online=Yes`（180 s）——终态断言
+已经检查过这个字段，是重复的，已删。Documentation 同步更新为 4 步。
 
 **目的与内容**
 

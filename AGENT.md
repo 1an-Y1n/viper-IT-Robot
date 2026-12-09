@@ -256,3 +256,65 @@ state, and a section per reviewed item that follows the shape of the review:
 Update it **in the same change** as the suite: the table row of the item, the
 section of the item, and — when something was found on the bench that the next
 agent has to know — the note at the top of the file.
+
+## 9. The review-and-optimize workflow (started 2026-12-09)
+
+This is the workflow for the **review and optimize** pass over the finished
+suites. It runs in addition to (not instead of) section 2: every item is still
+probed on the DUT, regenerated, and written down in `IT_PROGRESS.md`.
+
+**Scope and order.** The sheets are taken in this fixed order, one test item
+at a time:
+
+1. **PAB** (PAB-001 → PAB-016)
+2. **ALIGNMENT** (ALN-001 → ALN-015)
+3. **CUST_FACING** (CF-001 → CF-060)
+
+ASC is **not** in the scope of this pass.
+
+**One item at a time, user gated.** The agent reads the whole item (template
+row, suite, generator spec, DUT reference) and renders it on the progress
+page; **the user points out what to adjust, one item at a time, and the
+agent does not start the next item before the user says so.** The agent does
+not go looking for problems on its own — the review is driven by the user,
+item by item, in the order below.
+
+**The progress page.** Every test item is visualized on an HTTP page, one tab
+per test item:
+
+- The page is served from this repo (`review_dashboard/`); source of truth
+  is a JSON state file that the agent updates after every item.
+- Every tab shows the **test steps** and a **flow diagram** of that item,
+  written in plain natural language: which command runs, on which channel
+  (clish / linux shell / gNMI / gRPC), how long the wait is, what is
+  asserted.
+- **The page is a mapping of the suites, never a separate truth.** The page
+  data is regenerated from the suites (`review_dashboard/gen_data.py`), and
+  every displayed step exists in the suite it comes from. When a step is
+  redundant or wrong, the fix goes into the **suite** (or its generator
+  spec) first, and the page is regenerated — never the other way around.
+  The natural language rendering may summarize the Robot syntax, but it may
+  not invent, drop, or reorder a step that the suite actually performs.
+- **Every item runs on the bench from the page.** Each item tab has a
+  "实机运行" button that starts that one suite on the DUT in the background
+  (`review_dashboard/server.py` + `RunStateListener.py`). The running
+  progress is mapped **onto the natural language steps themselves**: each
+  step of a case lights up as it runs (PASS / FAIL / running), and under
+  every step the dashboard shows the command output, the elapsed time, and
+  the failure message with the expected vs the actual value. The listener
+  records the top level keywords of each test case, in order, and the page
+  matches them to the flow steps by keyword name. One suite runs at a time —
+  the bench DUT is shared.
+
+**How one item is adjusted.**
+
+1. Read the template row (`grep` in `../../Viper_LE-CAMP-00.04.008_IT_20261204.md`).
+2. Read the generated suite `IT/<SHEET>/<ID>/#<ID>.robot` and its spec in
+   `IT/_generator/sheet_*.py`.
+3. Apply the adjustment the user asked for (in the **spec**, never in the
+   generated file), regenerate the suite
+   (`python3 IT/_generator/build.py <SHEET>`), dryrun it.
+4. When the DUT is available: run the suite, record the result in
+   `IT_PROGRESS.md`.
+5. Update the progress page tab for the item, then report to the user and
+   wait for the go-ahead for the next item.

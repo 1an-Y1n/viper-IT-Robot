@@ -23,3 +23,4 @@ __pycache__/
 # into the repository.
 /images/*.img
 /images/*.md5
+review_dashboard/run_state.json

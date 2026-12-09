@@ -23,10 +23,13 @@ ${pab_rpd_threshold}    -21.78
 ${pab_outlier_threshold}    6.00
 
 *** Test Cases ***
-[PAB-001-1]Preset the PAB configuration
+[PAB-001-1]Preset the PAB configuration, trigger FreeRun and check the status
     [Documentation]
     ...              | > Step 1. GET and SET PAB CONFIG
     ...              | > Step 2. GET the configuration back and check it took
+    ...              | > Step 3. Stop PAB, then start it again in FreeRun
+    ...              | > Step 4. Wait until Running Status = DONE and Current Stage = IDLE,
+    ...              | >           then check the terminal state (incl. eCM online)
     [Tags]    PAB    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_sc_cli.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config    log_name=${sc_log}
@@ -55,14 +58,6 @@ ${pab_outlier_threshold}    6.00
     ${retry}=    IT COMMON - Cli Field Should Equal    ${after}    retry interval    ${pab_retry_interval} sec
     ${rpd}=    IT COMMON - Cli Field Should Equal    ${after}    RPD power threshold    ${pab_rpd_threshold} dBmV
     ${outlier}=    IT COMMON - Cli Field Should Equal    ${after}    outlier threshold    ${pab_outlier_threshold}
-
-[PAB-001-2]Trigger PAB FreeRun and check the status
-    [Documentation]
-    ...              | > Step 1. Stop PAB, then start it again in FreeRun
-    ...              | > Step 2. Wait until Running Status = DONE and Current Stage = IDLE
-    ...              | > Step 3. Verify the eCM is operational
-    [Tags]    PAB    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_sc_cli.log    scope=TEST
     ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop    log_name=${sc_log}
     Log    ${stop}
     Should Contain    ${stop}    Success
@@ -93,20 +88,6 @@ ${pab_outlier_threshold}    6.00
     ${mode}=    IT COMMON - Cli Field Should Equal    ${status}    Running Mode    FREERUN
     ${running}=    IT COMMON - Cli Field Should Equal    ${status}    Running Status    DONE
     ${stage}=    IT COMMON - Cli Field Should Equal    ${status}    Current Stage    IDLE
-
-[PAB-001-3]Verify the eCM is operational
-    [Documentation]
-    ...              | > Step 1. Read the PAB status from the linux shell
-    ...              | > Step 2. The eCM has to be reported online
-    [Tags]    PAB    CLI
-    VAR    ${sc_log}    ${case_name}-3_sc_cli.log    scope=TEST
-    # The eCM online field of the PAB status is the standard of the bench:
-    # the eCM status of the amphal service has proven unreliable on this
-    # firmware (it keeps reporting RangeStart while the PAB reports the eCM
-    # online), so the field is waited for instead of the amphal status.
-    ${ecm_fields}=    Create List    eCM online=Yes
-    ${out}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=180    interval=10
-    Log    ${out}
 
 *** Keywords ***
 Suite Initialization
