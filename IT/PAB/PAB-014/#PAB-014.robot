@@ -20,11 +20,22 @@ ${get_method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     ...              Step 1. Start a round, so that the STOP has something to stop
     ...              Step 2. Call SetPabCommand with STOP
     ...              Step 3. Check that the call succeeded
-    [Tags]    GRPC    WRITE
+    ...              Step 4. Wait until the PAB shows that the command took
+    ...              Step 5. Check the running mode of the gRPC answer
+    ...              Step 6. Cross check the running mode with sc_cli get_pab_status
+    ...              Step 7. The template expects the stage to be STAGE1 right after the
+    ...                      command, but the stage walks on by itself, so the stage is
+    ...                      not pinned to one value here
+    ...              Step 8. GET the PAB status
+    ...              Step 9. The stage has to be IDLE and the procedure has to be
+    ...                      at rest
+    [Tags]    GRPC    WRITE    CLI
     VAR    ${sc_log}    ${case_name}-1_grpc.log    scope=TEST
     VAR    ${payload}    {"pabCommand": {"currentCommand": "STOP"}}
     VAR    ${stop_payload}    {"pabCommand": {"currentCommand": "STOP"}}
     VAR    ${start_payload}    {"pabCommand": {"currentCommand": "START"}}
+    VAR    ${mode_suffix}    STOP
+    VAR    ${cli_mode_suffix}    STOP
     ${start}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}    ${start_payload}
     IT COMMON - Grpc Should Succeed    ${start}
     ${running}=    IT COMMON - Wait For Dut Cli Field Different    sc_cli get_pab_status    Current Stage    IDLE    timeout=60    interval=1
@@ -33,19 +44,6 @@ ${get_method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     ${success}=    IT COMMON - Grpc Get Field    ${response}    success
     ${status}=    IT COMMON - Grpc Get Field    ${success}    status
     Should Be Equal    ${status}    SUCCESS
-
-[PAB-014-2]Check the PAB status after the STOP command
-    [Documentation]
-    ...              Step 1. Wait until the PAB shows that the command took
-    ...              Step 2. Check the running mode of the gRPC answer
-    ...              Step 3. Cross check the running mode with sc_cli get_pab_status
-    ...              Step 4. The template expects the stage to be STAGE1 right after the
-    ...                      command, but the stage walks on by itself, so the stage is
-    ...                      not pinned to one value here
-    [Tags]    GRPC    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_grpc_cli.log    scope=TEST
-    VAR    ${mode_suffix}    STOP
-    VAR    ${cli_mode_suffix}    STOP
     ${cli}=    IT COMMON - Wait For Dut Cli Field    sc_cli get_pab_status    Running Mode    ${cli_mode_suffix}    timeout=120    interval=1
     ${cli_mode}=    IT COMMON - Get Cli Field    ${cli}    Running Mode
     Should Be Equal    ${cli_mode}    ${cli_mode_suffix}
@@ -56,14 +54,6 @@ ${get_method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
     ${mode}=    IT COMMON - Grpc Get Field    ${status}    runningMode
     Should Be Equal    ${mode}    ALIGN_PAB_MODE_${mode_suffix}
-
-[PAB-014-3]Check that the PAB is at rest
-    [Documentation]
-    ...              Step 1. GET the PAB status
-    ...              Step 2. The stage has to be IDLE and the procedure has to be
-    ...                      at rest
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-3_cli.log    scope=TEST
     ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
     ${stage}=    IT COMMON - Get Cli Field    ${status}    Current Stage
     Should Be Equal    ${stage}    IDLE

@@ -17,9 +17,52 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Documentation]
     ...              Step 1. GET every container of the User Guide
     ...              Step 2. Every container has to hold the leaves of its table
+    ...              Step 3. GET north-port-status
+    ...              Step 4. The leaves have to hold the values the User Guide
+    ...                      describes: a boolean, a level, a count or a hash
+    ...              Step 5. GET south-port-status
+    ...              Step 6. The leaves have to hold the values the User Guide
+    ...                      describes
+    ...              Step 7. GET north-port-monitor-status
+    ...              Step 8. The leaves have to hold the values the User Guide
+    ...                      describes
+    ...              Step 9. GET system-status
+    ...              Step 10. The crash status has to hold a boolean
+    ...              Step 11. The reboot info has to hold the reason of the last
+    ...                      reboot and its code
+    ...              Step 12. GET fallback-status
+    ...              Step 13. The fallback has to be a boolean and the description
+    ...                      a text
+    ...              Step 14. GET ds-monitor-data
+    ...              Step 15. The counts have to be counts and the state of the loop
+    ...                      the name of a state
+    ...              Step 16. Every stage of the monitor has to hold its four leaves
+    ...              Step 17. GET segment-allocation
+    ...              Step 18. The counts have to be counts and the number of the
+    ...                      segments has to be the count of the segments
+    ...              Step 19. Every segment has to hold a range and every channel of
+    ...                      it a range of its own
+    ...              Step 20. GET extended-upstream-spectrum-status
+    ...              Step 21. Every subband has to hold the state of the echo
+    ...                      cancellation, the number of the toggles and the
+    ...                      parameters of it
+    ...              Step 22. GET ec-measurement[measurement-type=*][subband-id=*]
+    ...              Step 23. Every measurement has to hold the type of it, the
+    ...                      subband it belongs to, the frequency it starts at and
+    ...                      its data
+    ...              
+    ...              The name of the leaf that carries the start frequency is
+    ...              measurement-start_frequency-hz on the DUT, while the User
+    ...              Guide writes it with a blank in front of the frequency.
+    ...              Step 24. GET configuration-status/spectrum-state
+    ...              Step 25. The value has to be one of the four known states
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_leaves.log    scope=TEST
     VAR    @{containers}    north-port-status    south-port-status    north-port-monitor-status    system-status    ds-monitor-data    fallback-status    segment-allocation    extended-upstream-spectrum-status    configuration-status
+    VAR    @{counts}    bad-sample-count    failed-adjustment-count    non-quiet-data-count    quiet-data-count
+    VAR    @{stage_leaves}    failed-count    last-failure-timestamp    last-stage-status    stage
+    VAR    @{types}    FREQ_DOMAIN_COEF    TIME_DOMAIN_COEF    CANCELLATION_DEPTH    ECHO_POWER_FREQ    RESIDUAL_ECHO_POWER_FREQ    DS_POWER_FREQ    US_POWER_FREQ
+    VAR    @{states}    MID_SPLIT    FDX_PENDING    FDX_COARSE    FDX_FINE
     FOR    ${path}    IN    @{containers}
         ${response}=    IT COMMON - Gnmi Get And Return    ${path}
         ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
@@ -35,14 +78,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${nested_value_1}=    IT COMMON - Gnmi Get Leaf Value    ${nested_response_1}    system-status
     ${nested_1}=    IT COMMON - Get Dict Field    ${nested_value_1}    system-reboot-info
     IT COMMON - Gnmi Leaves Should Exist    ${nested_1}    ${{['last-reboot-reason', 'reason-code']}}
-
-[CF-052-2]Check the fields of the north-port-status
-    [Documentation]
-    ...              Step 1. GET north-port-status
-    ...              Step 2. The leaves have to hold the values the User Guide
-    ...                      describes: a boolean, a level, a count or a hash
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-2_north-port-status.log    scope=TEST
     ${response}=    IT COMMON - Gnmi Get And Return    north-port-status
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    north-port-status
     ${np_enabled}=    IT COMMON - Get Dict Field    ${value}    enabled
@@ -69,14 +104,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${np_upstream_pre_equalizer_coefficients}=    IT COMMON - Get Dict Field    ${value}    upstream-pre-equalizer-coefficients
     ${np_upstream_pre_equalizer_coefficients_ok}=    Evaluate    isinstance($np_upstream_pre_equalizer_coefficients, str) and len($np_upstream_pre_equalizer_coefficients) > 0 and all(c in '0123456789abcdefABCDEF' for c in $np_upstream_pre_equalizer_coefficients)    modules=builtins
     Should Be True    ${np_upstream_pre_equalizer_coefficients_ok}    msg=The upstream-pre-equalizer-coefficients leaf of the north-port-status is ${np_upstream_pre_equalizer_coefficients}, it has to be the coefficients as a hex string.
-
-[CF-052-3]Check the fields of the south-port-status
-    [Documentation]
-    ...              Step 1. GET south-port-status
-    ...              Step 2. The leaves have to hold the values the User Guide
-    ...                      describes
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-3_south-port-status.log    scope=TEST
     ${response}=    IT COMMON - Gnmi Get And Return    south-port-status
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    south-port-status
     ${np_enabled}=    IT COMMON - Get Dict Field    ${value}    enabled
@@ -103,14 +130,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${np_downstream_shaping_filter_coefficients_sha256sum}=    IT COMMON - Get Dict Field    ${value}    downstream-shaping-filter-coefficients-sha256sum
     ${np_downstream_shaping_filter_coefficients_sha256sum_ok}=    Evaluate    isinstance($np_downstream_shaping_filter_coefficients_sha256sum, str) and len($np_downstream_shaping_filter_coefficients_sha256sum) == 64 and all(c in '0123456789abcdefABCDEF' for c in $np_downstream_shaping_filter_coefficients_sha256sum)    modules=builtins
     Should Be True    ${np_downstream_shaping_filter_coefficients_sha256sum_ok}    msg=The downstream-shaping-filter-coefficients-sha256sum leaf of the south-port-status is ${np_downstream_shaping_filter_coefficients_sha256sum}, it has to be the SHA256 sum of the coefficients.
-
-[CF-052-4]Check the fields of the north-port-monitor-status
-    [Documentation]
-    ...              Step 1. GET north-port-monitor-status
-    ...              Step 2. The leaves have to hold the values the User Guide
-    ...                      describes
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-4_north-port-monitor-status.log    scope=TEST
     ${response}=    IT COMMON - Gnmi Get And Return    north-port-monitor-status
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    north-port-monitor-status
     ${np_enabled}=    IT COMMON - Get Dict Field    ${value}    enabled
@@ -128,15 +147,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${np_rx_adc_clip_count}=    IT COMMON - Get Dict Field    ${value}    rx-adc-clip-count
     ${np_rx_adc_clip_count_ok}=    Evaluate    isinstance($np_rx_adc_clip_count, int) and not isinstance($np_rx_adc_clip_count, bool) and $np_rx_adc_clip_count >= 0    modules=builtins
     Should Be True    ${np_rx_adc_clip_count_ok}    msg=The rx-adc-clip-count leaf of the north-port-monitor-status is ${np_rx_adc_clip_count}, it has to be a count.
-
-[CF-052-5]Check the fields of the system status
-    [Documentation]
-    ...              Step 1. GET system-status
-    ...              Step 2. The crash status has to hold a boolean
-    ...              Step 3. The reboot info has to hold the reason of the last
-    ...                      reboot and its code
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-5_system_status.log    scope=TEST
     ${response}=    IT COMMON - Gnmi Get And Return    system-status
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    system-status
     Log    ${value}
@@ -151,14 +161,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${code}=    IT COMMON - Get Dict Field    ${reboot}    reason-code
     ${is_code}=    Evaluate    isinstance($code, int) and not isinstance($code, bool) and $code >= 0    modules=builtins
     Should Be True    ${is_code}    msg=The reason-code leaf of the system-status is ${code}, it has to be a count.
-
-[CF-052-6]Check the fields of the fallback status
-    [Documentation]
-    ...              Step 1. GET fallback-status
-    ...              Step 2. The fallback has to be a boolean and the description
-    ...                      a text
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-6_fallback.log    scope=TEST
     ${response}=    IT COMMON - Gnmi Get And Return    fallback-status
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    fallback-status
     Log    ${value}
@@ -168,17 +170,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${description}=    IT COMMON - Get Dict Field    ${value}    description
     ${is_text}=    Evaluate    isinstance($description, str) and len($description) > 0    modules=builtins
     Should Be True    ${is_text}    msg=The description leaf is ${description}, it has to be a text.
-
-[CF-052-7]Check the fields of the downstream monitor data
-    [Documentation]
-    ...              Step 1. GET ds-monitor-data
-    ...              Step 2. The counts have to be counts and the state of the loop
-    ...                      the name of a state
-    ...              Step 3. Every stage of the monitor has to hold its four leaves
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-7_ds_monitor.log    scope=TEST
-    VAR    @{counts}    bad-sample-count    failed-adjustment-count    non-quiet-data-count    quiet-data-count
-    VAR    @{stage_leaves}    failed-count    last-failure-timestamp    last-stage-status    stage
     ${response}=    IT COMMON - Gnmi Get And Return    ds-monitor-data
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ds-monitor-data
     Log    ${value}
@@ -195,16 +186,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     FOR    ${stage}    IN    @{stage_values}
         IT COMMON - Gnmi Leaves Should Exist    ${stage}    ${stage_leaves}
     END
-
-[CF-052-8]Check the fields of the segment allocation
-    [Documentation]
-    ...              Step 1. GET segment-allocation
-    ...              Step 2. The counts have to be counts and the number of the
-    ...                      segments has to be the count of the segments
-    ...              Step 3. Every segment has to hold a range and every channel of
-    ...                      it a range of its own
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-8_segment.log    scope=TEST
     ${response}=    IT COMMON - Gnmi Get And Return    segment-allocation
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    segment-allocation
     Log    ${value}
@@ -232,15 +213,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Should Be True    ${is_range}        msg=The channel runs from ${min} Hz to ${max} Hz, the range has to be a real one.
         END
     END
-
-[CF-052-9]Check the fields of the extended upstream spectrum status
-    [Documentation]
-    ...              Step 1. GET extended-upstream-spectrum-status
-    ...              Step 2. Every subband has to hold the state of the echo
-    ...                      cancellation, the number of the toggles and the
-    ...                      parameters of it
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-9_spectrum.log    scope=TEST
     ${response}=    IT COMMON - Gnmi Get And Return    extended-upstream-spectrum-status
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    extended-upstream-spectrum-status
     Log    ${value}
@@ -263,20 +235,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${is_parameters}=    Evaluate    isinstance($duration, int) and isinstance($period, int) and $duration >= 0 and $period >= 0    modules=builtins
         Should Be True    ${is_parameters}    msg=The ec-parameters leaf holds ${duration} usec and ${period} msec, both have to be times.
     END
-
-[CF-052-10]Check the fields of the echo cancellation measurement
-    [Documentation]
-    ...              Step 1. GET ec-measurement[measurement-type=*][subband-id=*]
-    ...              Step 2. Every measurement has to hold the type of it, the
-    ...                      subband it belongs to, the frequency it starts at and
-    ...                      its data
-    ...              
-    ...              The name of the leaf that carries the start frequency is
-    ...              measurement-start_frequency-hz on the DUT, while the User
-    ...              Guide writes it with a blank in front of the frequency.
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-10_measurement.log    scope=TEST
-    VAR    @{types}    FREQ_DOMAIN_COEF    TIME_DOMAIN_COEF    CANCELLATION_DEPTH    ECHO_POWER_FREQ    RESIDUAL_ECHO_POWER_FREQ    DS_POWER_FREQ    US_POWER_FREQ
     ${response}=    IT COMMON - Gnmi Get And Return    ec-measurement[measurement-type=*][subband-id=*]
     ${entries}=    IT COMMON - Gnmi Get All Values    ${response}
     Log    ${entries}
@@ -294,14 +252,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${is_data}=    Evaluate    isinstance($data, str)    modules=builtins
         Should Be True    ${is_data}    msg=The measurement-data leaf is ${data}, it has to be the data of the measurement.
     END
-
-[CF-052-11]Check the spectrum state of the configuration status
-    [Documentation]
-    ...              Step 1. GET configuration-status/spectrum-state
-    ...              Step 2. The value has to be one of the four known states
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-11_spectrum_state.log    scope=TEST
-    VAR    @{states}    MID_SPLIT    FDX_PENDING    FDX_COARSE    FDX_FINE
     ${response}=    IT COMMON - Gnmi Get And Return    configuration-status/spectrum-state
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    configuration-status/spectrum-state
     Log    ${value}

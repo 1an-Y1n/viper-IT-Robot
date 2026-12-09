@@ -14,6 +14,70 @@
 | 工作流 | `AGENT.md`（逐项复核的步骤、生成器怎么用、实机怎么探、不能做的事） |
 | 复核顺序 | 按模板 sheet 顺序：PAB → ALIGNMENT → ASC → CUST_FACING |
 
+## 2026-12-09 全部套件合并为「一项一用例」（PAB / ALIGNMENT / CUST_FACING）
+
+用户要求：所有测试脚本都只有一个用例。在生成器 `IT/_generator/writer.py`
+新增 `merge_suite_cases`，`build.py` 对 PAB / ALIGNMENT / CUST_FACING 三个
+sheet 的每个套件把多个用例合并成一个：
+
+- body 按顺序拼接；doc 步骤跨用例连续重新编号（Step 1..N）；tags 合并去重；
+  log 用第一个用例的（整个套件写同一个文件）；case 变量合并保留
+- 结果：PAB 16 项、ALIGNMENT 15 项、CF 61 项全部为 1 个用例（共 92）
+- ASC 保持原有的用例结构（不在 review 范围）
+- dryrun：IT 137 tests / 0 failed / 18 skipped（合并前 325）；实机验证
+  PAB-002（1 用例 18 步）、PAB-010（1 用例 18 步）均通过
+- 页面的用例数同步更新（gen_data 读取合并后的 spec）
+
+## 2026-12-08 CF-022 升级后不再和 old fw 对比；移植 708 的写入校验
+
+用户要求：CF-022 的断言改成「升级后不和 old fw 做对比」。已改（未提交）：
+
+- **删掉「不是旧版本」的断言**：`Should Not Contain    ${file}    SW_VERSION=${old_version}`
+  连同算 `old_version` 的那行、用例变量 `old_image` 一起去掉。升级前的镜像仍然读
+  `/sc_versions.txt` 记在日志里（`The version of the DUT before the upgrade: …`），
+  只是不再参与断言。`${FW_IMAGE_OLD}` 变量本身保留——`IT_Env.resource` 还要用它查
+  服务器上的两个镜像。
+- **升级后仍然查在测镜像**：`SW_VERSION=${version}` + `IMAGE_NAME=${new_image_name}`
+  （镜像名带 build 时间戳，比原来的 `IMAGE_NAME=Viper_LE-CAMP-${version}` 严：
+  同一个 release 的两个 build 也能区分）+ clish `show version` 里有 `${version}`。
+- **移植 708 分支的写入校验**（`0f37633`，用户确认）：`upgradefw` 包 TRY/EXCEPT
+  （timeout 1800 → 300），新增公共关键字 `IT COMMON - Wait For Software Upgrade Status`
+  轮询 gNMI `software-upgrade-status[file-name=…]` 直到 `is-next-active=true` +
+  `status=VALID`；原来「必须回 `Successfully upgraded the image`」的断言去掉
+  （708 上写完 flash 后 clish 会话不回来，`run_20261208_143156` 因此挂了 1897 s）。
+- 用例数不变（2）；dryrun 全树 331 tests / 0 failed（IT 326：303 passed + 23 skipped），
+  `robotcode analyze code` Errors: 0。**还没在实机上跑**。
+
+**为什么**：12-07 的两个 campaign 里 NEW / OLD 都是同一个 release 的两个 build
+（009：`…-20261207071037` ← `…-20261206222731`；708：`…-20261207071328` ←
+`…-20261206222431`），`SW_VERSION` 一样，「升级后不能带旧版本」这条断言永远不可能通过
+——`run_20261207_175553`（009）和 `run_20261207_180259`（708）的 CF-022-2 都是这么挂的。
+升级本身是成功的：日志里 `Successfully upgraded the image` → `reset` → boot id 变 →
+`/sc_versions.txt` 已经是 NEW build。
+
+## 2026-12-08 CF-001 开头先恢复出厂（sanity 的结果依赖 DUT 状态）
+
+用户要求：CF-001 在最开始执行恢复出厂命令。已改（未提交）：
+
+- `IT/_generator/sheet_cust_facing.py` 新增 `_factory_reset_case()`，放到 CF-001 的
+  `cases` 最前面；原来的 sanity 用例顺延成 `[CF-001-2]`。用例数 1 → 2，
+  日志 `CF-001-0_factory_reset.log` / `CF-001-1_sanity.log`。
+- 这一条和 CF-037 开头那条完全一致（同一套关键字，不重复造）：
+  读 boot id → `restore factory config`（`Run Keyword And Ignore Error`，命令的回包
+  会在断连时丢掉，所以不判它的输出）→ `Wait For Dut To Have Rebooted` 比 boot id
+  证明真的重启了 → `Wait For Dut To Come Back`（含等 gNMI 回来）。实测 CF-037 这条
+  在 708 设备上 5 分半回来（`run_20261207_180259` 20:16:52 → 20:22:27）。
+- **为什么**：sanity 读的是 DUT 的状态（gNMI 树），上一项留下的残留会让它报失败。
+  708 campaign `run_20261207_180259` 里 CF-001 就红了 2 项
+  （`test_RF_Components_GetSetGet`、`test_SpectrumAllocation_Get`）；
+  708 分支的记录也写了「校准失败残留会让 sanity 报 4 项失败，恢复出厂后全绿」。
+- 没有加 `bench=True`：CF-037 同样恢复出厂也不带 BENCH tag，保持一致，
+  `./run_it.sh -e BENCH` 不会因此把 CF-001 排除掉。
+- dryrun 通过（`IT_ENV IT/CUST_FACING/CF-001` 2/2）；**还没在实机上跑**。
+  恢复出厂后 sanity 用例第一步「等到没有 alignment 在跑」仍是 300 s 超时，
+  如果新出厂的机器跑一轮 PAB/alignment 超过 5 分钟，需要把这一步放宽
+  （或像 ALN-002~006 那样加一条等 PAB `DONE`/`IDLE` 的用例）。
+
 ## 2026-12-08 ALN-002/003/004/005/006 按模板补 preconditions、频点改回 Procedure 的值
 
 用户核对模板后提出两点，都改了：
@@ -771,7 +835,7 @@ TRACKING，并恢复原模式和日志级别。接口未实现，整项标记跳
 
 | ID | 模块 | 脚本 | 用例 | 状态 |
 | --- | --- | --- | --- | --- |
-| CF-001 | Sanity Check | `IT/CUST_FACING/CF-001/#CF-001.robot` | 1 | **2026-12-07 实测 1/1 通过**（`run_20261207_130311_CUST_FACING`：sanity `Total: 15; Run: 15; Passed: 15; Failed: 0`）。之前：2026-12-04 改用内置的 5 个修正脚本；retest4 的 0/1 是另一台板子（00.04.707，`/rf-components` 18 个顶层键） |
+| CF-001 | Sanity Check | `IT/CUST_FACING/CF-001/#CF-001.robot` | 2 | **2026-12-07 实测 1/1 通过**（`run_20261207_130311_CUST_FACING`：sanity `Total: 15; Run: 15; Passed: 15; Failed: 0`）。之前：2026-12-04 改用内置的 5 个修正脚本；retest4 的 0/1 是另一台板子（00.04.707，`/rf-components` 18 个顶层键）。**2026-12-08 开头加恢复出厂（`[CF-001-1]`，sanity 顺延为 `[CF-001-2]`），dryrun 过，未上实机** |
 | CF-002 | System & Basic Configuration | `IT/CUST_FACING/CF-002/#CF-002.robot` | 4 | 实测 4/4 通过（`run_20261130_165756`；修复 admin 账号 + cliwrapper HAL 进入） |
 | CF-003 | System & Basic Configuration | `IT/CUST_FACING/CF-003/#CF-003.robot` | 2 | **2026-12-07 按用户口径改判定，实测 2/2 通过**（`cf003_20261207_154809`）：这一项只比 version——RF board 一组（`rfboard_data.json` / `.default` / `sc_amp_cfg.json` 的 RFB_DFT 段，三者都是 8）、AMP 应用一组（`ampapp_data.json` / `ampapp_data.json.default`，两者都是 7）；字段名比对（原来的 CF-003-2、CF-003-3）删掉，`_field_names()` 一并删除。之前 3 个用例：1/3（`run_20261207_130311_CUST_FACING`，`.default` 缺 `comcast`、运行配置缺 `step_down_size_db`）、2/3（`run_20261130_164119`） |
 | CF-004 | System & Basic Configuration | `IT/CUST_FACING/CF-004/#CF-004.robot` | 2 | 实测 2/2 通过（`run_20261130_170726`；恢复出厂 + sc_nonvol，teardown 还原备份） |
@@ -792,7 +856,7 @@ TRACKING，并恢复原模式和日志级别。接口未实现，整项标记跳
 | CF-019 | Sercomm CLI | `IT/CUST_FACING/CF-019/#CF-019.robot` | 1 | 实测 1/1 通过（`run_20261130_cf020`；set 静默、读回为唯一证据） |
 | CF-020 | Sercomm CLI | `IT/CUST_FACING/CF-020/#CF-020.robot` | 2 | 实测 2/2 通过（`run_20261130_cf021`；mgmtip 字段校验 + static 用当前地址往返，FINALLY 恢复带网关） |
 | CF-021 | Sercomm CLI | `IT/CUST_FACING/CF-021/#CF-021.robot` | 2 | 实测 2/2 通过（`run_20261130_cf022`；清 calib flag 看 FSM enabled，日志等级/模式/flag 全恢复） |
-| CF-022 | Sercomm CLI | `IT/CUST_FACING/CF-022/#CF-022.robot` | 2 | **2026-12-07 按用户口径改完，实测 2/2 通过**（`cf022_20261207_164142`）：① 升级前的版本不再检查——原用例 2（读版本并要求 DUT 已在本次发布上）删掉，开局版本只在升级用例里记日志；升级后的版本照常检查（必须是 00.04.009、不能是 00.04.008）。② `upgradefw` 之后先等管理路径回来（这次 1 s），再带重试读 boot id（最多 5 次，失败时库会重建会话），这次一次就读到；`reset` 后 boot id 变了、升级后版本核对通过。00.04.008 上是 1/3（`run_20261207_130311_CUST_FACING`：用例 2 开局是上一版；用例 3 刷写成功但 ROOT 会话读 boot id 15 s 超时，在重启前中断）。之前 3/3（`run_20261130_cf023e`） |
+| CF-022 | Sercomm CLI | `IT/CUST_FACING/CF-022/#CF-022.robot` | 2 | **2026-12-07 按用户口径改完，实测 2/2 通过**（`cf022_20261207_164142`）：① 升级前的版本不再检查——原用例 2（读版本并要求 DUT 已在本次发布上）删掉，开局版本只在升级用例里记日志；升级后的版本照常检查（必须是 00.04.009、不能是 00.04.008）。② `upgradefw` 之后先等管理路径回来（这次 1 s），再带重试读 boot id（最多 5 次，失败时库会重建会话），这次一次就读到；`reset` 后 boot id 变了、升级后版本核对通过。00.04.008 上是 1/3（`run_20261207_130311_CUST_FACING`：用例 2 开局是上一版；用例 3 刷写成功但 ROOT 会话读 boot id 15 s 超时，在重启前中断）。之前 3/3（`run_20261130_cf023e`）。**2026-12-08 升级后不再和 old fw 对比（删掉 `Should Not Contain` 和 `old_image`），`IMAGE_NAME` 改成比完整镜像名；同时移植了 708 分支的写入校验（TRY/EXCEPT + `IT COMMON - Wait For Software Upgrade Status`）；dryrun 过，未上实机** |
 | CF-023 | DS Output Spectrum Before and After FW Upgrade | `IT/CUST_FACING/CF-023/#CF-023.robot` | 3 | **2026-12-07 实测 2/3、1 跳过**（`run_20261207_130311_CUST_FACING`；CF-023-1 抓到 00.04.008 的参考频谱；CF-023-2 跳过——那时镜像还没重启生效；**CF-023-3 的通过不算数**：比的是今天的 00.04.008 抓频和 12-04 留下的 00.04.707 抓频）。现在 DUT 在 00.04.009 上，再跑一次才是真正的升级前后比较。之前 3/3（`run_20261130_cf024d`/`cf024e`） |
 | CF-024 | DS Output Spectrum Before and After FW Upgrade | `IT/CUST_FACING/CF-024/#CF-024.robot` | 3 | **2026-12-07 实测 2/3、1 跳过**（`run_20261207_130311_CUST_FACING`；CF-024-1 跳过——DS Tracker 应用还在板上；CF-024-2 抓的是板上在跑的 00.04.008；CF-024-3 同样用了 12-04 的旧抓频作参照，通过不算数）。之前 3/3（`run_20261130_cf025`） |
 | CF-025 | LED Tests | `IT/CUST_FACING/CF-025/#CF-025.robot` | 1 | **2026-12-07 按用户要求改成没人按按钮就 skip，实测 SKIP**（`ics_20261207_165431`）：衰减表里没有任何一项带差值 → `Skip`（提示按按钮是台架步骤）；表里带差值时照常断言 8.00 dB（±0.05）。00.04.008 上是 0/1（`run_20261207_130311_CUST_FACING`：没有人按 ICS 按钮）。之前标记为跳过（需人工按键与目视观察） |

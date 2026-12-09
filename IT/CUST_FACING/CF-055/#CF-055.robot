@@ -21,7 +21,11 @@ ${disabled_payload}    {"mode": "DISABLED"}
     [Documentation]
     ...              Step 1. Call GetUsFdxDacPowerModeVolatile
     ...              Step 2. The answer has to report the current mode
-    [Tags]    GRPC
+    ...              Step 3. GET the mode that is in place now
+    ...              Step 4. SET the mode to ENABLED and GET it again
+    ...              Step 5. SET the mode to DISABLED and GET it again
+    ...              Step 6. Put the mode that was in place before back
+    [Tags]    GRPC    WRITE
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     Log    ${response}
@@ -29,15 +33,6 @@ ${disabled_payload}    {"mode": "DISABLED"}
     ${mode}=    Evaluate    $response.get('mode') or ($response.get('success') or {}).get('mode')    modules=builtins
     ${known}=    Evaluate    $mode is not None and (str($mode).endswith('ENABLED') or str($mode).endswith('DISABLED'))    modules=builtins
     Should Be True    ${known}    msg=The DAC power mode is "${mode}", expected ENABLED or DISABLED
-
-[CF-055-2]SET the DAC power mode over gRPC and put it back
-    [Documentation]
-    ...              Step 1. GET the mode that is in place now
-    ...              Step 2. SET the mode to ENABLED and GET it again
-    ...              Step 3. SET the mode to DISABLED and GET it again
-    ...              Step 4. Put the mode that was in place before back
-    [Tags]    GRPC    WRITE
-    VAR    ${sc_log}    ${case_name}-2_set.log    scope=TEST
     ${before}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     ${original}=    Evaluate    $before.get('mode') or ($before.get('success') or {}).get('mode')    modules=builtins
     Log    The DAC power mode before the case is ${original}

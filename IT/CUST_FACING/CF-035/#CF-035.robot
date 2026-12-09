@@ -18,10 +18,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 1. GET amp-identification
     ...              Step 2. The answer has to hold the identity of the device
     ...              Step 3. The device location has to hold its nine fields
-    [Tags]    GNMI
+    ...              Step 4. GET the nine fields of the device location
+    ...              Step 5. SET the description and the geo position
+    ...              Step 6. The answer has to carry the update of the location
+    ...              Step 7. GET the fields again and check that they carry the values that were written
+    ...              Step 8. The fields that are in place have to be legal values
+    ...              Step 9. Put the location of the unit back
+    [Tags]    GNMI    WRITE
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
     VAR    @{leaves}    capabilities    components    device-location    device-mac-address    hardware-version    model-number    serial-number    software-version    vendor-id    vendor-name
     VAR    @{geo_leaves}    direction    degrees    minutes    seconds
+    VAR    @{updates}    /amp-identification/device-location/description:::string:::"Location"    /amp-identification/device-location/geo/latitude/direction:::string:::NORTH    /amp-identification/device-location/geo/latitude/degrees:::uint:::37    /amp-identification/device-location/geo/latitude/minutes:::uint:::47    /amp-identification/device-location/geo/latitude/seconds:::uint:::30    /amp-identification/device-location/geo/longitude/direction:::string:::WEST    /amp-identification/device-location/geo/longitude/degrees:::uint:::122    /amp-identification/device-location/geo/longitude/minutes:::uint:::25    /amp-identification/device-location/geo/longitude/seconds:::uint:::10
+    VAR    @{lat_directions}    NORTH    SOUTH
+    VAR    @{lon_directions}    EAST    WEST
     ${response}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    amp-identification
     Log    ${value}
@@ -50,20 +59,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IT COMMON - Gnmi Leaves Should Exist    ${latitude}    ${geo_leaves}
     ${longitude}=    IT COMMON - Get Dict Field    ${geo}    longitude
     IT COMMON - Gnmi Leaves Should Exist    ${longitude}    ${geo_leaves}
-
-[CF-035-2]SET the nine fields of the amp-identification
-    [Documentation]
-    ...              Step 1. GET the nine fields of the device location
-    ...              Step 2. SET the description and the geo position
-    ...              Step 3. The answer has to carry the update of the location
-    ...              Step 4. GET the fields again and check that they carry the values that were written
-    ...              Step 5. The fields that are in place have to be legal values
-    ...              Step 6. Put the location of the unit back
-    [Tags]    GNMI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_set.log    scope=TEST
-    VAR    @{updates}    /amp-identification/device-location/description:::string:::"Location"    /amp-identification/device-location/geo/latitude/direction:::string:::NORTH    /amp-identification/device-location/geo/latitude/degrees:::uint:::37    /amp-identification/device-location/geo/latitude/minutes:::uint:::47    /amp-identification/device-location/geo/latitude/seconds:::uint:::30    /amp-identification/device-location/geo/longitude/direction:::string:::WEST    /amp-identification/device-location/geo/longitude/degrees:::uint:::122    /amp-identification/device-location/geo/longitude/minutes:::uint:::25    /amp-identification/device-location/geo/longitude/seconds:::uint:::10
-    VAR    @{lat_directions}    NORTH    SOUTH
-    VAR    @{lon_directions}    EAST    WEST
     ${before}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    amp-identification
     ${before_location}=    IT COMMON - Get Dict Field    ${before_value}    device-location

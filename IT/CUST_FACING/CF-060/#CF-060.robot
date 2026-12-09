@@ -18,6 +18,10 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 1. Read the registration status of the modem
     ...              Step 2. The modem has to be operational
     ...              Step 3. Check that the modem answers on its management address
+    ...              Step 4. Run the ssh command of the procedure from the DUT
+    ...              Step 5. The ssh server of the modem has to answer with a password prompt
+    ...              Step 6. The login itself needs the password of HttpPoD.exe, which is a step
+    ...                      of the bench
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_ecm.log    scope=TEST
     ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_snmp_cm_status
@@ -26,15 +30,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${ping}=    IT COMMON - Run Linux Command And Return    ping -c 2 -W 3 ${CM_SNMP_ADDRESS}    timeout=30
     Log    ${ping}
     Should Contain    ${ping}    0% packet loss    msg=The embedded cable modem does not answer on ${CM_SNMP_ADDRESS}:\n${ping}
-
-[CF-060-2]Check that the embedded cable modem asks for a password
-    [Documentation]
-    ...              Step 1. Run the ssh command of the procedure from the DUT
-    ...              Step 2. The ssh server of the modem has to answer with a password prompt
-    ...              Step 3. The login itself needs the password of HttpPoD.exe, which is a step
-    ...                      of the bench
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_ecm_ssh.log    scope=TEST
     ${ssh}=    IT COMMON - Run Linux Command And Return Marked    ssh -l '' -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=10 root@${CM_SNMP_ADDRESS} exit 2>&1    timeout=40
     Log    ${ssh}
     Should Contain    ${ssh}    Permission denied    msg=The ssh server of the embedded cable modem did not ask for a password:\n${ssh}

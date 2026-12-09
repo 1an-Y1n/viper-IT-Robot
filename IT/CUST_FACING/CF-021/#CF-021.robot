@@ -24,6 +24,9 @@ ${CF022_CALIB_FLAG}    ${NONE}
     ...              Step 5. Clear the calibration required flag, the ASC only runs without it
     ...              Step 6. The four state machines of the ASC have to report that they are enabled
     ...              Step 7. The log of the AGC has to show that its loop runs
+    ...              Step 8. Set the operation mode to Disable and read the configuration back
+    ...              Step 9. Try to start the AGC control, it has to be refused
+    ...              Step 10. Put the log level and the operation mode that were in place back
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_enable.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
@@ -75,16 +78,6 @@ ${CF022_CALIB_FLAG}    ${NONE}
             Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_cli set_calib_req_config_flag ${required}
         END
     END
-
-[CF-021-2]Disable the AGC and check that it is refused to start
-    [Documentation]
-    ...              Step 1. Set the operation mode to Disable and read the configuration back
-    ...              Step 2. Try to start the AGC control, it has to be refused
-    ...              Step 3. Put the log level and the operation mode that were in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_disable.log    scope=TEST
-    VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
-    VAR    &{mode_numbers}    Disable=0    FreeRun=1    Monitor=2
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${mode_number}=    Get From Dictionary    ${mode_numbers}    ${mode}

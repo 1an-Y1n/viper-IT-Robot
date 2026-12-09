@@ -28,6 +28,11 @@ SHEETS = [
     ("CUST_FACING", "sheet_cust_facing7"),
 ]
 
+# The sheets whose suites run as a single test case ("one item, one case").
+# The review pass of 2026-12-09 merged every case of these sheets into one;
+# ASC stays as it is.
+MERGE_SHEETS = ("PAB", "ALIGNMENT", "CUST_FACING")
+
 
 def main(argv):
     wanted = argv[1:] or [name for name, _ in SHEETS]
@@ -37,6 +42,8 @@ def main(argv):
             continue
         __import__(module)
     for spec in writer.SUITES:
+        if spec["sheet"] in MERGE_SHEETS:
+            spec = writer.merge_suite_cases(spec)
         folder = os.path.join(IT_ROOT, spec["sheet"])
         written.append(writer.write(folder, spec))
     for path in written:

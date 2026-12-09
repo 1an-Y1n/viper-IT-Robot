@@ -22,7 +22,9 @@ ${original_0}    ${EMPTY}
     ...              
     ...              The value that was in place is kept in the scope of the suite,
     ...              so the teardown can put it back.
-    [Tags]    GNMI    WRITE
+    ...              Step 4. Read the monitor input with sc_rfboard_cli
+    ...              Step 5. It has to be the downstream path that was set
+    [Tags]    GNMI    WRITE    CLI
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     ${before}=    IT COMMON - Gnmi Get And Return    /rf-components/north-port-switch-path
     ${original_0}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /rf-components/north-port-switch-path
@@ -40,13 +42,6 @@ ${original_0}    ${EMPTY}
     Should Contain    ${set_down}    rf-components/north-port-switch-path
     ${value_down}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/north-port-switch-path    ${{['NP_SWITCH_DOWNSTREAM']}}    timeout=60
     Log    The switch path reads ${value_down}
-
-[CF-049-2]Read the switch path back with the sc_rfboard_cli
-    [Documentation]
-    ...              Step 1. Read the monitor input with sc_rfboard_cli
-    ...              Step 2. It has to be the downstream path that was set
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_cli.log    scope=TEST
     IT COMMON - Dut Command Should Contain    sc_rfboard_cli get_np_monitor_input    downstream
 *** Keywords ***
 Suite Initialization

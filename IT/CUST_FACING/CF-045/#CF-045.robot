@@ -24,7 +24,13 @@ ${original_2}    ${EMPTY}
     ...              
     ...              The values that were in place are kept in the scope of the
     ...              suite, so the teardown can put them back.
-    [Tags]    GNMI    WRITE
+    ...              Step 4. Read the three PA biases with sc_rfboard_cli
+    ...              Step 5. Every config value has to be the value that was written
+    ...                      for that bias
+    ...              Step 6. Read the non-volatile file of the RF board
+    ...              Step 7. It has to carry the three PA bias values that were
+    ...                      written
+    [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     ${wildcard}=    IT COMMON - Gnmi Get And Return    /rf-components/pa-bias[port=*]
     Log    ${wildcard}
@@ -61,14 +67,6 @@ ${original_2}    ${EMPTY}
     Log    /rf-components/north-us-pa-bias reads ${value_1}
     ${value_2}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/south-ds-pa-bias    ${{[334.5, '334.5']}}    timeout=60
     Log    /rf-components/south-ds-pa-bias reads ${value_2}
-
-[CF-045-2]Read the PA biases back with the sc_rfboard_cli
-    [Documentation]
-    ...              Step 1. Read the three PA biases with sc_rfboard_cli
-    ...              Step 2. Every config value has to be the value that was written
-    ...                      for that bias
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_cli.log    scope=TEST
     ${cli_0}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 1
     Log    ${cli_0}
     ${lines_0}=    Evaluate    [l for l in $cli_0.splitlines() if 'DS_HYBRID_PA_BIAS' in l]    modules=builtins
@@ -114,14 +112,6 @@ ${original_2}    ${EMPTY}
     ${number_2}=    Evaluate    float($text_2.split()[0])    modules=builtins
     ${delta_2}=    Evaluate    abs($number_2 - 334.5)    modules=builtins
     Should Be True    ${delta_2} < 0.001    msg=The config value of DS_DRIVER_BIAS is ${number_2}, expected 334.5:\n${line_2}
-
-[CF-045-3]Read the PA biases back from the non-volatile file
-    [Documentation]
-    ...              Step 1. Read the non-volatile file of the RF board
-    ...              Step 2. It has to carry the three PA bias values that were
-    ...                      written
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-3_file.log    scope=TEST
     ${end}=    Evaluate    time.time() + 180    modules=time
     VAR    ${match}    ${FALSE}
     VAR    ${data}    ${EMPTY}

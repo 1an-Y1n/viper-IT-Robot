@@ -19,7 +19,23 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Show the rf-components
     ...              Step 3. Check that every component of the RF board is listed
     ...              Step 4. Leave the view
-    [Tags]    CLI
+    ...              Step 5. Read the PA currents of the RF board
+    ...              Step 6. Read the attenuations of the RF board
+    ...              Step 7. Read the tilts of the RF board
+    ...              Step 8. Read the values of the two components
+    ...              Step 9. Set the north-afe-atten and the ds-output-atten of the template
+    ...              Step 10. The answer of both sets has to show that the value was set, the template expects every set to succeed
+    ...              The firmware of this image answers Failed to get the active configuration of ..., so this case is red here
+    ...              Step 11. Put the two values back and check that they are the ones of before
+    ...              Step 12. Leave the view
+    ...              Step 13. Read the values of the nine components
+    ...              Step 14. Set every one of the nine components of the template
+    ...              Step 15. Read the rf-components back and check the values
+    ...              Step 16. Reboot the DUT and check the values in rfboard_data.json: the firmware writes the file late, it carries the values that were set only after a reboot
+    ...              Step 17. Put the values of the RF board back
+    ...              The show prints the attenuation values with two decimals (2.00), but the attenuation PTYPEs accept one decimal digit only, so the values are converted (2.0) before they are put back.
+    ...              Step 18. Leave the view
+    [Tags]    CLI    WRITE    FILE
     VAR    ${sc_log}    ${case_name}-1_show.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
     ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
@@ -41,14 +57,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${show}    pa-bias
     Should Contain    ${show}    us-fdx-input-attenuation-db
     ${exit}=    IT COMMON - Clish Exit View    rf-components
-
-[CF-015-2]Show the rf-components with the Sercomm CLI
-    [Documentation]
-    ...              Step 1. Read the PA currents of the RF board
-    ...              Step 2. Read the attenuations of the RF board
-    ...              Step 3. Read the tilts of the RF board
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_sc_rfboard.log    scope=TEST
     ${pa}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 0
     Log    ${pa}
     Should Contain    ${pa}    DS_HYBRID_PA_BIAS
@@ -66,17 +74,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${tilt}    SP_DS_1.2G_VEQ
     Should Contain    ${tilt}    US_FDX_OUT_VCEQ
     Should Contain    ${tilt}    NP_DS_VCEQ
-
-[CF-015-3]Set the north-afe-atten and the ds-output-atten of the template
-    [Documentation]
-    ...              Step 1. Read the values of the two components
-    ...              Step 2. Set the north-afe-atten and the ds-output-atten of the template
-    ...              Step 3. The answer of both sets has to show that the value was set, the template expects every set to succeed
-    ...              The firmware of this image answers Failed to get the active configuration of ..., so this case is red here
-    ...              Step 4. Put the two values back and check that they are the ones of before
-    ...              Step 5. Leave the view
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-3_set_refused.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
     ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
     Log    ${show}
@@ -112,18 +109,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Should Be True    ${ok_restored_out_atten}    msg=${restored_out_atten} is not ${orig_out_atten}
     END
     ${exit}=    IT COMMON - Clish Exit View    rf-components
-
-[CF-015-4]Set the nine rf-components of the template and read them back
-    [Documentation]
-    ...              Step 1. Read the values of the nine components
-    ...              Step 2. Set every one of the nine components of the template
-    ...              Step 3. Read the rf-components back and check the values
-    ...              Step 4. Reboot the DUT and check the values in rfboard_data.json: the firmware writes the file late, it carries the values that were set only after a reboot
-    ...              Step 5. Put the values of the RF board back
-    ...              The show prints the attenuation values with two decimals (2.00), but the attenuation PTYPEs accept one decimal digit only, so the values are converted (2.0) before they are put back.
-    ...              Step 6. Leave the view
-    [Tags]    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-4_set.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
     ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
     Log    ${show}

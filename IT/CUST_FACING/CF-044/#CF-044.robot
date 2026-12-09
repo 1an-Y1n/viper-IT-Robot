@@ -23,7 +23,14 @@ ${original_1}    ${EMPTY}
     ...              
     ...              The values that were in place are kept in the scope of the
     ...              suite, so the teardown can put them back.
-    [Tags]    GNMI    WRITE
+    ...              Step 4. Read the component with sc_rfboard_cli
+    ...              Step 5. The config value has to be the non-volatile value that
+    ...                      was written and the volatile value the volatile one
+    ...              Step 6. Read the non-volatile file of the RF board
+    ...              Step 7. It has to carry the non-volatile value that was written
+    ...              The file is written slowly by mechanism, so the case reboots
+    ...              the DUT before the file is read.
+    [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     ${wildcard}=    IT COMMON - Gnmi Get And Return    /rf-components/ds-output-eq-db
     Log    ${wildcard}
@@ -51,14 +58,6 @@ ${original_1}    ${EMPTY}
     ${value_0}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/ds-output-eq-db    ${{[19.0, '19.0']}}    timeout=60
     Log    /rf-components/ds-output-eq-db reads ${value_0}
     # /rf-components/ds-output-eq-volatile-db cannot be read back over gNMI on this firmware, the sc_rfboard_cli case verifies it
-
-[CF-044-2]Read the SP DS 1.2G VEQ back with the sc_rfboard_cli
-    [Documentation]
-    ...              Step 1. Read the component with sc_rfboard_cli
-    ...              Step 2. The config value has to be the non-volatile value that
-    ...                      was written and the volatile value the volatile one
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_cli.log    scope=TEST
     ${cli_0}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
     Log    ${cli_0}
     ${lines_0}=    Evaluate    [l for l in $cli_0.splitlines() if 'SP_DS_1.2G_VEQ' in l]    modules=builtins
@@ -89,15 +88,6 @@ ${original_1}    ${EMPTY}
     ${number_1}=    Evaluate    float($text_1.split()[0])    modules=builtins
     ${delta_1}=    Evaluate    abs($number_1 - 11.0)    modules=builtins
     Should Be True    ${delta_1} < 0.001    msg=The volatile value of SP_DS_1.2G_VEQ is ${number_1}, expected 11.0:\n${line_1}
-
-[CF-044-3]Read the SP DS 1.2G VEQ back from the non-volatile file
-    [Documentation]
-    ...              Step 1. Read the non-volatile file of the RF board
-    ...              Step 2. It has to carry the non-volatile value that was written
-    ...              The file is written slowly by mechanism, so the case reboots
-    ...              the DUT before the file is read.
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-3_file.log    scope=TEST
     ${boot_before}=    IT COMMON - Get DUT Boot ID
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset    timeout=30
     ${boot_after}=    IT COMMON - Wait For Dut To Have Rebooted    ${boot_before}    timeout=1200    interval=10

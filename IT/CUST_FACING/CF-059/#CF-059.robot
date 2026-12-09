@@ -26,6 +26,23 @@ ${displaced_hash}    ${NONE}
     ...              Step 4. The table has to hold the user
     ...              Step 5. Set the password of the user in the hashed form and read the table again
     ...              Step 6. Remove the user again
+    ...              Step 7. Create the user of the case again
+    ...              Step 8. Generate a key pair on the DUT
+    ...              Step 9. Import the public key for the user of the case
+    ...              Step 10. The key has to be shown for the user and in the list of all the users
+    ...              Step 11. Import a second key for the same user, which replaces the first one
+    ...              Step 12. Delete the key and read the answer of the DUT
+    ...              Step 13. Remove the user of the case again
+    ...              Step 14. Generate a host key pair
+    ...              Step 15. The host key has to be shown
+    ...              Step 16. Clear the host keys, so that the default keys of OpenSSH are back
+    ...              Step 17. The DUT has to report that there is no RSA host key any more
+    ...              Step 18. Create a user without a password
+    ...              Step 19. The table has to hold the user with an empty password
+    ...              Step 20. Import a public key without naming a user, so that it belongs to the current user
+    ...              Step 21. Put the key of the current user back
+    ...              Step 22. Remove the user without a password again
+    ...              Step 23. Read the live sessions
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_user.log    scope=TEST
     ${table}=    IT COMMON - Run Clish Command And Return    debug login show configured-users-db
@@ -62,18 +79,6 @@ ${displaced_hash}    ${NONE}
     Should Contain    ${remove}    deleted successfully
     ${table}=    IT COMMON - Run Clish Command And Return    debug login show configured-users-db
     Should Not Contain    ${table}    user=${user},
-
-[CF-059-2]Import a client public key for the user and delete it again
-    [Documentation]
-    ...              Step 1. Create the user of the case again
-    ...              Step 2. Generate a key pair on the DUT
-    ...              Step 3. Import the public key for the user of the case
-    ...              Step 4. The key has to be shown for the user and in the list of all the users
-    ...              Step 5. Import a second key for the same user, which replaces the first one
-    ...              Step 6. Delete the key and read the answer of the DUT
-    ...              Step 7. Remove the user of the case again
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_client_key.log    scope=TEST
     ${add}=    IT COMMON - Run Clish Command And Return    configure username ${user} password test123
     Log    ${add}
     Should Contain    ${add}    created successfully
@@ -114,15 +119,6 @@ ${displaced_hash}    ${NONE}
     ${remove}=    IT COMMON - Run Clish Command And Return    configure username ${user} no
     Log    ${remove}
     Should Contain    ${remove}    deleted successfully
-
-[CF-059-3]Generate the host key, show it and clear it again
-    [Documentation]
-    ...              Step 1. Generate a host key pair
-    ...              Step 2. The host key has to be shown
-    ...              Step 3. Clear the host keys, so that the default keys of OpenSSH are back
-    ...              Step 4. The DUT has to report that there is no RSA host key any more
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-3_host_key.log    scope=TEST
     ${generate}=    IT COMMON - Run Clish Command And Return    configure crypto key generate
     Log    ${generate}
     Should Contain    ${generate}    SSH host rsa key pair has been successfully generated.
@@ -136,17 +132,6 @@ ${displaced_hash}    ${NONE}
     ${after}=    IT COMMON - Run Clish Command And Return    show ssh host public-key
     Log    ${after}
     Should Contain    ${after}    No RSA host key found.
-
-[CF-059-4]Create a user without a password and import a key for the current user
-    [Documentation]
-    ...              Step 1. Create a user without a password
-    ...              Step 2. The table has to hold the user with an empty password
-    ...              Step 3. Import a public key without naming a user, so that it belongs to the current user
-    ...              Step 4. Put the key of the current user back
-    ...              Step 5. Remove the user without a password again
-    ...              Step 6. Read the live sessions
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-4_sessions.log    scope=TEST
     ${add}=    IT COMMON - Run Clish Command And Return    configure username ${user_without_password}
     Log    ${add}
     Should Contain    ${add}    created successfully

@@ -19,41 +19,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Restore the factory configuration; the DUT reboots itself
     ...              Step 3. Wait until the DUT really rebooted, the boot id has to be different
     ...              Step 4. Wait until the DUT answers again
+    ...              Step 5. Run sc_cli calib_nafe NAFE_BO1
+    ...              Step 6. Check that the calibration succeeded
+    ...              Step 7. Run sc_cli calib_nafe NAFE_BO2
+    ...              Step 8. Check that the calibration succeeded
+    ...              Step 9. Run sc_cli calib_nafe ALLNAFE
+    ...              Step 10. Check that the calibration succeeded
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-factory_reset.log    scope=TEST
     ${before}=    IT COMMON - Get DUT Boot ID
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
     ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
-
-[ALN-001-2]Calibrate the NAFE block 1
-    [Documentation]
-    ...              Step 1. Run sc_cli calib_nafe NAFE_BO1
-    ...              Step 2. Check that the calibration succeeded
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-nafe_bo1.log    scope=TEST
     ${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe NAFE_BO1    timeout=120
     Log    ${out}
     Should Contain    ${out}    calib_nafe success    msg=the calibration of the NAFE block 1 did not end with the success marker
     Should Not Contain    ${out}    failed    msg=the calibration of the NAFE block 1 reported a failure
-
-[ALN-001-3]Calibrate the NAFE block 2
-    [Documentation]
-    ...              Step 1. Run sc_cli calib_nafe NAFE_BO2
-    ...              Step 2. Check that the calibration succeeded
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-nafe_bo2.log    scope=TEST
     ${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe NAFE_BO2    timeout=120
     Log    ${out}
     Should Contain    ${out}    calib_nafe success    msg=the calibration of the NAFE block 2 did not end with the success marker
     Should Not Contain    ${out}    failed    msg=the calibration of the NAFE block 2 reported a failure
-
-[ALN-001-4]Calibrate both NAFE blocks
-    [Documentation]
-    ...              Step 1. Run sc_cli calib_nafe ALLNAFE
-    ...              Step 2. Check that the calibration succeeded
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-allnafe.log    scope=TEST
     ${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe ALLNAFE    timeout=120
     Log    ${out}
     Should Contain    ${out}    calib_nafe success    msg=the calibration of both NAFE blocks did not end with the success marker

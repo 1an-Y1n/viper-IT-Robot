@@ -17,9 +17,20 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Documentation]
     ...              Step 1. GET /rf-components
     ...              Step 2. The answer has to hold the components of the User Guide 9.2.1 table
-    [Tags]    GNMI
+    ...              Step 3. GET the five components of the User Guide 9.2.1 note
+    ...              Step 4. Every answer has to hold a value that is in the range of the guide
+    ...              Deviation: the us-fdx-input-attenuation-db is asked with its port,
+    ...              the path of the template answers NotFound on this firmware.
+    ...              Step 5. Enter the rf-components view
+    ...              Step 6. Show the rf-components
+    ...              Step 7. The answer has to name the components of the cross match table of the template
+    ...              Step 8. Leave the view
+    [Tags]    GNMI    CLI
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
     VAR    @{nodes}    ds-output-eq-db    ds-output-eq-volatile-db    ds-output-port-atten    ds-output-port-atten-volatile    legacy-us-input-atten    north-afe-attenuation-db    north-afe-equalization-db    north-port-switch-path    north-us-pa-bias    pa-bias    south-ds-pa-bias    us-fdx-attenuation-db    us-fdx-equalization-db    us-fdx-input-attenuation-db
+    VAR    @{paths}    /rf-components/north-afe-equalization-db[index=0]/equalization-db    /rf-components/north-afe-equalization-db[index=1]/equalization-db    /rf-components/us-fdx-input-attenuation-db[port=AMP_PORT_MAIN]    /rf-components/north-us-pa-bias    /rf-components/south-ds-pa-bias
+    VAR    @{components}    NP_DS_INVERSE_EQ    NP_DS_VCEQ    US_FDX_IN_ATT    US_FINAL_PA_BIAS    DS_DRIVER_BIAS
+    VAR    @{names}    ds-output-attenuation-db    ds-output-eq-db    ds-output-eq-volatile-db    fdx-ref-equalization-db    fdx-ref-attenuation-db    us-fdx-equalization-db    us-fdx-attenuation-db    north-afe-attenuation-db    north-port-switch-path    ds-output-port-atten    legacy-us-input-atten    pa-bias
     ${raw}=    IT COMMON - Gnmi Get Raw    /rf-components    timeout=60
     Log    ${raw}
     @{missing}=    Create List
@@ -32,17 +43,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IF    ${count} > 0
         Fail    The rf-components tree does not hold these components: ${missing}
     END
-
-[CF-041-2]GET the rf-components that have no table of their own
-    [Documentation]
-    ...              Step 1. GET the five components of the User Guide 9.2.1 note
-    ...              Step 2. Every answer has to hold a value that is in the range of the guide
-    ...              Deviation: the us-fdx-input-attenuation-db is asked with its port,
-    ...              the path of the template answers NotFound on this firmware.
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-2_uncovered.log    scope=TEST
-    VAR    @{paths}    /rf-components/north-afe-equalization-db[index=0]/equalization-db    /rf-components/north-afe-equalization-db[index=1]/equalization-db    /rf-components/us-fdx-input-attenuation-db[port=AMP_PORT_MAIN]    /rf-components/north-us-pa-bias    /rf-components/south-ds-pa-bias
-    VAR    @{components}    NP_DS_INVERSE_EQ    NP_DS_VCEQ    US_FDX_IN_ATT    US_FINAL_PA_BIAS    DS_DRIVER_BIAS
     ${not_found}=    IT COMMON - Gnmi Get Raw    /rf-components/us-fdx-input-attenuation-db
     Log    ${not_found}
     ${items}=    Evaluate    list(zip($paths, $components))    modules=builtins
@@ -56,16 +56,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${finite}=    Evaluate    math.isfinite($number)    modules=math
         Should Be True    ${finite}    msg=The ${component} did not return a number: ${value}
     END
-
-[CF-041-3]Show the rf-components through the clish
-    [Documentation]
-    ...              Step 1. Enter the rf-components view
-    ...              Step 2. Show the rf-components
-    ...              Step 3. The answer has to name the components of the cross match table of the template
-    ...              Step 4. Leave the view
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-3_clish.log    scope=TEST
-    VAR    @{names}    ds-output-attenuation-db    ds-output-eq-db    ds-output-eq-volatile-db    fdx-ref-equalization-db    fdx-ref-attenuation-db    us-fdx-equalization-db    us-fdx-attenuation-db    north-afe-attenuation-db    north-port-switch-path    ds-output-port-atten    legacy-us-input-atten    pa-bias
     ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
     ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
     Log    ${show}

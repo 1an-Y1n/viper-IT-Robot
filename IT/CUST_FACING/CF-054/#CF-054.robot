@@ -23,8 +23,17 @@ ${spectrum_before}    ${NONE}
     ...              Step 2. The answer has to hold the eCM registration and the two input powers
     ...              Step 3. Compare the eCM registration with the one of get_pab_status
     ...              Step 4. Compare the two input powers with the two north port gNMI readings
-    [Tags]    GRPC    CLI    GNMI
+    ...              Step 5. Read the spectrum allocation of the DUT
+    ...              Step 6. Call SetInitialConfiguration with the configuration of the template
+    ...              Step 7. The answer has to report a success
+    ...              Step 8. Put the spectrum allocation back when the call changed it
+    ...              Step 9. Call StartCalibration
+    ...              Step 10. The stream has to report the progress of the stages
+    ...              Step 11. Read the calibration status from the clish
+    ...              Step 12. The calibration has to end in a success
+    [Tags]    GRPC    CLI    GNMI    WRITE
     VAR    ${sc_log}    ${case_name}-1_pre_alignment.log    scope=TEST
+    VAR    ${payload}    {"spectrum": {"downstream_begin_hz": 108000000, "downstream_end_hz": 1218000000, "legacy_upstream_begin_hz": 5000000, "legacy_upstream_end_hz": 85000000, "extended_upstream_begin_hz": 108000000, "extended_upstream_end_hz": 684000000, "description": "Default_Genesis_DDD_1.2GHz_Test_by_User", "subband_modes": [3, 3, 3]}, "downstream_profile": [{"port_type": 1, "description": "North port downstream profile", "start_frequency_hz": 120000000, "end_frequency_hz": 1002000000, "start_downstream_psd_dbmv_per_6mhz": 36.8, "end_downstream_psd_dbmv_per_6mhz": 45.0}, {"port_type": 2, "description": "South port downstream profile", "start_frequency_hz": 120000000, "end_frequency_hz": 1002000000, "start_downstream_psd_dbmv_per_6mhz": 36.8, "end_downstream_psd_dbmv_per_6mhz": 45.0}], "upstream_profile": [{"port_type": 1, "target_receive_power_dbmv_per_6_4_mhz": 6.0}, {"port_type": 2, "target_receive_power_dbmv_per_6_4_mhz": 6.0}], "north_port_afe_backoff": 3.0, "north_port_target_tcp": 35.0, "north_port_is_threshold": 4.0}
     ${response}=    IT COMMON - Grpcurl And Return Json    ${hw_proto}    ${pre_method}
     IT COMMON - Grpc Should Succeed    ${response}
     ${registration}=    IT COMMON - Grpc Get Field    ${response}    ecmRegistration
@@ -46,16 +55,6 @@ ${spectrum_before}    ${NONE}
     ${gnmi_monitor}=    IT COMMON - Gnmi Get Leaf Value    ${monitor_status}    north-port-monitor-status/rx-adc-input-power-dbmv-tcp
     ${monitor_difference}=    Evaluate    abs(float($monitor) - float($gnmi_monitor))    modules=builtins
     Should Be True    ${monitor_difference} < 1.0    msg=The gRPC reports the monitor input power ${monitor} dBmV, the gNMI server reports ${gnmi_monitor} dBmV
-
-[CF-054-2]Set the initial configuration over gRPC
-    [Documentation]
-    ...              Step 1. Read the spectrum allocation of the DUT
-    ...              Step 2. Call SetInitialConfiguration with the configuration of the template
-    ...              Step 3. The answer has to report a success
-    ...              Step 4. Put the spectrum allocation back when the call changed it
-    [Tags]    GRPC    WRITE
-    VAR    ${sc_log}    ${case_name}-2_initial_configuration.log    scope=TEST
-    VAR    ${payload}    {"spectrum": {"downstream_begin_hz": 108000000, "downstream_end_hz": 1218000000, "legacy_upstream_begin_hz": 5000000, "legacy_upstream_end_hz": 85000000, "extended_upstream_begin_hz": 108000000, "extended_upstream_end_hz": 684000000, "description": "Default_Genesis_DDD_1.2GHz_Test_by_User", "subband_modes": [3, 3, 3]}, "downstream_profile": [{"port_type": 1, "description": "North port downstream profile", "start_frequency_hz": 120000000, "end_frequency_hz": 1002000000, "start_downstream_psd_dbmv_per_6mhz": 36.8, "end_downstream_psd_dbmv_per_6mhz": 45.0}, {"port_type": 2, "description": "South port downstream profile", "start_frequency_hz": 120000000, "end_frequency_hz": 1002000000, "start_downstream_psd_dbmv_per_6mhz": 36.8, "end_downstream_psd_dbmv_per_6mhz": 45.0}], "upstream_profile": [{"port_type": 1, "target_receive_power_dbmv_per_6_4_mhz": 6.0}, {"port_type": 2, "target_receive_power_dbmv_per_6_4_mhz": 6.0}], "north_port_afe_backoff": 3.0, "north_port_target_tcp": 35.0, "north_port_is_threshold": 4.0}
     ${spectrum_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_spectrum_allocation
     Log    ${spectrum_before}
     VAR    ${spectrum_before}    ${spectrum_before}    scope=SUITE
@@ -73,15 +72,6 @@ ${spectrum_before}    ${NONE}
         ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_spectrum_allocation ${name}
         Log    The spectrum allocation was put back: ${restore}
     END
-
-[CF-054-3]Start the calibration over gRPC
-    [Documentation]
-    ...              Step 1. Call StartCalibration
-    ...              Step 2. The stream has to report the progress of the stages
-    ...              Step 3. Read the calibration status from the clish
-    ...              Step 4. The calibration has to end in a success
-    [Tags]    GRPC    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-3_start_calibration.log    scope=TEST
     ${documents}=    IT COMMON - Grpcurl And Return Json List    ${hw_proto}    ${cal_method}    ${EMPTY}    timeout=600
     Log    ${documents}
     ${progress}=    Evaluate    [d['progress'] for d in $documents if isinstance(d, dict) and 'progress' in d]    modules=builtins

@@ -18,6 +18,10 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 1. Run show version
     ...              Step 2. Read the six fields of the device information
     ...              Step 3. Check that the firmware version is a version and that the number of components is a number
+    ...              Step 4. Run show version details
+    ...              Step 5. Check that the device information is in the answer as well
+    ...              Step 6. Check that every component of the device has a name, a model number and a serial number
+    ...              Step 7. Check that the applications and the libraries are listed
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_version.log    scope=TEST
     ${out}=    IT COMMON - Run Clish Command And Return    show version
@@ -37,15 +41,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be True    ${is_number}    msg=Number Of Components is ${components}, a number was expected.
     ${uptime}=    IT COMMON - Get Cli Field    ${out}    System Uptime
     Should Not Be Empty    ${uptime}
-
-[CF-007-2]Show the version of every AMP module
-    [Documentation]
-    ...              Step 1. Run show version details
-    ...              Step 2. Check that the device information is in the answer as well
-    ...              Step 3. Check that every component of the device has a name, a model number and a serial number
-    ...              Step 4. Check that the applications and the libraries are listed
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_version_details.log    scope=TEST
     ${out}=    IT COMMON - Run Clish Command And Return    show version details
     Log    ${out}
     Should Contain    ${out}    Device Details:

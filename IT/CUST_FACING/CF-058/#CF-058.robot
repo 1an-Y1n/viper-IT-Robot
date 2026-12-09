@@ -21,7 +21,12 @@ ${timeout_setting}    ${NONE}
     ...              Step 2. The answer has to report the two authentication settings
     ...              Step 3. Run debug ssh show idle-timeout
     ...              Step 4. The answer has to report the idle timeout
-    [Tags]    CLI    BENCH
+    ...              Step 5. Read the settings that are in place now
+    ...              Step 6. Enable the password authentication and read the settings again
+    ...              Step 7. Try to disable the password authentication and read the settings again
+    ...              Step 8. Enable the public key authentication and try to disable it again
+    ...              Step 9. Set the idle timeout to 60 s, read it back and set it back
+    [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_settings.log    scope=TEST
     ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths
     Log    ${auths}
@@ -34,16 +39,6 @@ ${timeout_setting}    ${NONE}
     ${value}=    IT COMMON - Get Cli Field    ${timeout}    SSH Idle Timeout
     ${in_range}=    Evaluate    $value.strip().lower() == 'unset' or (1 <= float($value.strip().rstrip('s')) <= 3600)    modules=builtins
     Should Be True    ${in_range}    msg=The idle timeout is "${value}", expected unset or a number of seconds between 1 and 3600
-
-[CF-058-2]Set the authentication settings and the idle timeout and put them back
-    [Documentation]
-    ...              Step 1. Read the settings that are in place now
-    ...              Step 2. Enable the password authentication and read the settings again
-    ...              Step 3. Try to disable the password authentication and read the settings again
-    ...              Step 4. Enable the public key authentication and try to disable it again
-    ...              Step 5. Set the idle timeout to 60 s, read it back and set it back
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_settings.log    scope=TEST
     ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths
     ${password_before}=    IT COMMON - Get Cli Field    ${auths}    Password Authentication
     ${key_before}=    IT COMMON - Get Cli Field    ${auths}    Public Key Authentication

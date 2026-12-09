@@ -18,26 +18,14 @@ ${upgrade_server}    ${FW_SERVER}
     [Documentation]
     ...              Step 1. GET software-upgrade
     ...              Step 2. The answer has to hold the four fields of the upgrade
-    [Tags]    GNMI    BENCH
-    VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
-    ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade
-    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    software-upgrade
-    Log    ${value}
-    IT COMMON - Gnmi Leaf Should Exist    ${value}    file-name
-    IT COMMON - Gnmi Leaf Should Exist    ${value}    mac-address
-    IT COMMON - Gnmi Leaf Should Exist    ${value}    server-address
-    IT COMMON - Gnmi Leaf Should Exist    ${value}    update-type
-
-[CF-050-2]SET the update type of the firmware upgrade
-    [Documentation]
-    ...              Step 1. Read the MAC address of the unit and the boot id
-    ...              Step 2. SET the mac address, the file name, the server address
+    ...              Step 3. Read the MAC address of the unit and the boot id
+    ...              Step 4. SET the mac address, the file name, the server address
     ...                      and the update type in one request
-    ...              Step 3. The answer has to report the UPDATE of the four paths
-    ...              Step 4. Read the update type back
-    ...              Step 5. Wait until the unit rebooted: the boot id has to be a
+    ...              Step 5. The answer has to report the UPDATE of the four paths
+    ...              Step 6. Read the update type back
+    ...              Step 7. Wait until the unit rebooted: the boot id has to be a
     ...                      different one
-    ...              Step 6. The unit has to run the version of the image and the image
+    ...              Step 8. The unit has to run the version of the image and the image
     ...                      has to be the active one of software-upgrade-status
     ...              
     ...              The AMP wants the whole request, so the update type is not sent
@@ -48,8 +36,40 @@ ${upgrade_server}    ${FW_SERVER}
     ...              unit (the template: Device upgraded and rebooted). The tree of
     ...              software-upgrade carries the defaults again after the reboot, so
     ...              the update type is read back before the unit goes down.
+    ...              Step 9. SET the update types of the User Guide 9.18.2 that do
+    ...                      not start the upgrade now
+    ...              Step 10. Every answer has to report the UPDATE of the four paths
+    ...                      and the update type has to be reflected by the tree
+    ...              Step 11. Wait until the upgrade activity of a type is over before
+    ...                      the next one is sent: a SET while a download is running is
+    ...                      refused with LoadMgrInitiateSSD Failed
+    ...              Step 12. The unit still has to run the image of the campaign
+    ...              
+    ...              The type is read back right after the SET: a type that reboots the
+    ...              unit leaves the defaults in the tree.
+    ...              
+    ...              A type that is not accepted, not reflected or whose activity does
+    ...              not settle is collected, and the case fails at the end with the
+    ...              list: the five types are all sent, whatever the one before them
+    ...              answered.
+    ...              
+    ...              UPDATE_ROLL_BACK is sent last: it may switch the unit to the other
+    ...              bank, and the four types before it then run on the firmware of the
+    ...              campaign.
+    ...              Step 13. GET software-upgrade-status[file-name=*]
+    ...              Step 14. Every entry has to hold the five leaves of the User
+    ...                      Guide 9.18.3
     [Tags]    GNMI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_set.log    scope=TEST
+    VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
+    VAR    @{types}    UPDATE_PUSH_ONLY    UPDATE_STAGE_ONLY    UPDATE_ACTIVATE    UPDATE_DEACTIVATE    UPDATE_ROLL_BACK
+    VAR    @{leaves}    file-name    mac-address    status    is-active    is-next-active
+    ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade
+    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    software-upgrade
+    Log    ${value}
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    file-name
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    mac-address
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    server-address
+    IT COMMON - Gnmi Leaf Should Exist    ${value}    update-type
     ${id}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification
     ${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address
@@ -80,32 +100,6 @@ ${upgrade_server}    ${FW_SERVER}
     ${active}=    IT COMMON - Gnmi Instances With    ${status}    is-active    ${True}
     ${active_names}=    Evaluate    [e.get('file-name') for e in $active]    modules=builtins
     Should Contain    ${active_names}    ${upgrade_image}    msg=The image ${upgrade_image} is not the active one after the upgrade.
-
-[CF-050-3]SET the other five update types
-    [Documentation]
-    ...              Step 1. SET the update types of the User Guide 9.18.2 that do
-    ...                      not start the upgrade now
-    ...              Step 2. Every answer has to report the UPDATE of the four paths
-    ...                      and the update type has to be reflected by the tree
-    ...              Step 3. Wait until the upgrade activity of a type is over before
-    ...                      the next one is sent: a SET while a download is running is
-    ...                      refused with LoadMgrInitiateSSD Failed
-    ...              Step 4. The unit still has to run the image of the campaign
-    ...              
-    ...              The type is read back right after the SET: a type that reboots the
-    ...              unit leaves the defaults in the tree.
-    ...              
-    ...              A type that is not accepted, not reflected or whose activity does
-    ...              not settle is collected, and the case fails at the end with the
-    ...              list: the five types are all sent, whatever the one before them
-    ...              answered.
-    ...              
-    ...              UPDATE_ROLL_BACK is sent last: it may switch the unit to the other
-    ...              bank, and the four types before it then run on the firmware of the
-    ...              campaign.
-    [Tags]    GNMI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-3_types.log    scope=TEST
-    VAR    @{types}    UPDATE_PUSH_ONLY    UPDATE_STAGE_ONLY    UPDATE_ACTIVATE    UPDATE_DEACTIVATE    UPDATE_ROLL_BACK
     ${id}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification
     ${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address
@@ -130,15 +124,6 @@ ${upgrade_server}    ${FW_SERVER}
     Log    ${file}
     ${version}=    Evaluate    $upgrade_image.split('-')[2]    modules=builtins
     Should Contain    ${file}    SW_VERSION=${version}    msg=The DUT does not run ${upgrade_image} any more after the update types.
-
-[CF-050-4]Check the leaves of the software upgrade status
-    [Documentation]
-    ...              Step 1. GET software-upgrade-status[file-name=*]
-    ...              Step 2. Every entry has to hold the five leaves of the User
-    ...                      Guide 9.18.3
-    [Tags]    GNMI    BENCH
-    VAR    ${sc_log}    ${case_name}-4_status.log    scope=TEST
-    VAR    @{leaves}    file-name    mac-address    status    is-active    is-next-active
     ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade-status[file-name=*]
     Log    ${response}
     ${entries}=    IT COMMON - Gnmi Get All Values    ${response}

@@ -32,7 +32,84 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ...              the bench), so the factory value is kept and the window the
     ...              calibration really used is read back from the log of the
     ...              alignment in the next case.
-    [Tags]    CLI    MANUAL_RLSP    robot:skip    BENCH
+    ...              Step 3. Read /mnt/sc_factory/ecm_rfb_offset and keep the value,
+    ...                      the suite puts it back at the end
+    ...              Step 4. Set the offset to the default 15
+    ...              Step 5. Read it back
+    ...              
+    ...              The User Guide asks the operator to start from the default
+    ...              offset 15 (Note 2 of chapter 4): the eCM reports its power
+    ...              about 15 dB too high with the new BCM control table, and the
+    ...              offset is what the algorithm subtracts from that report. The
+    ...              value in the file is the offset of the unit, it is written by
+    ...              the factory or by an earlier run of this procedure, never by
+    ...              the software itself: the alignment, the AGC and the ASC only
+    ...              read it.
+    ...              
+    ...              The 15 is also the base of the compensation that the last case
+    ...              writes: the User Guide adds the deviation of the measured
+    ...              RLSP to it.
+    ...              Step 6. Enter the alignment view
+    ...              Step 7. Run sc_cli calib_us_legacy
+    ...              Step 8. Check that the calibration ran the eCM method and
+    ...                      not the fallback of the old method
+    ...              Step 9. Read the JXP tilt of the RF board
+    ...              Step 10. Leave the view
+    ...              
+    ...              The calibration needs a JXP with 0 dB of attenuation and the
+    ...              eCM has to be operational. The CLI waits 20 s for the flag of
+    ...              the alignment thread, so the answer of the command is the
+    ...              result of the calibration itself.
+    ...              
+    ...              The tilt of the JXP is set to 0 before the calibration, that
+    ...              is the state the User Guide asks for. The calibration writes
+    ...              the tilt it computed to the RF board, so without this step a
+    ...              second run of the case would start with the tilt of the
+    ...              first run and the algorithm would compensate for a JXP
+    ...              attenuation that is not there.
+    ...              Step 11. Read the journal record captured during this suite's legacy calibration
+    ...              Step 12. Check that the eCM was operational during the calibration
+    ...              Step 13. The TX power of the eCM has to be inside the window
+    ...                      of the limits that the calibration used
+    ...              
+    ...              The User Guide asks for the TX power of the eCM to be inside
+    ...              the window of 17.25 to 50 dBmV but it gives no command for it.
+    ...              The alignment thread writes the TX power of the eCM and the
+    ...              window it used into its log, so the check reads them there.
+    ...              The User Guide marks the range with a (Need update).
+    ...              
+    ...              The window in the log is the one the calibration really used,
+    ...              so the check holds whatever the factory wrote into the nonvol
+    ...              and not a number of the test case.
+    ...              Step 14. Read the RLSP of the south port and the legacy RLSP
+    ...              Step 15. The deviation is the target RLSP minus the measured RLSP
+    ...              
+    ...              The User Guide measures the RLSP at SP_US_TP with a meter
+    ...              while the US runs at about 100% of the utilization, that is a
+    ...              bench action. The DUT holds the same two numbers, the RLSP of
+    ...              the upstream profile of the south port is the target and the
+    ...              legacy RLSP is the one that the calibration measured, so the
+    ...              deviation of the DUT is shown here as the number the meter
+    ...              has to confirm.
+    ...              
+    ...              The deviation that goes into the file is the one that was
+    ...              measured on the bench, it is given with the variable
+    ...              ALN007_MANUAL_DEVIATION. The case that writes the file fails
+    ...              without it.
+    ...              Step 16. The offset is the default 15 plus the deviation that
+    ...                      was measured on the bench, e.g. 8.0 - 8.5 = -0.5 dB
+    ...                      gives 14.5
+    ...              Step 17. Write the offset and read it back
+    ...              
+    ...              The deviation comes from the measurement of the RLSP at
+    ...              SP_US_TP with the US running at about 100% of the utilization,
+    ...              which is a bench action, so the case fails when it is not
+    ...              given: --variable ALN007_MANUAL_DEVIATION:<deviation in dB>.
+    ...              
+    ...              The file is put back to the value it had before the suite in
+    ...              the teardown, so that the bench unit keeps the compensation it
+    ...              came with.
+    [Tags]    CLI    MANUAL_RLSP    robot:skip    FILE    WRITE    LOG    BENCH
     VAR    ${sc_log}    ${case_name}-ecm_tx_power.log    scope=TEST
     ${min}=    IT COMMON - Run Linux Command And Return    sc_cli get_min_ecm_tx_power
     ${max}=    IT COMMON - Run Linux Command And Return    sc_cli get_max_ecm_tx_power
@@ -48,28 +125,6 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ${ecm_fields}=    Create List    eCM online=Yes
     ${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=600    interval=10
     Log    ${ecm}
-
-[ALN-007-2]Set the eCM offset to the default 15
-    [Documentation]
-    ...              Step 1. Read /mnt/sc_factory/ecm_rfb_offset and keep the value,
-    ...                      the suite puts it back at the end
-    ...              Step 2. Set the offset to the default 15
-    ...              Step 3. Read it back
-    ...              
-    ...              The User Guide asks the operator to start from the default
-    ...              offset 15 (Note 2 of chapter 4): the eCM reports its power
-    ...              about 15 dB too high with the new BCM control table, and the
-    ...              offset is what the algorithm subtracts from that report. The
-    ...              value in the file is the offset of the unit, it is written by
-    ...              the factory or by an earlier run of this procedure, never by
-    ...              the software itself: the alignment, the AGC and the ASC only
-    ...              read it.
-    ...              
-    ...              The 15 is also the base of the compensation that the last case
-    ...              writes: the User Guide adds the deviation of the measured
-    ...              RLSP to it.
-    [Tags]    FILE    WRITE    MANUAL_RLSP    robot:skip    BENCH
-    VAR    ${sc_log}    ${case_name}-ecm_offset.log    scope=TEST
     ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     Log    ${out}
     ${original}=    Evaluate    $out.strip()
@@ -87,29 +142,6 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     IF    "${is_default}" != "True"
         Fail    The eCM offset was set to 15 but the file holds ${base}
     END
-
-[ALN-007-3]Run the legacy US calibration
-    [Documentation]
-    ...              Step 1. Enter the alignment view
-    ...              Step 2. Run sc_cli calib_us_legacy
-    ...              Step 3. Check that the calibration ran the eCM method and
-    ...                      not the fallback of the old method
-    ...              Step 4. Read the JXP tilt of the RF board
-    ...              Step 5. Leave the view
-    ...              
-    ...              The calibration needs a JXP with 0 dB of attenuation and the
-    ...              eCM has to be operational. The CLI waits 20 s for the flag of
-    ...              the alignment thread, so the answer of the command is the
-    ...              result of the calibration itself.
-    ...              
-    ...              The tilt of the JXP is set to 0 before the calibration, that
-    ...              is the state the User Guide asks for. The calibration writes
-    ...              the tilt it computed to the RF board, so without this step a
-    ...              second run of the case would start with the tilt of the
-    ...              first run and the algorithm would compensate for a JXP
-    ...              attenuation that is not there.
-    [Tags]    CLI    WRITE    MANUAL_RLSP    robot:skip    BENCH
-    VAR    ${sc_log}    ${case_name}-calib_us_legacy.log    scope=TEST
     Set Suite Variable    ${ALN007_CALIBRATION_LOG}    ${NONE}
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     Log    The JXP tilt before the calibration is ${before}
@@ -135,25 +167,6 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     END
     Log    The legacy upstream JXP tilt is ${tilt_n} dB
     Set Suite Variable    ${ALN007_CALIBRATION_LOG}    ${journal}
-
-[ALN-007-4]Check the US TXPWR of the eCM
-    [Documentation]
-    ...              Step 1. Read the journal record captured during this suite's legacy calibration
-    ...              Step 2. Check that the eCM was operational during the calibration
-    ...              Step 3. The TX power of the eCM has to be inside the window
-    ...                      of the limits that the calibration used
-    ...              
-    ...              The User Guide asks for the TX power of the eCM to be inside
-    ...              the window of 17.25 to 50 dBmV but it gives no command for it.
-    ...              The alignment thread writes the TX power of the eCM and the
-    ...              window it used into its log, so the check reads them there.
-    ...              The User Guide marks the range with a (Need update).
-    ...              
-    ...              The window in the log is the one the calibration really used,
-    ...              so the check holds whatever the factory wrote into the nonvol
-    ...              and not a number of the test case.
-    [Tags]    LOG    MANUAL_RLSP    robot:skip    BENCH
-    VAR    ${sc_log}    ${case_name}-ecm_tx_power_window.log    scope=TEST
     ${log}=    Get Variable Value    ${ALN007_CALIBRATION_LOG}    default=${NONE}
     Should Not Be Equal    ${log}    ${NONE}    msg=No journal record from this suite's successful legacy calibration.
     Log    ${log}
@@ -172,26 +185,6 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     IF    "${in_window}" != "True"
         Fail    The US TX power of the eCM is ${pwr1_n} / ${pwr2_n} dBmV, the window is ${low_n} to ${high_n} dBmV
     END
-
-[ALN-007-5]Measure the RLSP and compute the deviation
-    [Documentation]
-    ...              Step 1. Read the RLSP of the south port and the legacy RLSP
-    ...              Step 2. The deviation is the target RLSP minus the measured RLSP
-    ...              
-    ...              The User Guide measures the RLSP at SP_US_TP with a meter
-    ...              while the US runs at about 100% of the utilization, that is a
-    ...              bench action. The DUT holds the same two numbers, the RLSP of
-    ...              the upstream profile of the south port is the target and the
-    ...              legacy RLSP is the one that the calibration measured, so the
-    ...              deviation of the DUT is shown here as the number the meter
-    ...              has to confirm.
-    ...              
-    ...              The deviation that goes into the file is the one that was
-    ...              measured on the bench, it is given with the variable
-    ...              ALN007_MANUAL_DEVIATION. The case that writes the file fails
-    ...              without it.
-    [Tags]    CLI    MANUAL_RLSP    robot:skip    BENCH
-    VAR    ${sc_log}    ${case_name}-rlsp.log    scope=TEST
     ${rlsp}=    IT COMMON - Run Linux Command And Return    sc_cli get_rlsp_all south
     Log    ${rlsp}
     ${target}=    IT COMMON - Get Number After Colon    ${rlsp}    South Port rlsp
@@ -205,24 +198,6 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ELSE
         Log    No deviation was measured on the bench, the case that writes the file fails
     END
-
-[ALN-007-6]Write the compensated eCM offset
-    [Documentation]
-    ...              Step 1. The offset is the default 15 plus the deviation that
-    ...                      was measured on the bench, e.g. 8.0 - 8.5 = -0.5 dB
-    ...                      gives 14.5
-    ...              Step 2. Write the offset and read it back
-    ...              
-    ...              The deviation comes from the measurement of the RLSP at
-    ...              SP_US_TP with the US running at about 100% of the utilization,
-    ...              which is a bench action, so the case fails when it is not
-    ...              given: --variable ALN007_MANUAL_DEVIATION:<deviation in dB>.
-    ...              
-    ...              The file is put back to the value it had before the suite in
-    ...              the teardown, so that the bench unit keeps the compensation it
-    ...              came with.
-    [Tags]    FILE    WRITE    MANUAL_RLSP    robot:skip    BENCH
-    VAR    ${sc_log}    ${case_name}-ecm_offset_write.log    scope=TEST
     ${manual}=    Get Variable Value    ${ALN007_MANUAL_DEVIATION}    default=${EMPTY}
     IF    "${manual}" == "${EMPTY}"
         Fail    The eCM offset needs the deviation of the RLSP that was measured on the bench. Measure the RLSP at SP_US_TP with the US running at about 100% of the utilization, take the target RLSP minus the measured RLSP, and run the suite with --variable ALN007_MANUAL_DEVIATION:<the deviation in dB>.

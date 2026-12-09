@@ -18,7 +18,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 1. Run mgmtip show
     ...              Step 2. The answer has to hold the mode, the address, the netmask and the gateway
     ...              Step 3. The address and the netmask have to be IPv4 addresses
-    [Tags]    CLI    BENCH
+    ...              Step 4. Read the management IP configuration
+    ...              Step 5. Set the static address with the gateway that is in place
+    ...              Step 6. The command drops the management connection, wait for the DUT
+    ...              Step 7. Read the configuration again and check that it took
+    ...              Step 8. Set the static address without the gateway
+    ...              Step 9. Read the configuration again, the gateway has to be gone
+    ...              Step 10. Put the gateway back
+    ...              Step 11. The switch to DHCP is a step of the bench procedure, the unit would leave the management network
+    [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_mgmtip_show.log    scope=TEST
     VAR    @{modes}    static    dhcp
     ${out}=    IT COMMON - Run Clish Command And Return    mgmtip show
@@ -41,19 +49,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     FOR    ${octet}    IN    @{mask}
         Should Be True    $octet.isdigit() and 0 <= int($octet) <= 255    msg=The netmask of the management port is not an IPv4 netmask: ${netmask}
     END
-
-[CF-020-2]Set the static address of the management port and put the gateway back
-    [Documentation]
-    ...              Step 1. Read the management IP configuration
-    ...              Step 2. Set the static address with the gateway that is in place
-    ...              Step 3. The command drops the management connection, wait for the DUT
-    ...              Step 4. Read the configuration again and check that it took
-    ...              Step 5. Set the static address without the gateway
-    ...              Step 6. Read the configuration again, the gateway has to be gone
-    ...              Step 7. Put the gateway back
-    ...              Step 8. The switch to DHCP is a step of the bench procedure, the unit would leave the management network
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_mgmtip_static.log    scope=TEST
     ${out}=    IT COMMON - Run Clish Command And Return    mgmtip show
     Log    ${out}
     ${mode}=    IT COMMON - Get Cli Field    ${out}    Mode

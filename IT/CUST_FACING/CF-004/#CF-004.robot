@@ -19,7 +19,9 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Run sc_cli factory_default and check that the running system holds the default configuration
     ...              Step 3. Reboot the DUT, the command does not reboot it by itself
     ...              Step 4. The DUT has to answer again, so its init was completed
-    [Tags]    CLI    WRITE    BENCH
+    ...              Step 5. List /mnt/sc_nonvol
+    ...              Step 6. The entries of the template have to be there: s2p_files and s2pm5d
+    [Tags]    CLI    WRITE    FILE    BENCH
     VAR    ${sc_log}    ${case_name}-1_factory_default.log    scope=TEST
     ${backup}=    IT COMMON - Run Linux Command And Return    rm -rf /mnt/sc_factory/cf004_backup && mkdir -p /mnt/sc_factory/cf004_backup && cp -a /mnt/sc_nonvol/. /mnt/sc_factory/cf004_backup/    timeout=120
     Log    ${backup}
@@ -50,13 +52,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    ${version}
     ${software}=    IT COMMON - Get Cli Field    ${version}    Software Version
     Log    The firmware of the DUT is ${software}
-
-[CF-004-2]Check what is left in sc_nonvol
-    [Documentation]
-    ...              Step 1. List /mnt/sc_nonvol
-    ...              Step 2. The entries of the template have to be there: s2p_files and s2pm5d
-    [Tags]    FILE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_sc_nonvol.log    scope=TEST
     ${out}=    IT COMMON - Run Linux Command And Return    ls -l /mnt/sc_nonvol    timeout=30
     Log    ${out}
     ${entries}=    Evaluate    sorted([line.split()[-1] for line in $out.splitlines() if line.startswith('-') or line.startswith('d')])    modules=builtins

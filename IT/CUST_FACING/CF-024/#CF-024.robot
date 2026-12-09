@@ -26,8 +26,19 @@ ${threshold_flatness_db}    3.0
     [Documentation]
     ...              Step 1. The DS Tracker application has to be deleted before the firmware goes back to a version before Viper_LE-CAMP-00.04.004MR2 (User Guide 11, known issue DZ300-1654)
     ...              Step 2. Read the firmware version that is in place
-    [Tags]    CLI    FILE    BENCH
+    ...              Step 3. Read the firmware version that is in place
+    ...              Step 4. Check that the firmware in place is the reference firmware again
+    ...              Step 5. Run the WBFFT capture of the template and write it to the file of the template
+    ...              Step 6. Check that the file holds a spectrum and not an error
+    ...              Step 7. Write the firmware version next to the capture
+    ...              Step 8. Read the firmware version of both captures
+    ...              Step 9. Both captures have to come from the reference firmware
+    ...              Step 10. The two captures have to hold the same number of bins, so that they can be compared
+    ...              Step 11. Report the two versions, the number of bins and the deviation limits of the template
+    [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_precheck.log    scope=TEST
+    VAR    ${capture_file}    ${capture_after}
+    VAR    ${stamp_file}    ${version_after}
     ${app}=    IT COMMON - Run Linux Command And Return    test -d /images/ds-tracker/app && echo PRESENT || echo ABSENT
     Log    The DS Tracker application is ${app}
     IF    $app == 'PRESENT'
@@ -36,18 +47,6 @@ ${threshold_flatness_db}    3.0
     ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
     Log    The firmware in place is ${label}
-
-[CF-024-2]Capture the downstream spectrum of the downgraded firmware
-    [Documentation]
-    ...              Step 1. Read the firmware version that is in place
-    ...              Step 2. Check that the firmware in place is the reference firmware again
-    ...              Step 3. Run the WBFFT capture of the template and write it to the file of the template
-    ...              Step 4. Check that the file holds a spectrum and not an error
-    ...              Step 5. Write the firmware version next to the capture
-    [Tags]    CLI    FILE    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_capture_after.log    scope=TEST
-    VAR    ${capture_file}    ${capture_after}
-    VAR    ${stamp_file}    ${version_after}
     ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
     Log    The firmware in place is ${label}
@@ -89,15 +88,6 @@ ${threshold_flatness_db}    3.0
     Create File    ${local_capture}    ${content}
     Create File    ${local_stamp}    ${label}
     Log    The capture is pulled to ${local_capture}
-
-[CF-024-3]Compare the capture of the reference firmware with the capture of the downgraded firmware
-    [Documentation]
-    ...              Step 1. Read the firmware version of both captures
-    ...              Step 2. Both captures have to come from the reference firmware
-    ...              Step 3. The two captures have to hold the same number of bins, so that they can be compared
-    ...              Step 4. Report the two versions, the number of bins and the deviation limits of the template
-    [Tags]    CLI    FILE    BENCH
-    VAR    ${sc_log}    ${case_name}-3_compare.log    scope=TEST
     ${stamp_a_local}=    Evaluate    os.path.join($local_dir, $version_before.rsplit('/', 1)[1])    modules=os
     ${stamp_a}=    IT COMMON - Read Local File Or Return None    ${stamp_a_local}
     ${stamp_b_local}=    Evaluate    os.path.join($local_dir, $version_after.rsplit('/', 1)[1])    modules=os

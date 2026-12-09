@@ -20,6 +20,12 @@ ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}
     [Documentation]
     ...              Step 1. Call StartCalibration with mode AUTO
     ...              Step 2. Check ordered stage progress and final SUCCESS
+    ...              Step 3. Call StartCalibration with mode SEMI_AUTO and startStage STAGE_DS1
+    ...              Step 4. Check ordered progress and SUCCESS or a manual adjustment stop
+    ...              Step 5. Call StartCalibration with mode MANUAL and startStage STAGE_DS1
+    ...              Step 6. Check DS1 is the only stage and the stream ends in SUCCESS
+    ...              Step 7. Call GetCalibrationStatus
+    ...              Step 8. Check the stage statuses and any manual adjustments
     [Tags]    GRPC    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_auto.log    scope=TEST
     VAR    ${payload}    {"mode": "AUTO"}
@@ -27,14 +33,6 @@ ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}
     ${response}=    IT COMMON - Grpcurl And Return Json List    ${proto}    ${start_method}    ${payload}    timeout=600
     GrpcJson.Check Calibration Stream    ${response}    AUTO
     VAR    ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}    scope=SUITE
-
-[ALN-014-2]Start the calibration in semi-auto mode over gRPC
-    [Documentation]
-    ...              Step 1. Call StartCalibration with mode SEMI_AUTO and startStage STAGE_DS1
-    ...              Step 2. Check ordered progress and SUCCESS or a manual adjustment stop
-    [Tags]    GRPC    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_semi_auto.log    scope=TEST
-    VAR    ${payload}    {"mode": "SEMI_AUTO", "startStage": "STAGE_DS1"}
     IF    $ALN014_CALIBRATION_BLOCKED    Skip    Previous calibration did not complete successfully; inspect its result before starting another.
     VAR    ${ALN014_CALIBRATION_BLOCKED}    ${TRUE}    scope=SUITE
     ${response}=    IT COMMON - Grpcurl And Return Json List    ${proto}    ${start_method}    ${payload}    timeout=600
@@ -43,24 +41,9 @@ ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}
     IF    $outcome == 'SUCCESS'
         VAR    ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}    scope=SUITE
     END
-
-[ALN-014-3]Start the calibration in manual mode over gRPC
-    [Documentation]
-    ...              Step 1. Call StartCalibration with mode MANUAL and startStage STAGE_DS1
-    ...              Step 2. Check DS1 is the only stage and the stream ends in SUCCESS
-    [Tags]    GRPC    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-3_manual.log    scope=TEST
-    VAR    ${payload}    {"mode": "MANUAL", "startStage": "STAGE_DS1"}
     IF    $ALN014_CALIBRATION_BLOCKED    Skip    Previous calibration failed or requires manual adjustment; inspect its result before starting another.
     ${response}=    IT COMMON - Grpcurl And Return Json List    ${proto}    ${start_method}    ${payload}    timeout=600
     GrpcJson.Check Calibration Stream    ${response}    MANUAL
-
-[ALN-014-4]Read the calibration status over gRPC
-    [Documentation]
-    ...              Step 1. Call GetCalibrationStatus
-    ...              Step 2. Check the stage statuses and any manual adjustments
-    [Tags]    GRPC    BENCH
-    VAR    ${sc_log}    ${case_name}-4_status.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${status_method}
     GrpcJson.Check Calibration Status    ${response}
 *** Keywords ***

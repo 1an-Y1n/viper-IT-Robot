@@ -16,6 +16,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 [ALN-015-1]Set and read the RF board calibration flags
     [Documentation]
     ...              Set and read each flag, restoring its original value even on failure.
+    ...              Step 1. Read the station mode
+    ...              Step 2. Set it to with_cable_sim and read it back
+    ...              Step 3. Set it to normal, then restore the original mode
+    ...              Set the ratio to 3 and restore its full-precision running value.
+    ...              Set gain delta through sc_cli and restore its original value.
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-rfboard_flags.log    scope=TEST
     FOR    ${flag}    IN    auto_adj_legacy_vatt    ignore_np_ds_calib_adj    ignore_restore_agc_adj    ignore_reset_fdx_us
@@ -40,14 +45,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    ${original}
         END
     END
-
-[ALN-015-2]Toggle the station mode
-    [Documentation]
-    ...              Step 1. Read the station mode
-    ...              Step 2. Set it to with_cable_sim and read it back
-    ...              Step 3. Set it to normal, then restore the original mode
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-station_mode.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode
     ${original}=    IT COMMON - Get Cli Field    ${before}    station mode
     Should Match Regexp    ${original}    ^(normal|with_cable_sim)$
@@ -64,12 +61,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${read}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode
         IT COMMON - Cli Field Should Equal    ${read}    station mode    ${original}
     END
-
-[ALN-015-3]Set and restore the NAFE ratio
-    [Documentation]
-    ...              Set the ratio to 3 and restore its full-precision running value.
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-nafe_ratio.log    scope=TEST
     ${original}=    IT COMMON - Read Live Nonvol Number    /sercomm/downstream_plus_interference_to_downstream_ratio_based_db
     TRY
         ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_interference_ratio_based 3
@@ -82,12 +73,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${restored}=    IT COMMON - Read Live Nonvol Number    /sercomm/downstream_plus_interference_to_downstream_ratio_based_db
         Should Be Equal As Strings    ${restored}    ${original}
     END
-
-[ALN-015-4]Set and restore gain delta using sc_cli
-    [Documentation]
-    ...              Set gain delta through sc_cli and restore its original value.
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-gain_delta.log    scope=TEST
     ${original}=    IT COMMON - Read Live Nonvol Number    /alignment/single_mode_gain_delta
     TRY
         ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_single_mode_gain_delta 1

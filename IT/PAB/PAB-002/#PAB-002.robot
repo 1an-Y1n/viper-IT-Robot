@@ -19,21 +19,16 @@ ${path}    pab-result
     ...              Step 1. GET pab-result
     ...              Step 2. Check that the container holds the seven stages
     ...              Step 3. Check that every stage holds its own leaves
+    ...              Step 4. GET pab-result
+    ...              Step 5. Walk the seven stages and check their leaves
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_gnmi.log    scope=TEST
+    VAR    &{stage_leaves}    stage-1=["message", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "np-ds-inverse-eq", "np-ds-vceq", "rx-adc-lna-gain-db", "status", "us-fdx-in-att", "us-fdx-out-att", "us-legacy-att-after-lna", "us-legacy-att-before-lna"]    stage-2=["fdx-clip-count", "fdx-stable-cnt", "message", "nafe-clip-count", "nafe-stable-cnt", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "status"]    stage-3=["message", "np-ds-att-before-lna", "np-ds-att-between-lna", "np-f-tcp", "status"]    stage-4=["message", "np-afe-tcp", "np-ds-att-after-lna", "np-ds-att-between-lna", "run-iteration", "status", "target-tcp"]    stage-5=["first-lna-output-tcp", "message", "np-afe-tcp", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "np-ds-inverse-eq", "np-ds-vceq", "real-np-input-tcp", "run-iteration", "second-lna-output-tcp", "status", "target-tcp"]    stage-6=["fdx-clip-count", "fdx-stable-cnt", "message", "nafe-clip-count", "nafe-stable-cnt", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "status"]    stage-7=["ecm-online", "message", "status"]
     ${response}=    IT COMMON - Gnmi Get And Return    ${path}
     ${container}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
     FOR    ${stage}    IN    @{stages}
         IT COMMON - Gnmi Leaf Should Exist    ${container}    ${stage}
     END
-
-[PAB-002-2]Check the leaves of every stage of the container
-    [Documentation]
-    ...              Step 1. GET pab-result
-    ...              Step 2. Walk the seven stages and check their leaves
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-2_gnmi.log    scope=TEST
-    VAR    &{stage_leaves}    stage-1=["message", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "np-ds-inverse-eq", "np-ds-vceq", "rx-adc-lna-gain-db", "status", "us-fdx-in-att", "us-fdx-out-att", "us-legacy-att-after-lna", "us-legacy-att-before-lna"]    stage-2=["fdx-clip-count", "fdx-stable-cnt", "message", "nafe-clip-count", "nafe-stable-cnt", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "status"]    stage-3=["message", "np-ds-att-before-lna", "np-ds-att-between-lna", "np-f-tcp", "status"]    stage-4=["message", "np-afe-tcp", "np-ds-att-after-lna", "np-ds-att-between-lna", "run-iteration", "status", "target-tcp"]    stage-5=["first-lna-output-tcp", "message", "np-afe-tcp", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "np-ds-inverse-eq", "np-ds-vceq", "real-np-input-tcp", "run-iteration", "second-lna-output-tcp", "status", "target-tcp"]    stage-6=["fdx-clip-count", "fdx-stable-cnt", "message", "nafe-clip-count", "nafe-stable-cnt", "np-ds-att-after-lna", "np-ds-att-before-lna", "np-ds-att-between-lna", "status"]    stage-7=["ecm-online", "message", "status"]
     ${response}=    IT COMMON - Gnmi Get And Return    ${path}
     ${container}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
     FOR    ${stage}    IN    @{stages}

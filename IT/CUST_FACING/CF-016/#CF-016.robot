@@ -20,6 +20,25 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Read it back and check that the value took
     ...              Step 4. Check the value in rfboard_data.json
     ...              Step 5. Put the value that was in place back
+    ...              Step 6. Read the value of the SP_DS_1.2G_VEQ
+    ...              Step 7. Set it to 12.7
+    ...              Step 8. Read it back and check that the value took
+    ...              Step 9. Check the value in rfboard_data.json
+    ...              Step 10. Put the value that was in place back
+    ...              Step 11. Read the PA current of the DS_DRIVER_BIAS
+    ...              Step 12. Set it to 490 mA
+    ...              Step 13. Read it back, the config has to carry the value that was written and the actual value has to be inside the range that the get command reports
+    ...              Step 14. Check the value in rfboard_data.json
+    ...              Step 15. Put the value that was in place back
+    ...              Step 16. Read the input of the north port monitor
+    ...              Step 17. Set it to the other path and read it back
+    ...              Step 18. Put the path that was in place back
+    ...              Step 19. Read the JXP tilt of the RF board
+    ...              Step 20. Set the auto attenuation of the legacy upstream attenuator and read it back
+    ...              Step 21. Set the ignore flag of the Broadcom north port calibration and read it back
+    ...              Step 22. Check both flags in ampapp_data.json: the set commands of the two flags route to the nonvol config store (ampapp_data.json), not to rfboard_data.json, and the file carries them right away
+    ...              Step 23. Check the JXP tilt in rfboard_data.json
+    ...              Step 24. Put both flags back
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_attenuation.log    scope=TEST
     ${attenuation_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 2
@@ -66,16 +85,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${attenuation_restored_value_lines}[0]    config = 
     ${attenuation_restored_value}=    Evaluate    $attenuation_restored_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($attenuation_restored_value) - float($attenuation_before_value)) <= 0.01    msg=The SP_DS_ATT was not put back:\n${attenuation_restored}
-
-[CF-016-2]Set the tilt of the SP_DS_1.2G_VEQ and read it back
-    [Documentation]
-    ...              Step 1. Read the value of the SP_DS_1.2G_VEQ
-    ...              Step 2. Set it to 12.7
-    ...              Step 3. Read it back and check that the value took
-    ...              Step 4. Check the value in rfboard_data.json
-    ...              Step 5. Put the value that was in place back
-    [Tags]    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-2_tilt.log    scope=TEST
     ${tilt_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
     Log    ${tilt_before}
     ${tilt_before_value_lines}=    Evaluate    [line for line in $tilt_before.splitlines() if '=> SP_DS_1.2G_VEQ (' in line]    modules=builtins
@@ -120,16 +129,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${tilt_restored_value_lines}[0]    config = 
     ${tilt_restored_value}=    Evaluate    $tilt_restored_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($tilt_restored_value) - float($tilt_before_value)) <= 0.01    msg=The SP_DS_1.2G_VEQ was not put back:\n${tilt_restored}
-
-[CF-016-3]Set the PA current of the DS_DRIVER_BIAS and read it back
-    [Documentation]
-    ...              Step 1. Read the PA current of the DS_DRIVER_BIAS
-    ...              Step 2. Set it to 490 mA
-    ...              Step 3. Read it back, the config has to carry the value that was written and the actual value has to be inside the range that the get command reports
-    ...              Step 4. Check the value in rfboard_data.json
-    ...              Step 5. Put the value that was in place back
-    [Tags]    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-3_pa_current.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 2
     Log    ${before}
     ${before_value_lines}=    Evaluate    [line for line in $before.splitlines() if '=> DS_DRIVER_BIAS (' in line]    modules=builtins
@@ -176,14 +175,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${restored_value_lines}[0]    config = 
     ${restored_value}=    Evaluate    $restored_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($restored_value) - float($before_value)) <= 0.01    msg=The PA current was not put back:\n${restored}
-
-[CF-016-4]Set the input of the north port monitor and read it back
-    [Documentation]
-    ...              Step 1. Read the input of the north port monitor
-    ...              Step 2. Set it to the other path and read it back
-    ...              Step 3. Put the path that was in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-4_monitor.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_np_monitor_input
     Log    ${before}
     ${original}=    Evaluate    'ds' if 'downstream' in $before else 'us'    modules=builtins
@@ -201,17 +192,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    ${restored}
     ${restored_expected}=    Evaluate    'Input is north port downstream' if $original == 'ds' else 'Input is north port upstream'    modules=builtins
     Should Contain    ${restored}    ${restored_expected}
-
-[CF-016-5]Read the JXP tilt and set the two calibration flags
-    [Documentation]
-    ...              Step 1. Read the JXP tilt of the RF board
-    ...              Step 2. Set the auto attenuation of the legacy upstream attenuator and read it back
-    ...              Step 3. Set the ignore flag of the Broadcom north port calibration and read it back
-    ...              Step 4. Check both flags in ampapp_data.json: the set commands of the two flags route to the nonvol config store (ampapp_data.json), not to rfboard_data.json, and the file carries them right away
-    ...              Step 5. Check the JXP tilt in rfboard_data.json
-    ...              Step 6. Put both flags back
-    [Tags]    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-5_flags.log    scope=TEST
     ${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     Log    ${jxp}
     ${jxp_value}=    IT COMMON - Get Cli Field    ${jxp}    get_legacy_up_jxp_tilt

@@ -22,7 +22,10 @@ ${restore_payload}    ${EMPTY}
     ...              Step 1. Read the configuration that is in place now
     ...              Step 2. SET the new configuration
     ...              Step 3. Check that the SET was successful
-    [Tags]    GRPC    WRITE
+    ...              Step 4. GET the PAB configuration
+    ...              Step 5. Compare the values with the ones that were SET
+    ...              Step 6. Cross check with sc_cli get_pab_config
+    [Tags]    GRPC    WRITE    CLI
     VAR    ${sc_log}    ${case_name}-1_grpc.log    scope=TEST
     VAR    ${payload}    {"pabConfig": {"rxAdcLnaGain": 2.74, "pabTargetTcp": 36.0, "checkEcmOnlineInterval": 60, "pabRetryInterval": 60, "rpdPwrdThreshold": -27.78, "outlierThreshold": 6.0}}
     ${before}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
@@ -32,14 +35,6 @@ ${restore_payload}    ${EMPTY}
     IT COMMON - Grpc Should Succeed    ${response}
     ${restore}=    Evaluate    json.dumps({'pabConfig': $original})    modules=json
     VAR    ${restore_payload}    ${restore}    scope=SUITE
-
-[PAB-012-2]GET the configuration back and check the new values
-    [Documentation]
-    ...              Step 1. GET the PAB configuration
-    ...              Step 2. Compare the values with the ones that were SET
-    ...              Step 3. Cross check with sc_cli get_pab_config
-    [Tags]    GRPC    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_grpc_cli.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     IT COMMON - Grpc Should Succeed    ${response}
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rxAdcLnaGain']}}    2.74

@@ -21,22 +21,17 @@ ${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
     ...              Step 3. Wait until the DUT really rebooted, the boot id has to be different
     ...              Step 4. Wait until the DUT answers again
     ...              The factory state makes the two ports carry the same ds-profile; a leftover test lineup (e.g. the profiles of CF-008/CF-009) would fail the comparison of this suite
-    [Tags]    CLI    WRITE
+    ...              Step 5. GET the ds-profile of the south port
+    ...              Step 6. GET the ds-profile of the north port
+    ...              Step 7. The two have to carry the same values
+    ...              Step 8. Check the ampapp_data.json of the unit
+    [Tags]    CLI    WRITE    GNMI    FILE
     VAR    ${sc_log}    ${case_name}-0_factory_reset.log    scope=TEST
+    VAR    @{port_leaves}    data-set-name    ds-power-min-freq-dbmv    ds-power-max-freq-dbmv    min-frequency-hertz    max-frequency-hertz
     ${before}=    IT COMMON - Get DUT Boot ID
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
     ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
-
-[CF-037-2]GET the ds-profile of the south port and compare it with the north port
-    [Documentation]
-    ...              Step 1. GET the ds-profile of the south port
-    ...              Step 2. GET the ds-profile of the north port
-    ...              Step 3. The two have to carry the same values
-    ...              Step 4. Check the ampapp_data.json of the unit
-    [Tags]    GNMI    FILE
-    VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
-    VAR    @{port_leaves}    data-set-name    ds-power-min-freq-dbmv    ds-power-max-freq-dbmv    min-frequency-hertz    max-frequency-hertz
     ${south}=    IT COMMON - Gnmi Get And Return    ${south_path}
     ${south_value}=    IT COMMON - Gnmi Get Leaf Value    ${south}    ${south_path}
     ${south_port}=    Evaluate    $south_value.get('AMP_PORT_SOUTH', $south_value) if isinstance($south_value, dict) else $south_value    modules=builtins

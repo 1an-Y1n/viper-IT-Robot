@@ -25,6 +25,42 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              of the calibration at the end. The auto mode runs every stage
     ...              of the lineup in order: DS1, DS2, DS3 and US1. Measured on the
     ...              bench: about two minutes.
+    ...              Step 5. Enter the calibration view
+    ...              Step 6. Start the calibration in semi-auto mode from ds1
+    ...              Step 7. Check that it ran through the remaining stages on its
+    ...                      own and finished with SUCCESS
+    ...              Step 8. Leave the view
+    ...              
+    ...              The semi-auto mode starts at the stage that is given and then
+    ...              goes on by itself through the remaining stages. Measured on the
+    ...              bench: about two minutes, the same as the auto mode.
+    ...              Step 9. Enter the calibration view
+    ...              Step 10. Start the calibration in manual mode from ds1, from ds2,
+    ...                      from ds3 and from us1, one after the other
+    ...              Step 11. Check that every one of them ran only its own stage and
+    ...                      finished with SUCCESS
+    ...              Step 12. Leave the view
+    ...              
+    ...              The manual mode runs the stage that is given and nothing else,
+    ...              that is the difference to the semi-auto mode.
+    ...              
+    ...              The stages have to be run one after the other in this order.
+    ...              Measured on the bench: a stage that is not the first one is
+    ...              given up on when the stage before it was not run in the manual
+    ...              mode right before it, the calibration service answers
+    ...              'Alignment failed for stage: N' (US1=0, DS1=1, DS2=2, DS3=3) and
+    ...              the alignment log shows that the stage was aborted before it
+    ...              produced a result. That is the sequential stage dependency rule
+    ...              of the User Guide (10.13.2 and 10.13.3).
+    ...              Step 13. Enter the calibration view
+    ...              Step 14. Show the calibration status
+    ...              Step 15. Check that the four stages are ALIGNED and that no
+    ...                      calibration is running
+    ...              Step 16. Leave the view
+    ...              
+    ...              The status is the gRPC GetCalibrationStatus of the calibration
+    ...              service: one line per stage with the state of the stage, and
+    ...              the flag that says whether a calibration is running.
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-auto.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
@@ -38,20 +74,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    The stages ran at ${order}
     IT COMMON - Check Calibration Result    ${start}    0
     ${exit}=    IT COMMON - Clish Exit View    calibration
-
-[ALN-008-2]Run the calibration in semi-auto mode from the DS1 stage
-    [Documentation]
-    ...              Step 1. Enter the calibration view
-    ...              Step 2. Start the calibration in semi-auto mode from ds1
-    ...              Step 3. Check that it ran through the remaining stages on its
-    ...                      own and finished with SUCCESS
-    ...              Step 4. Leave the view
-    ...              
-    ...              The semi-auto mode starts at the stage that is given and then
-    ...              goes on by itself through the remaining stages. Measured on the
-    ...              bench: about two minutes, the same as the auto mode.
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-semi_auto.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
     ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration semi-auto ds1    timeout=600
     Log    ${start}
@@ -63,29 +85,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    The stages ran at ${order}
     IT COMMON - Check Calibration Result    ${start}    0
     ${exit}=    IT COMMON - Clish Exit View    calibration
-
-[ALN-008-3]Run every stage on its own in manual mode
-    [Documentation]
-    ...              Step 1. Enter the calibration view
-    ...              Step 2. Start the calibration in manual mode from ds1, from ds2,
-    ...                      from ds3 and from us1, one after the other
-    ...              Step 3. Check that every one of them ran only its own stage and
-    ...                      finished with SUCCESS
-    ...              Step 4. Leave the view
-    ...              
-    ...              The manual mode runs the stage that is given and nothing else,
-    ...              that is the difference to the semi-auto mode.
-    ...              
-    ...              The stages have to be run one after the other in this order.
-    ...              Measured on the bench: a stage that is not the first one is
-    ...              given up on when the stage before it was not run in the manual
-    ...              mode right before it, the calibration service answers
-    ...              'Alignment failed for stage: N' (US1=0, DS1=1, DS2=2, DS3=3) and
-    ...              the alignment log shows that the stage was aborted before it
-    ...              produced a result. That is the sequential stage dependency rule
-    ...              of the User Guide (10.13.2 and 10.13.3).
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-manual.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
     ${ds1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds1    timeout=600
     Log    ${ds1}
@@ -116,20 +115,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Not Contain    ${us1}    Progress: STAGE_DS3
     IT COMMON - Check Calibration Result    ${us1}    0
     ${exit}=    IT COMMON - Clish Exit View    calibration
-
-[ALN-008-4]Check the calibration status
-    [Documentation]
-    ...              Step 1. Enter the calibration view
-    ...              Step 2. Show the calibration status
-    ...              Step 3. Check that the four stages are ALIGNED and that no
-    ...                      calibration is running
-    ...              Step 4. Leave the view
-    ...              
-    ...              The status is the gRPC GetCalibrationStatus of the calibration
-    ...              service: one line per stage with the state of the stage, and
-    ...              the flag that says whether a calibration is running.
-    [Tags]    CLI    BENCH
-    VAR    ${sc_log}    ${case_name}-status.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
     ${status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status
     ${exit}=    IT COMMON - Clish Exit View    calibration

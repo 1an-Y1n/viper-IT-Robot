@@ -19,7 +19,41 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Read the six switches of the RF board
     ...              Step 3. Set the first switch and read it back
     ...              Step 4. Put the switch that was in place back
-    [Tags]    CLI    WRITE
+    ...              Step 5. Read the RF frequency of the board
+    ...              Step 6. Set it to 1.2G and read it back
+    ...              Step 7. Put the frequency that was in place back
+    ...              Step 8. Read the DS_HYBRID_PA_BIAS
+    ...              Step 9. Write the raw value 300
+    ...              Step 10. Read it back, the raw value has to be the one that was written and the actual value is only defined when the raw is inside the range of the component
+    ...              Step 11. Put the value that was in place back
+    ...              Step 12. Read the NP_DS_ATT_BETWEEN_LNAS
+    ...              Step 13. Write the raw value 123
+    ...              Step 14. Read it back, the raw value has to be the one that was written and the actual value is only defined when the raw is inside the range of the component
+    ...              Step 15. Put the value that was in place back
+    ...              Step 16. Read the SP_DS_1.2G_VEQ
+    ...              Step 17. Write the raw value 456
+    ...              Step 18. Read it back, the raw value has to be the one that was written and the actual value is only defined when the raw is inside the range of the component
+    ...              Step 19. Put the value that was in place back
+    ...              Step 20. Read the three north port attenuations of the RF board
+    ...              Step 21. Run the adjustment
+    ...              Step 22. Read the result of the adjustment, it has to carry the three attenuations and the change that was asked for
+    ...              Step 23. Put the three attenuations that were in place back
+    ...              Step 24. Read the partition table of the EEPROM
+    ...              Step 25. Remove the file of an earlier run
+    ...              Step 26. Read the first partition into the file
+    ...              Step 27. The file has to be there and it has to hold the dump
+    ...              Step 28. Read the temperature of the local sensor
+    ...              Step 29. Read the temperature of the local sensor and of the three remote channels
+    ...              Step 30. The answer has to hold four temperatures
+    ...              Step 31. Set the flag that ignores the restore of the AGC adjustments and read it back
+    ...              Step 32. Set the flag that ignores the reset of the FDX US and read it back
+    ...              Step 33. Put both flags back
+    ...              Step 34. Read the configuration of the three tables of the RF board
+    ...              Step 35. Run the calibration reset
+    ...              Step 36. Put the configuration that was in place back
+    ...              Step 37. Read rfboard_data.json
+    ...              Step 38. The file has to hold the attenuation, the tilt and the bias values
+    [Tags]    CLI    WRITE    FILE
     VAR    ${sc_log}    ${case_name}-1_board.log    scope=TEST
     ${state}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli board_state
     Log    ${state}
@@ -50,14 +84,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    ${restored}
     ${restored_expected}=    Evaluate    'Enable' if $original == '1' else 'Disable'    modules=builtins
     Should Contain    ${restored}    ${restored_expected}
-
-[CF-017-2]Read the RF frequency of the board and set it
-    [Documentation]
-    ...              Step 1. Read the RF frequency of the board
-    ...              Step 2. Set it to 1.2G and read it back
-    ...              Step 3. Put the frequency that was in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_frequency.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_rf_frequency
     Log    ${before}
     Should Contain    ${before}    RF frequency mode is set to
@@ -73,15 +99,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${restored}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_rf_frequency
     Log    ${restored}
     Should Contain    ${restored}    RF frequency mode is set to ${original}G
-
-[CF-017-3]Write the raw PA current of the DS_HYBRID_PA_BIAS
-    [Documentation]
-    ...              Step 1. Read the DS_HYBRID_PA_BIAS
-    ...              Step 2. Write the raw value 300
-    ...              Step 3. Read it back, the raw value has to be the one that was written and the actual value is only defined when the raw is inside the range of the component
-    ...              Step 4. Put the value that was in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-3_pa_current_raw.log    scope=TEST
     ${pa_current_raw_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 1
     Log    ${pa_current_raw_before}
     ${pa_current_raw_before_value_lines}=    Evaluate    [line for line in $pa_current_raw_before.splitlines() if '=> DS_HYBRID_PA_BIAS (' in line]    modules=builtins
@@ -127,15 +144,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${pa_current_raw_restored_value_lines}[0]    actual value 
     ${pa_current_raw_restored_value_actual}=    Evaluate    $pa_current_raw_restored_value_lines[0].split('actual value ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Not Be Equal    ${pa_current_raw_restored_value_actual}    undefine    msg=The DS_HYBRID_PA_BIAS did not come back after the raw value was written:\n${pa_current_raw_restored}
-
-[CF-017-4]Write the raw attenuation of the NP_DS_ATT_BETWEEN_LNAS
-    [Documentation]
-    ...              Step 1. Read the NP_DS_ATT_BETWEEN_LNAS
-    ...              Step 2. Write the raw value 123
-    ...              Step 3. Read it back, the raw value has to be the one that was written and the actual value is only defined when the raw is inside the range of the component
-    ...              Step 4. Put the value that was in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-4_attenuation_raw.log    scope=TEST
     ${attenuation_raw_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 1
     Log    ${attenuation_raw_before}
     ${attenuation_raw_before_value_lines}=    Evaluate    [line for line in $attenuation_raw_before.splitlines() if '=> NP_DS_ATT_BETWEEN_LNAS (' in line]    modules=builtins
@@ -181,15 +189,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${attenuation_raw_restored_value_lines}[0]    actual value 
     ${attenuation_raw_restored_value_actual}=    Evaluate    $attenuation_raw_restored_value_lines[0].split('actual value ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Not Be Equal    ${attenuation_raw_restored_value_actual}    undefine    msg=The NP_DS_ATT_BETWEEN_LNAS did not come back after the raw value was written:\n${attenuation_raw_restored}
-
-[CF-017-5]Write the raw tilt of the SP_DS_1.2G_VEQ
-    [Documentation]
-    ...              Step 1. Read the SP_DS_1.2G_VEQ
-    ...              Step 2. Write the raw value 456
-    ...              Step 3. Read it back, the raw value has to be the one that was written and the actual value is only defined when the raw is inside the range of the component
-    ...              Step 4. Put the value that was in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-5_tilt_raw.log    scope=TEST
     ${tilt_raw_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
     Log    ${tilt_raw_before}
     ${tilt_raw_before_value_lines}=    Evaluate    [line for line in $tilt_raw_before.splitlines() if '=> SP_DS_1.2G_VEQ (' in line]    modules=builtins
@@ -235,15 +234,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${tilt_raw_restored_value_lines}[0]    actual value 
     ${tilt_raw_restored_value_actual}=    Evaluate    $tilt_raw_restored_value_lines[0].split('actual value ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Not Be Equal    ${tilt_raw_restored_value_actual}    undefine    msg=The SP_DS_1.2G_VEQ did not come back after the raw value was written:\n${tilt_raw_restored}
-
-[CF-017-6]Run the NP DS attenuation adjustment
-    [Documentation]
-    ...              Step 1. Read the three north port attenuations of the RF board
-    ...              Step 2. Run the adjustment
-    ...              Step 3. Read the result of the adjustment, it has to carry the three attenuations and the change that was asked for
-    ...              Step 4. Put the three attenuations that were in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-6_adjust.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     Log    ${before}
     ${before_before_lines}=    Evaluate    [line for line in $before.splitlines() if '=> NP_DS_ATT_BEFORE_LNA (' in line]    modules=builtins
@@ -303,15 +293,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be True    abs(float($restored_before) - float($before_before)) <= 0.01    msg=The attenuation of the NP_DS_ATT_BEFORE_LNA was not put back:\n${restored}
     Should Be True    abs(float($restored_between) - float($before_between)) <= 0.01    msg=The attenuation of the NP_DS_ATT_BETWEEN_LNAS was not put back:\n${restored}
     Should Be True    abs(float($restored_after) - float($before_after)) <= 0.01    msg=The attenuation of the NP_DS_ATT_AFTER_LNA was not put back:\n${restored}
-
-[CF-017-7]Read the EEPROM partition table and dump a partition
-    [Documentation]
-    ...              Step 1. Read the partition table of the EEPROM
-    ...              Step 2. Remove the file of an earlier run
-    ...              Step 3. Read the first partition into the file
-    ...              Step 4. The file has to be there and it has to hold the dump
-    [Tags]    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-7_eeprom.log    scope=TEST
     ${table}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli eeprom_get_partition_tale
     Log    ${table}
     Should Contain    ${table}    EEPROM Partition Table:
@@ -324,14 +305,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${read}    eeprom_partition_read...success
     ${size}=    IT COMMON - Wait For File On Dut    /tmp/eeprom_p1.bin    timeout=60
     Should Be True    int($size) > 0    msg=The dump of the EEPROM partition is empty
-
-[CF-017-8]Read the temperature of the RF board
-    [Documentation]
-    ...              Step 1. Read the temperature of the local sensor
-    ...              Step 2. Read the temperature of the local sensor and of the three remote channels
-    ...              Step 3. The answer has to hold four temperatures
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-8_temperature.log    scope=TEST
     ${local}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_rfboard_temperature 0
     Log    ${local}
     Should Contain    ${local}    CHANNEL LOCAL
@@ -343,14 +316,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     END
     ${count}=    Evaluate    $all.count('degC')    modules=builtins
     Should Be Equal As Integers    ${count}    4    msg=The answer does not hold the four temperatures of the RF board:\n${all}
-
-[CF-017-9]Set the AGC and the FDX US ignore flags and read them back
-    [Documentation]
-    ...              Step 1. Set the flag that ignores the restore of the AGC adjustments and read it back
-    ...              Step 2. Set the flag that ignores the reset of the FDX US and read it back
-    ...              Step 3. Put both flags back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-9_flags.log    scope=TEST
     ${restore_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_restore_agc_adj
     Log    ${restore_before}
     ${restore_original}=    IT COMMON - Get Cli Field    ${restore_before}    get_ignore_restore_agc_adj
@@ -385,14 +350,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${reset_restored}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_reset_fdx_us
     ${reset_restored_value}=    IT COMMON - Get Cli Field    ${reset_restored}    get_ignore_reset_fdx_us
     Should Be Equal    ${reset_restored_value}    ${reset_original}    msg=The flag was not put back
-
-[CF-017-10]Reset the calibration of the RF board and put the configuration back
-    [Documentation]
-    ...              Step 1. Read the configuration of the three tables of the RF board
-    ...              Step 2. Run the calibration reset
-    ...              Step 3. Put the configuration that was in place back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-10_calib_reset.log    scope=TEST
     ${attenuation}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     ${attenuation_values}=    Evaluate    [line.split('config = ')[1].split(' ')[0] for line in $attenuation.splitlines() if 'config = ' in line]    modules=builtins
     ${attenuation_actuals}=    Evaluate    [float('nan') if 'undefine' in line.split('actual value ')[1].split(' ')[0] else float(line.split('actual value ')[1].split(' ')[0]) for line in $attenuation.splitlines() if 'actual value ' in line]    modules=builtins
@@ -464,13 +421,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     END
     ${back_path_2}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path was down for ${back_path_2} seconds after the configuration was put back
-
-[CF-017-11]Check the values of the RF board in rfboard_data.json
-    [Documentation]
-    ...              Step 1. Read rfboard_data.json
-    ...              Step 2. The file has to hold the attenuation, the tilt and the bias values
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-11_rfboard_data.log    scope=TEST
     ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_nonvol/rfboard_data.json
     Log    ${out}
     Should Contain    ${out}    sp_ds_att_attenuation_db

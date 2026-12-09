@@ -22,7 +22,11 @@ ${original_0}    ${EMPTY}
     ...              
     ...              The value that was in place is kept in the scope of the suite,
     ...              so the teardown can put it back.
-    [Tags]    GNMI    WRITE
+    ...              Step 4. Read the component with sc_rfboard_cli
+    ...              Step 5. The config value has to be the value that was written
+    ...              Step 6. Read the non-volatile file of the RF board
+    ...              Step 7. It has to carry the value that was written
+    [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     ${before_0}=    IT COMMON - Gnmi Get And Return    /rf-components/us-fdx-attenuation-db
     ${original_0}=    IT COMMON - Gnmi Get Leaf Value    ${before_0}    /rf-components/us-fdx-attenuation-db
@@ -37,13 +41,6 @@ ${original_0}    ${EMPTY}
     Log    The management path was down for ${back_path} seconds after the SET
     ${value_0}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/us-fdx-attenuation-db    ${{[18.5, '18.5']}}    timeout=60
     Log    /rf-components/us-fdx-attenuation-db reads ${value_0}
-
-[CF-048-2]Read the US FDX output attenuation back with the sc_rfboard_cli
-    [Documentation]
-    ...              Step 1. Read the component with sc_rfboard_cli
-    ...              Step 2. The config value has to be the value that was written
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_cli.log    scope=TEST
     ${cli_0}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 5
     Log    ${cli_0}
     ${lines_0}=    Evaluate    [l for l in $cli_0.splitlines() if 'US_FDX_OUT_ATT' in l]    modules=builtins
@@ -59,13 +56,6 @@ ${original_0}    ${EMPTY}
     ${number_0}=    Evaluate    float($text_0.split()[0])    modules=builtins
     ${delta_0}=    Evaluate    abs($number_0 - 18.5)    modules=builtins
     Should Be True    ${delta_0} < 0.001    msg=The config value of US_FDX_OUT_ATT is ${number_0}, expected 18.5:\n${line_0}
-
-[CF-048-3]Read the US FDX output attenuation back from the non-volatile file
-    [Documentation]
-    ...              Step 1. Read the non-volatile file of the RF board
-    ...              Step 2. It has to carry the value that was written
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-3_file.log    scope=TEST
     ${end}=    Evaluate    time.time() + 180    modules=time
     VAR    ${match}    ${FALSE}
     VAR    ${data}    ${EMPTY}

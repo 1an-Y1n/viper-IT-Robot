@@ -18,7 +18,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 1. Check the mandatory factory files of the 1.2G band
     ...              Step 2. Check the factory files of the 1.8G band, they are optional
     ...              Step 3. The files of the 1.8G band have to be there when the unit holds an 1.8G s2p file
-    [Tags]    FILE
+    ...              Step 4. Check the configuration files of the non-volatile directory
+    ...              Step 5. Check the directory of the s2p files
+    ...              Step 6. Run the EC PNM statistics command through the Broadcom CLI wrapper
+    ...              Step 7. The command has to complete
+    ...              Step 8. Note the time of a marker file on the DUT
+    ...              Step 9. Run the EC PNM statistics command again
+    ...              Step 10. The command has to leave a result file behind
+    [Tags]    FILE    CLI
     VAR    ${sc_log}    ${case_name}-1_factory_files.log    scope=TEST
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_factory/MainBID.json    timeout=60
     Should Be True    int($size) > 0    msg=The file /mnt/sc_factory/MainBID.json of the DUT is empty
@@ -43,13 +50,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ELSE
         Log    The unit has no 1.8G s2p file, so the factory files of the 1.8G band are optional on this model
     END
-
-[CF-006-2]Check the non-volatile files
-    [Documentation]
-    ...              Step 1. Check the configuration files of the non-volatile directory
-    ...              Step 2. Check the directory of the s2p files
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-2_nonvol_files.log    scope=TEST
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/ampapp_data.json    timeout=60
     Should Be True    int($size) > 0    msg=The file /mnt/sc_nonvol/ampapp_data.json of the DUT is empty
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/rfboard_data.json    timeout=60
@@ -63,25 +63,10 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Not Contain    ${out}    No such file    msg=The non-volatile directory of the DUT holds no s2p_files
     ${entries}=    Evaluate    [line for line in $out.splitlines() if line.strip() and not line.startswith('total')]    modules=builtins
     Should Not Be Empty    ${entries}    msg=The directory of the s2p files of the DUT is empty
-
-[CF-006-3]Collect the EC PNM statistics
-    [Documentation]
-    ...              Step 1. Run the EC PNM statistics command through the Broadcom CLI wrapper
-    ...              Step 2. The command has to complete
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-3_ec_pnm.log    scope=TEST
     ${out}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -c '/ec_pnm_stats 6 0' -s /tmp/brcmhal.sock -t 2000    timeout=60
     Log    ${out}
     ${success}=    Evaluate    [line for line in $out.splitlines() if line.strip() == 'SUCCESS']    modules=builtins
     Should Not Be Empty    ${success}    msg=The EC PNM statistics command of the DUT did not report SUCCESS, its answer is in the log above
-
-[CF-006-4]Check the result file of the EC PNM statistics
-    [Documentation]
-    ...              Step 1. Note the time of a marker file on the DUT
-    ...              Step 2. Run the EC PNM statistics command again
-    ...              Step 3. The command has to leave a result file behind
-    [Tags]    FILE
-    VAR    ${sc_log}    ${case_name}-4_ec_pnm_file.log    scope=TEST
     ${marker}=    IT COMMON - Run Linux Command And Return    touch /tmp/cf007_marker    timeout=30
     ${out}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -c '/ec_pnm_stats 6 0' -s /tmp/brcmhal.sock -t 2000    timeout=60
     Log    ${out}

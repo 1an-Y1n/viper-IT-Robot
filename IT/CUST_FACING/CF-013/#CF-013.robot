@@ -20,6 +20,11 @@ ${exclusions}    ${NONE}
     ...              Step 3. Add the frequency exclusion of the template and commit it
     ...              Step 4. Check the exclusion in the clish, in the HAL and in ampapp_data.json
     ...              Step 5. Leave the view
+    ...              Step 6. Enter the spectrum view and check that the exclusion of the template is there
+    ...              Step 7. Remove the frequency exclusion with remove freq-exclusion 0 and commit the removal
+    ...              Step 8. Check that the exclusion is gone in the clish, in the HAL and in ampapp_data.json
+    ...              Step 9. Put the frequency exclusions the DUT held back
+    ...              Step 10. Leave the view
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_add.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
@@ -89,16 +94,6 @@ ${exclusions}    ${NONE}
     ${store_us_type}=    IT COMMON - Get Dict Field    ${store_exclusion}    upstream_exclusion_type
     Should Be Equal    ${store_us_type}    UpstreamInterference
     ${exit}=    IT COMMON - Clish Exit View    spectrum
-
-[CF-013-2]Remove the frequency exclusion and commit it
-    [Documentation]
-    ...              Step 1. Enter the spectrum view and check that the exclusion of the template is there
-    ...              Step 2. Remove the frequency exclusion with remove freq-exclusion 0 and commit the removal
-    ...              Step 3. Check that the exclusion is gone in the clish, in the HAL and in ampapp_data.json
-    ...              Step 4. Put the frequency exclusions the DUT held back
-    ...              Step 5. Leave the view
-    [Tags]    CLI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-2_remove.log    scope=TEST
     ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
     ${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     Log    ${before}

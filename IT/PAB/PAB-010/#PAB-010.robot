@@ -19,7 +19,9 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabConfiguration
     ...              Step 1. Call GetPabConfiguration
     ...              Step 2. Check that the call succeeded
     ...              Step 3. Check the fields of the pabConfig object
-    [Tags]    GRPC
+    ...              Step 4. GET the PAB configuration with sc_cli
+    ...              Step 5. Compare the values of both answers
+    [Tags]    GRPC    CLI
     VAR    ${sc_log}    ${case_name}-1_grpc.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
     IT COMMON - Grpc Should Succeed    ${response}
@@ -30,13 +32,6 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabConfiguration
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'pabRetryInterval']}}    60
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rpdPwrdThreshold']}}    -21.78
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'outlierThreshold']}}    6.00
-
-[PAB-010-2]Cross check the gRPC configuration with the CLI
-    [Documentation]
-    ...              Step 1. GET the PAB configuration with sc_cli
-    ...              Step 2. Compare the values of both answers
-    [Tags]    GRPC    CLI
-    VAR    ${sc_log}    ${case_name}-2_grpc_cli.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
     ${config}=    IT COMMON - Grpc Get Field    ${response}    pabConfig
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config

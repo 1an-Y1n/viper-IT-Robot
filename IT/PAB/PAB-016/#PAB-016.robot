@@ -19,6 +19,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Wait for the DUT to come back and GET the PAB status
     ...              Step 3. Check that PAB is enabled and runs in FreeRun mode
     ...              Step 4. Check that the eCM is operational
+    ...              Step 5. GET the PAB configuration
+    ...              Step 6. Check that the configuration is the factory default: the LNA
+    ...                      mode is FIXED_GAIN, the gain is 2.74 dBmV, the target TCP is
+    ...                      36.00 dBmV, the intervals are 60 sec and the thresholds are
+    ...                      -27.78 dBmV and 6.00
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_sc_cli.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return Marked    cat /proc/sys/kernel/random/boot_id
@@ -39,16 +44,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...    eCM status = Operational
     ...    timeout=180    interval=10
     Log    ${ecm_status}
-
-[PAB-016-2]Check the PAB configuration after the bring up
-    [Documentation]
-    ...              Step 1. GET the PAB configuration
-    ...              Step 2. Check that the configuration is the factory default: the LNA
-    ...                      mode is FIXED_GAIN, the gain is 2.74 dBmV, the target TCP is
-    ...                      36.00 dBmV, the intervals are 60 sec and the thresholds are
-    ...                      -27.78 dBmV and 6.00
-    [Tags]    CLI    BENCH
-    VAR    ${sc_log}    ${case_name}-2_sc_cli.log    scope=TEST
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    rx adc lna mode
     Should Be Equal    ${mode}    3 (FIXED_GAIN)

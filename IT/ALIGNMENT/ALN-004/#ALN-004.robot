@@ -19,8 +19,78 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ...              Step 2. Restore the factory configuration; the DUT reboots itself
     ...              Step 3. Wait until the DUT really rebooted, the boot id has to be different
     ...              Step 4. Wait until the DUT answers again
-    [Tags]    CLI    WRITE    BENCH
+    ...              Step 5. Read the PAB status
+    ...              Step 6. Wait until Running Status = DONE and Current Stage = IDLE
+    ...              Step 7. Enter the ds-profile view of the north port
+    ...              Step 8. Set the name and the frequency / power range
+    ...              Step 9. Show the configuration and commit it
+    ...              Step 10. Leave the view
+    ...              Step 11. Enter the ds-profile view of the south port
+    ...              Step 12. Set the name and the frequency / power range
+    ...              Step 13. Show the configuration and commit it
+    ...              Step 14. Leave the view
+    ...              Step 15. Set the rlsp of the north and the south us-profile
+    ...              Step 16. Set the legacy rlsp of both ports
+    ...              Step 17. Enter the spectrum view
+    ...              Step 18. Set the downstream, the legacy upstream and the extended upstream range
+    ...              Step 19. Add missing subbands if needed and set their modes
+    ...              Step 20. Show the configuration
+    ...              Step 21. Commit it and leave the view
+    ...              Step 22. Set the configuration state
+    ...              Step 23. GET configuration-status over gNMI
+    ...              Step 24. Check that the spectrum state is FDX_FINE
+    ...              Step 25. GET configuration-status/spectrum-state over gNMI
+    ...              Step 26. Set the NP SoC target TCP to 29 dBmV
+    ...              Step 27. Read it back
+    ...              Step 28. Reboot the DUT with the reset command of the clish
+    ...              Step 29. Wait until the DUT really rebooted, the boot id has to be different
+    ...              Step 30. Wait until the DUT answers again
+    ...              Step 31. GET configuration-status over gNMI
+    ...              Step 32. The spectrum state has to be FDX_FINE
+    ...              Step 33. GET configuration-status/spectrum-state over gNMI
+    ...              Step 34. Set the PAB configuration
+    ...              Step 35. GET the configuration back
+    ...              Step 36. Stop the PAB and start it again in FreeRun
+    ...              Step 37. Wait until the round is over
+    ...              Step 38. Check that the PAB reports the eCM online
+    ...              Step 39. Ask the cable modem for its DOCSIS operational status
+    ...                      over SNMP, from the DUT
+    ...              Step 40. The answer has to be INTEGER: 12, that is operational
+    ...              Step 41. The console of the cable modem is a manual step of the
+    ...                      bench procedure: 'CM> show status' has to report
+    ...                      'Docsis Registration Status: Operational'
+    ...              Step 42. Enter the calibration view
+    ...              Step 43. Start the calibration in auto mode
+    ...              Step 44. The four stages have to run and end with a success
+    ...              Step 45. Show the calibration status
+    ...              Step 46. Leave the view
+    ...              Step 47. Read the JXP tilt of the RF board
+    ...              Step 48. Disable the NP DS calibration adjustment
+    ...              Step 49. Run the NAFE calibration of both blocks
+    ...              Step 50. Enable the NP DS calibration adjustment again
+    ...              Step 51. Set the interference ratio based to 0.0078125
+    ...              Step 52. Set the NP SoC target TCP to 36 dBmV
+    ...              Step 53. Read both back
+    ...              Step 54. Reboot the DUT with the reset command of the clish
+    ...              Step 55. Wait until the DUT really rebooted, the boot id has to be different
+    ...              Step 56. Wait until the DUT answers again
+    ...              Step 57. Enter the calibration view
+    ...              Step 58. Run the DS1 and the DS2 stages in manual mode
+    ...              Step 59. Read the input power of the AFE
+    ...              Step 60. Set the NP target TCP to the AFE input TCP minus 0.2 dB,
+    ...                      at least 23.5 dBmV
+    ...              Step 61. Run the DS3 and the US1 stages in manual mode
+    ...              Step 62. Show the calibration status and leave the view
+    ...              Step 63. Read the calibration required flag
+    ...              Step 64. Clear it
+    ...              Step 65. Read it back
+    [Tags]    CLI    WRITE    GNMI    SNMP    BENCH
     VAR    ${sc_log}    ${case_name}-factory_reset.log    scope=TEST
+    VAR    ${state}    FDX_FINE
+    VAR    ${lna_mode}    3
+    VAR    ${lna_mode_name}    FIXED_GAIN
+    VAR    ${target_tcp}    29
+    VAR    ${rpd_threshold}    -27.78
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -30,13 +100,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
-
-[ALN-004-2]Wait for the PAB to finish after the reboot
-    [Documentation]
-    ...              Step 1. Read the PAB status
-    ...              Step 2. Wait until Running Status = DONE and Current Stage = IDLE
-    [Tags]    CLI    BENCH
-    VAR    ${sc_log}    ${case_name}-pab_after_reboot.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -47,15 +110,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${done}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=1800    interval=10
     Log    ${done}
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
-
-[ALN-004-3]Configure the north port ds-profile
-    [Documentation]
-    ...              Step 1. Enter the ds-profile view of the north port
-    ...              Step 2. Set the name and the frequency / power range
-    ...              Step 3. Show the configuration and commit it
-    ...              Step 4. Leave the view
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-north_ds_profile.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -82,15 +136,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 start-freq    1002000000
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 size-db    0
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
-
-[ALN-004-4]Configure the south port ds-profile
-    [Documentation]
-    ...              Step 1. Enter the ds-profile view of the south port
-    ...              Step 2. Set the name and the frequency / power range
-    ...              Step 3. Show the configuration and commit it
-    ...              Step 4. Leave the view
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-south_ds_profile.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -117,13 +162,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 start-freq    1002000000
     IT COMMON - Clish Number Should Equal    ${after}    step-index:0 size-db    0
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
-
-[ALN-004-5]Set the RLSP of the us-profiles and of the legacy ports
-    [Documentation]
-    ...              Step 1. Set the rlsp of the north and the south us-profile
-    ...              Step 2. Set the legacy rlsp of both ports
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-us_profile.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -151,16 +189,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     IT COMMON - Cli Number Should Equal    ${get_north}    North Port rlsp    8
     IT COMMON - Cli Number Should Equal    ${get_south}    South Port rlsp    8
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
-
-[ALN-004-6]Configure the spectrum allocation
-    [Documentation]
-    ...              Step 1. Enter the spectrum view
-    ...              Step 2. Set the downstream, the legacy upstream and the extended upstream range
-    ...              Step 3. Add missing subbands if needed and set their modes
-    ...              Step 4. Show the configuration
-    ...              Step 6. Commit it and leave the view
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-spectrum.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -230,16 +258,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
         ${exit}=    IT COMMON - Clish Exit View    spectrum
     END
     Set Suite Variable    ${ALN_LINEUP_FAILED}    ${FALSE}
-
-[ALN-004-7]Set the configuration state to FDX_FINE
-    [Documentation]
-    ...              Step 1. Set the configuration state
-    ...              Step 2. GET configuration-status over gNMI
-    ...              Step 3. Check that the spectrum state is FDX_FINE
-    ...              Step 4. GET configuration-status/spectrum-state over gNMI
-    [Tags]    CLI    GNMI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-configuration_state.log    scope=TEST
-    VAR    ${state}    FDX_FINE
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -253,13 +271,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${leaf_response}=    IT COMMON - Gnmi Get And Return    configuration-status/spectrum-state
     ${leaf}=    IT COMMON - Gnmi Get Leaf Value    ${leaf_response}    configuration-status/spectrum-state
     Should Be Equal    ${leaf}    ${state}
-
-[ALN-004-8]Set the NP SoC target TCP to 29 dBmV
-    [Documentation]
-    ...              Step 1. Set the NP SoC target TCP to 29 dBmV
-    ...              Step 2. Read it back
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-np_soc_target_tcp.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -267,27 +278,10 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${out}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp
     Log    ${out}
     IT COMMON - Cli Inline Number Should Equal    ${out}    value    29
-
-[ALN-004-9]Reboot the DUT and wait for it to come back
-    [Documentation]
-    ...              Step 1. Reboot the DUT with the reset command of the clish
-    ...              Step 2. Wait until the DUT really rebooted, the boot id has to be different
-    ...              Step 3. Wait until the DUT answers again
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-reboot.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
-
-[ALN-004-10]Check the spectrum state after the reboot
-    [Documentation]
-    ...              Step 1. GET configuration-status over gNMI
-    ...              Step 2. The spectrum state has to be FDX_FINE
-    ...              Step 3. GET configuration-status/spectrum-state over gNMI
-    [Tags]    GNMI    BENCH
-    VAR    ${sc_log}    ${case_name}-spectrum_state_after_reboot.log    scope=TEST
-    VAR    ${state}    FDX_FINE
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -298,20 +292,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${leaf_response}=    IT COMMON - Gnmi Get And Return    configuration-status/spectrum-state
     ${leaf}=    IT COMMON - Gnmi Get Leaf Value    ${leaf_response}    configuration-status/spectrum-state
     Should Be Equal    ${leaf}    ${state}
-
-[ALN-004-11]Run the PAB FreeRun round
-    [Documentation]
-    ...              Step 1. Set the PAB configuration
-    ...              Step 2. GET the configuration back
-    ...              Step 3. Stop the PAB and start it again in FreeRun
-    ...              Step 4. Wait until the round is over
-    ...              Step 5. Check that the PAB reports the eCM online
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-pab.log    scope=TEST
-    VAR    ${lna_mode}    3
-    VAR    ${lna_mode_name}    FIXED_GAIN
-    VAR    ${target_tcp}    29
-    VAR    ${rpd_threshold}    -27.78
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -337,33 +317,12 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${ecm_fields}=    Create List    eCM online=Yes
     ${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=1800    interval=10
     Log    ${ecm}
-
-[ALN-004-12]Check that the cable modem is operational
-    [Documentation]
-    ...              Step 1. Ask the cable modem for its DOCSIS operational status
-    ...                      over SNMP, from the DUT
-    ...              Step 2. The answer has to be INTEGER: 12, that is operational
-    ...              Step 3. The console of the cable modem is a manual step of the
-    ...                      bench procedure: 'CM> show status' has to report
-    ...                      'Docsis Registration Status: Operational'
-    [Tags]    SNMP    BENCH
-    VAR    ${sc_log}    ${case_name}-cm_snmp.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     ${out}=    IT COMMON - Run Linux Command And Return    snmpget -v2c -c public ${CM_SNMP_ADDRESS} 1.3.6.1.2.1.10.127.1.2.2.1.1.2
     Log    ${out}
     Should Contain    ${out}    INTEGER: 12
-
-[ALN-004-13]Run the AUTO calibration
-    [Documentation]
-    ...              Step 1. Enter the calibration view
-    ...              Step 2. Start the calibration in auto mode
-    ...              Step 3. The four stages have to run and end with a success
-    ...              Step 4. Show the calibration status
-    ...              Step 5. Leave the view
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-calibration_auto.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -382,15 +341,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     Should Contain    ${status}    STAGE_DS2, Status: ALIGNED
     Should Contain    ${status}    STAGE_DS3, Status: ALIGNED
     Should Contain    ${status}    STAGE_US1, Status: ALIGNED
-
-[ALN-004-14]Run the NAFE calibration with the NP DS adjustment disabled
-    [Documentation]
-    ...              Step 1. Read the JXP tilt of the RF board
-    ...              Step 2. Disable the NP DS calibration adjustment
-    ...              Step 3. Run the NAFE calibration of both blocks
-    ...              Step 4. Enable the NP DS calibration adjustment again
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-nafe_calibration.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -408,14 +358,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
         ${ignore_after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj
         Should Contain    ${ignore_after}    get_ignore_np_ds_calib_adj = 0
     END
-
-[ALN-004-15]Apply the NAFE calibration output and restore the target TCP
-    [Documentation]
-    ...              Step 1. Set the interference ratio based to 0.0078125
-    ...              Step 2. Set the NP SoC target TCP to 36 dBmV
-    ...              Step 3. Read both back
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-nafe_output.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -427,30 +369,10 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     ${tcp}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp
     Log    ${tcp}
     IT COMMON - Cli Inline Number Should Equal    ${tcp}    value    36
-
-[ALN-004-16]Reboot the DUT and wait for it to come back
-    [Documentation]
-    ...              Step 1. Reboot the DUT with the reset command of the clish
-    ...              Step 2. Wait until the DUT really rebooted, the boot id has to be different
-    ...              Step 3. Wait until the DUT answers again
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-reboot.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
     ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
-
-[ALN-004-17]Run the second calibration pass
-    [Documentation]
-    ...              Step 1. Enter the calibration view
-    ...              Step 2. Run the DS1 and the DS2 stages in manual mode
-    ...              Step 3. Read the input power of the AFE
-    ...              Step 4. Set the NP target TCP to the AFE input TCP minus 0.2 dB,
-    ...                      at least 23.5 dBmV
-    ...              Step 5. Run the DS3 and the US1 stages in manual mode
-    ...              Step 6. Show the calibration status and leave the view
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-calibration_manual.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END
@@ -478,14 +400,6 @@ ${ALN_LINEUP_FAILED}    ${FALSE}
     Should Contain    ${cal_status}    STAGE_DS2, Status: ALIGNED
     Should Contain    ${cal_status}    STAGE_DS3, Status: ALIGNED
     Should Contain    ${cal_status}    STAGE_US1, Status: ALIGNED
-
-[ALN-004-18]Clear the calibration required flag
-    [Documentation]
-    ...              Step 1. Read the calibration required flag
-    ...              Step 2. Clear it
-    ...              Step 3. Read it back
-    [Tags]    CLI    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-calib_req_flag.log    scope=TEST
     IF    $ALN_LINEUP_FAILED
         Skip    A preceding lineup configuration failed; dependent steps must not run.
     END

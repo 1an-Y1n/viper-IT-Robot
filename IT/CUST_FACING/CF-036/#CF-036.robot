@@ -19,9 +19,16 @@ ${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
     ...              Step 1. GET the ds-profile of the north port
     ...              Step 2. GET the ds-profile of the south port
     ...              Step 3. Both answers have to hold the five fields of a port configuration
-    [Tags]    GNMI
+    ...              Step 4. GET the ds-profile of the unit
+    ...              Step 5. SET the ds-profile of the north and of the south port in one request
+    ...              Step 6. The answer has to carry the updates of the request
+    ...              Step 7. GET the ds-profile again and check that it carries the values that were written
+    ...              Step 8. Check the ampapp_data.json of the unit
+    ...              Step 9. Put the ds-profile of the unit back
+    [Tags]    GNMI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
     VAR    @{port_leaves}    data-set-name    ds-power-min-freq-dbmv    ds-power-max-freq-dbmv    min-frequency-hertz    max-frequency-hertz
+    VAR    @{updates}    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/data-set-name:::string:::TEST_PROFILE    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-min-freq-dbmv:::float:::26.00    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-max-freq-dbmv:::float:::45.00    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/min-frequency-hertz:::uint:::108000000    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/max-frequency-hertz:::uint:::1217000000    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/data-set-name:::string:::TEST_PROFILE    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-min-freq-dbmv:::float:::26.00    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-max-freq-dbmv:::float:::45.00    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/min-frequency-hertz:::uint:::108000000    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/max-frequency-hertz:::uint:::1217000000    /ds-profile/step[step-index=0]/step-db:::float:::0    /ds-profile/step[step-index=0]/step-frequency-hz:::uint:::1002000000    /ds-profile/oob[oob-index=0]/center-frequency-hz:::uint:::100000000    /ds-profile/oob[oob-index=0]/channel-bandwidth-hz:::uint:::2000000    /ds-profile/oob[oob-index=0]/channel-power-dbmv-tcp:::float:::2.0
     ${north}=    IT COMMON - Gnmi Get And Return    ${north_path}
     ${north_value}=    IT COMMON - Gnmi Get Leaf Value    ${north}    ${north_path}
     ${north_port}=    Evaluate    $north_value.get('AMP_PORT_NORTH', $north_value) if isinstance($north_value, dict) else $north_value    modules=builtins
@@ -32,19 +39,6 @@ ${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
     ${south_port}=    Evaluate    $south_value.get('AMP_PORT_SOUTH', $south_value) if isinstance($south_value, dict) else $south_value    modules=builtins
     Log    ${south_port}
     IT COMMON - Gnmi Leaves Should Exist    ${south_port}    ${port_leaves}
-
-[CF-036-2]SET the ds-profile of both ports in one atomic request
-    [Documentation]
-    ...              Step 1. GET the ds-profile of the unit
-    ...              Step 2. SET the ds-profile of the north and of the south port in one request
-    ...              Step 3. The answer has to carry the updates of the request
-    ...              Step 4. GET the ds-profile again and check that it carries the values that were written
-    ...              Step 5. Check the ampapp_data.json of the unit
-    ...              Step 6. Put the ds-profile of the unit back
-    [Tags]    GNMI    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-2_set.log    scope=TEST
-    VAR    @{port_leaves}    data-set-name    ds-power-min-freq-dbmv    ds-power-max-freq-dbmv    min-frequency-hertz    max-frequency-hertz
-    VAR    @{updates}    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/data-set-name:::string:::TEST_PROFILE    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-min-freq-dbmv:::float:::26.00    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-max-freq-dbmv:::float:::45.00    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/min-frequency-hertz:::uint:::108000000    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/max-frequency-hertz:::uint:::1217000000    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/data-set-name:::string:::TEST_PROFILE    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-min-freq-dbmv:::float:::26.00    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-max-freq-dbmv:::float:::45.00    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/min-frequency-hertz:::uint:::108000000    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/max-frequency-hertz:::uint:::1217000000    /ds-profile/step[step-index=0]/step-db:::float:::0    /ds-profile/step[step-index=0]/step-frequency-hz:::uint:::1002000000    /ds-profile/oob[oob-index=0]/center-frequency-hz:::uint:::100000000    /ds-profile/oob[oob-index=0]/channel-bandwidth-hz:::uint:::2000000    /ds-profile/oob[oob-index=0]/channel-power-dbmv-tcp:::float:::2.0
     ${before}=    IT COMMON - Gnmi Get And Return    /ds-profile
     ${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /ds-profile
     Log    ${before_value}

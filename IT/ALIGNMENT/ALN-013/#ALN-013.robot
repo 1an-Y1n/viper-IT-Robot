@@ -17,24 +17,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Documentation]
     ...              Step 1. GET amp-alignment[alignment-type=*]
     ...              Step 2. Check that the answer holds the five alignment types
+    ...              Step 3. GET the stage container, the alignment status and the
+    ...                      alignment status update time of every alignment type
+    ...              Step 4. Check that the status is one of the four known states
+    ...              Step 5. Check that the update time is a timestamp, it is empty
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_root.log    scope=TEST
+    VAR    @{allowed_statuses}    ALIGN_STATUS_UNALIGNED    ALIGN_STATUS_IN_PROGRESS    ALIGN_STATUS_ALIGNED    ALIGN_STATUS_FAILURE
     ${response}=    IT COMMON - Gnmi Get And Return    amp-alignment[alignment-type=*]
     ${values}=    IT COMMON - Gnmi Get All Values    ${response}
     Log    ${values}
     ${types}=    Evaluate    [v.get('alignment-type') for v in $values]    modules=builtins
     Log    ${types}
     Lists Should Be Equal    ${types}    ${alignment_types}    ignore_order=${True}
-
-[ALN-013-2]GET the container, the status and the update time of every stage
-    [Documentation]
-    ...              Step 1. GET the stage container, the alignment status and the
-    ...                      alignment status update time of every alignment type
-    ...              Step 2. Check that the status is one of the four known states
-    ...              Step 3. Check that the update time is a timestamp, it is empty
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-2_stages.log    scope=TEST
-    VAR    @{allowed_statuses}    ALIGN_STATUS_UNALIGNED    ALIGN_STATUS_IN_PROGRESS    ALIGN_STATUS_ALIGNED    ALIGN_STATUS_FAILURE
     FOR    ${type}    IN    @{alignment_types}
         ${container_path}=    Catenate    SEPARATOR=    amp-alignment[alignment-type=${type}]
         ${status_path}=    Catenate    SEPARATOR=    ${container_path}/alignment-status

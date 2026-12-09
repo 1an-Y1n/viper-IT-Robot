@@ -18,7 +18,10 @@ ${restore}    ${EMPTY}
     ...              Step 1. GET the three attenuations
     ...              Step 2. SET the three attenuations
     ...              Step 3. GET them again and check that they took
-    [Tags]    GNMI    WRITE
+    ...              Step 4. Read the attenuation table of the RF board
+    ...              Step 5. The configured value of the three components has to be the value that was set
+    ...              Step 6. Read the rfboard_data.json of the unit
+    [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     VAR    @{indices}    0    1    2
     @{originals}=    Create List
@@ -53,14 +56,6 @@ ${restore}    ${EMPTY}
     END
     ${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path was down for ${back_path} seconds after the SET
-
-[CF-042-2]Check the attenuations in the RF board
-    [Documentation]
-    ...              Step 1. Read the attenuation table of the RF board
-    ...              Step 2. The configured value of the three components has to be the value that was set
-    ...              Step 3. Read the rfboard_data.json of the unit
-    [Tags]    CLI    FILE
-    VAR    ${sc_log}    ${case_name}-2_rfboard.log    scope=TEST
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     Log    ${cli}
     ${before_lines}=    Evaluate    [line for line in $cli.splitlines() if 'NP_DS_ATT_BEFORE_LNA' in line]    modules=builtins

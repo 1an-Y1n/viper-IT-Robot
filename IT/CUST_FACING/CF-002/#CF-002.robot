@@ -18,6 +18,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 1. The suite logs in with the default account of the template, the login itself is done by the suite setup
     ...              Step 2. Run a command on the clish shell
     ...              Step 3. The prompt of the clish shell has to be the one of the template
+    ...              Step 4. Execute debug shell on the clish shell
+    ...              Step 5. The prompt of the linux shell has to be bash-3.2#
+    ...              Step 6. Leave the linux shell again, the prompt of the clish comes back
+    ...              Step 7. Reach the HAL through the brcmhal wrapper of the linux shell
+    ...              Step 8. The prompt of the HAL has to be there
+    ...              Step 9. Enter the brcmsystem wrapper and check its prompt
+    ...              Step 10. Enter the brcmhal wrapper and check its prompt
+    ...              Step 11. Enter the brcmupgrade wrapper and check its prompt
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_clish_prompt.log    scope=TEST
     ${account}=    Evaluate    $SSH_DUT_IT['username']    modules=builtins
@@ -30,14 +38,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    The prompt of the clish shell is ${prompt}
     Should Start With    ${prompt}    [    msg=The clish prompt of the DUT does not carry the MAC address of the DUT: ${prompt}
     Should End With    ${prompt}    FDX-AMP>$    msg=The prompt of the clish shell is not the one of the template: ${prompt}
-
-[CF-002-2]Enter the linux shell and check its prompt
-    [Documentation]
-    ...              Step 1. Execute debug shell on the clish shell
-    ...              Step 2. The prompt of the linux shell has to be bash-3.2#
-    ...              Step 3. Leave the linux shell again, the prompt of the clish comes back
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-2_linux_prompt.log    scope=TEST
     ${buffer}=    IT COMMON - Run Clish Command And Return Buffer    debug shell    timeout=20    prompt=bash-3.2#
     Log    ${buffer}
     ${lines}=    Evaluate    [line for line in $buffer.splitlines() if 'bash-3.2#' in line]    modules=builtins
@@ -45,24 +45,9 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${out}=    IT COMMON - Run Clish Command And Return Raw    exit    prompt=FDX-AMP>$
     Log    ${out}
     Should Contain    ${out}    FDX-AMP>$    msg=The linux shell did not give the clish shell back
-
-[CF-002-3]Check the prompt of the Broadcom HAL
-    [Documentation]
-    ...              Step 1. Reach the HAL through the brcmhal wrapper of the linux shell
-    ...              Step 2. The prompt of the HAL has to be there
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-3_hal_prompt.log    scope=TEST
     ${hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -c '' -s /tmp/brcmhal.sock -t 2000    timeout=60
     Log    ${hal}
     Should Contain    ${hal}    hal>    msg=The HAL of the DUT did not print its prompt
-
-[CF-002-4]Check the three Broadcom CLI wrappers
-    [Documentation]
-    ...              Step 1. Enter the brcmsystem wrapper and check its prompt
-    ...              Step 2. Enter the brcmhal wrapper and check its prompt
-    ...              Step 3. Enter the brcmupgrade wrapper and check its prompt
-    [Tags]    CLI
-    VAR    ${sc_log}    ${case_name}-4_cliwrapper.log    scope=TEST
     ${brcmsystem}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -c '' -s /tmp/brcmsystem.sock -t 2000    timeout=60
     Log    ${brcmsystem}
     Should Contain    ${brcmsystem}    brcmsystem>    msg=The brcmsystem wrapper of the DUT did not print its prompt

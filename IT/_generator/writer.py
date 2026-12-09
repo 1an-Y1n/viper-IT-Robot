@@ -102,6 +102,65 @@ def C(name, body, doc=None, tags=None, log=None, vars=None):
     }
 
 
+def merge_suite_cases(spec):
+    """Merge every case of a suite into one, so the suite runs as a single
+    test case (the "one item, one case" rule of the review pass).
+
+    The body lines of the cases are concatenated in order; the documentation
+    steps are renumbered across the whole suite; the tags are merged without
+    duplicates. The teardown of the suite is untouched.
+
+    The log of the merged case is the log of the first case: the writer
+    declares ``${sc_log}`` once for the merged case, and every body line of
+    the suite writes into that one file. A ``VAR    ${sc_log}`` line that a
+    case body carries itself (none do today, the writer owns the declaration)
+    would be kept as it is.
+    """
+    cases = spec["cases"]
+    if len(cases) <= 1:
+        return spec
+    body = []
+    doc = []
+    tags = []
+    vars_seen = set()
+    case_vars = []
+    for case in cases:
+        for line in case["body"]:
+            body.append(line)
+        doc.extend(case["doc"])
+        for tag in case["tags"]:
+            if tag not in tags:
+                tags.append(tag)
+        for name, value in case["vars"]:
+            if name not in vars_seen:
+                vars_seen.add(name)
+                case_vars.append((name, value))
+    # Renumber the "Step N." lines of the merged documentation, keeping the
+    # continuation lines (the ones that do not start with "Step") attached to
+    # the step they belong to.
+    renumbered = []
+    counter = 0
+    for line in doc:
+        stripped = line.strip()
+        if stripped.startswith("Step "):
+            counter += 1
+            # "Step 3. words" -> "Step N. words"
+            head = stripped.split(".", 1)
+            suffix = head[1].lstrip() if len(head) > 1 else ""
+            renumbered.append("Step %d. %s" % (counter, suffix))
+        else:
+            renumbered.append(line)
+    merged = C(
+        name=cases[0]["name"],
+        body=body,
+        doc=renumbered,
+        tags=tags,
+        log=cases[0]["log"],
+        vars=case_vars,
+    )
+    return dict(spec, cases=[merged])
+
+
 def _dict_items(value):
     """The items of a dictionary variable.
 

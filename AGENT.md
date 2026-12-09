@@ -272,6 +272,13 @@ at a time:
 
 ASC is **not** in the scope of this pass.
 
+**One item, one case.** Since 2026-12-09 every suite of PAB, ALIGNMENT and
+CUST_FACING runs as a **single test case**: the generator merges the cases of
+a suite into one (`writer.merge_suite_cases` in `IT/_generator/`), so a suite
+is the whole flow of the item in one case, and its documentation carries the
+renumbered steps of every original case. ASC keeps its own case structure.
+Hand written suites (PAB-001) are already single case.
+
 **One item at a time, user gated.** The agent reads the whole item (template
 row, suite, generator spec, DUT reference) and renders it on the progress
 page; **the user points out what to adjust, one item at a time, and the

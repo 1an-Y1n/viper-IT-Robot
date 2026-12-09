@@ -22,7 +22,28 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Read the MSC statistics
     ...              Step 6. Read the MGC timeout
     ...              Step 7. Read the bypass controller decision
-    [Tags]    CLI
+    ...              Step 8. Read the state and the controller that are in place now
+    ...              Step 9. Set the state to 3 (RUNNING) and read the state again
+    ...              Step 10. Set the state with the name of the state and read the state again
+    ...              Step 11. Set the controller to 3 (ASC) and read the controller again
+    ...              Step 12. Set the controller with the name of the controller and read it again
+    ...              
+    ...              The state setter is not implemented: the command succeeds but the
+    ...              state does not change. The controller setter is implemented on
+    ...              007ER5, but the MSC hands the amplifier only up its priority
+    ...              (NONE < ASC < MGC < PAB = ALN): a set to a controller of lower
+    ...              priority is refused and the value stays. The restore of the
+    ...              controller is attempted and its refusal is reported.
+    ...              Step 13. Read the MGC timeout that is in place now
+    ...              Step 14. Set the timeout to 300 s and read it back
+    ...              Step 15. Set the timeout to the two ends of the range and read it back
+    ...              Step 16. Set a timeout out of the range and check that the value does not change
+    ...              Step 17. Put the timeout that was in place before back
+    ...              Step 18. Read the bypass controller decision that is in place now
+    ...              Step 19. Set the decision to 1 and read it back
+    ...              Step 20. Set the decision to 0 and read it back
+    ...              Step 21. Put the decision that was in place before back
+    [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_read.log    scope=TEST
     VAR    @{states}    INIT    RUNNING    SUSPEND
     VAR    @{controllers}    NONE    PAB    ALN    ASC    MGC
@@ -63,25 +84,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    ${bypass}
     ${bypass_value}=    IT COMMON - Get Cli Field    ${bypass}    Bypass controller decision
     IT COMMON - Value Should Be One Of    ${bypass_value}    ${decisions}
-
-[CF-061-2]Set the MSC state and the MSC controller
-    [Documentation]
-    ...              Step 1. Read the state and the controller that are in place now
-    ...              Step 2. Set the state to 3 (RUNNING) and read the state again
-    ...              Step 3. Set the state with the name of the state and read the state again
-    ...              Step 4. Set the controller to 3 (ASC) and read the controller again
-    ...              Step 5. Set the controller with the name of the controller and read it again
-    ...              
-    ...              The state setter is not implemented: the command succeeds but the
-    ...              state does not change. The controller setter is implemented on
-    ...              007ER5, but the MSC hands the amplifier only up its priority
-    ...              (NONE < ASC < MGC < PAB = ALN): a set to a controller of lower
-    ...              priority is refused and the value stays. The restore of the
-    ...              controller is attempted and its refusal is reported.
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-2_set_state.log    scope=TEST
-    VAR    @{states}    INIT    RUNNING    SUSPEND
-    VAR    @{controllers}    NONE    PAB    ALN    ASC    MGC
     ${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_msc_state
     ${state_value}=    IT COMMON - Get Cli Field    ${before}    MSC state
     ${state_number}=    Evaluate    int($state_value.split('(')[1].split(')')[0]) if '(' in $state_value else None    modules=builtins
@@ -130,16 +132,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Log    The MSC controller was put back: ${back}
         END
     END
-
-[CF-061-3]Set the MGC timeout and put it back
-    [Documentation]
-    ...              Step 1. Read the MGC timeout that is in place now
-    ...              Step 2. Set the timeout to 300 s and read it back
-    ...              Step 3. Set the timeout to the two ends of the range and read it back
-    ...              Step 4. Set a timeout out of the range and check that the value does not change
-    ...              Step 5. Put the timeout that was in place before back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-3_timeout.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_mgc_timeout
     ${old}=    IT COMMON - Get Cli Field    ${before}    MGC timeout
     ${old_seconds}=    Evaluate    int(float($old.split()[0]))    modules=builtins
@@ -169,15 +161,6 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${back}=    IT COMMON - Run Linux Command And Return    sc_msc_cli set_mgc_timeout ${old_seconds}
         Log    The MGC timeout was put back: ${back}
     END
-
-[CF-061-4]Toggle the bypass controller decision and put it back
-    [Documentation]
-    ...              Step 1. Read the bypass controller decision that is in place now
-    ...              Step 2. Set the decision to 1 and read it back
-    ...              Step 3. Set the decision to 0 and read it back
-    ...              Step 4. Put the decision that was in place before back
-    [Tags]    CLI    WRITE
-    VAR    ${sc_log}    ${case_name}-4_bypass.log    scope=TEST
     ${before}=    IT COMMON - Run Linux Command And Return    sc_msc_cli get_bypass_controller_decision
     ${old}=    IT COMMON - Get Cli Field    ${before}    Bypass controller decision
     ${old_argument}=    Evaluate    1 if '${old}'.strip().lower() == 'enabled' else 0    modules=builtins

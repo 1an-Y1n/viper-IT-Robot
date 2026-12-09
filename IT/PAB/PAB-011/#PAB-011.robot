@@ -20,7 +20,9 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     ...              Step 2. Call GetPabStatus
     ...              Step 3. Check that the call succeeded
     ...              Step 4. Check the fields of the pabStatus object
-    [Tags]    GRPC
+    ...              Step 5. GET the PAB status with sc_cli
+    ...              Step 6. Compare the mode, the stage and the running status of both answers
+    [Tags]    GRPC    CLI
     VAR    ${sc_log}    ${case_name}-1_grpc.log    scope=TEST
     ${response}=    IT COMMON - Wait For Grpc Nested Field Value
     ...    ${proto}    ${method}
@@ -35,13 +37,6 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     IT COMMON - Grpc Field Should Exist    ${status}    runningMode
     IT COMMON - Grpc Field Should Exist    ${status}    currentStage
     IT COMMON - Grpc Field Should Exist    ${status}    runningStatus
-
-[PAB-011-2]Cross check the gRPC status with the CLI
-    [Documentation]
-    ...              Step 1. GET the PAB status with sc_cli
-    ...              Step 2. Compare the mode, the stage and the running status of both answers
-    [Tags]    GRPC    CLI
-    VAR    ${sc_log}    ${case_name}-2_grpc_cli.log    scope=TEST
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
