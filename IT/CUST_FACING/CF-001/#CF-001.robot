@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: Run the sanity check script of the DUT
 Documentation    CUST_FACING | Sanity Check
-...              Run the sanity check of the DUT and check that every check of it passes (User Guide 10.1). The checks that ship in the firmware under /usr/bin are wrong on this firmware, so the corrected scripts of resource/Sanity_test are written to /data/Sanity_test on the DUT and the corrected entry point is run from there; the checks that are right in the firmware are still sourced from /usr/bin. The script reads the gNMI tree of the DUT, so a running alignment would make it report a failed check.
+...              Run the sanity check of the DUT and check that every check of it passes (User Guide 10.1). The checks that ship in the firmware under /usr/bin are wrong on this firmware, so the corrected scripts of resource/Sanity_test are written to /data/Sanity_test on the DUT and the corrected entry point is run from there; the checks that are right in the firmware are still sourced from /usr/bin. The script reads the gNMI tree of the DUT, so a running alignment would make it report a failed check. The suite restores the factory configuration first, so that the checks read a unit that no earlier item has left a state on.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -16,14 +16,23 @@ ${sanity_entry}    amp-gnmi-check_fix.sh
 @{sanity_fix_scripts}    amp-gnmi-check_fix.sh    test-alignment_fix.sh    test-ds-us-profiles_fix.sh    test-port-status_fix.sh    test-rf-components_fix.sh
 ${sanity_checks}    15
 *** Test Cases ***
-[CF-001-1]Run the sanity check script
+[CF-001-1]Restore the factory configuration
     [Documentation]
-    ...              Step 1. Wait until no alignment is running, the script reads the alignment status
-    ...              Step 2. Write the corrected scripts to /data/Sanity_test, every one of them has to be there byte for byte
-    ...              Step 3. Run ./amp-gnmi-check_fix.sh from /data/Sanity_test
-    ...              Step 4. Check the summary of the script: every check has to have passed
-    [Tags]    FILE    WRITE
-    VAR    ${sc_log}    ${case_name}-1_sanity.log    scope=TEST
+    ...              Step 1. Read the boot id of the DUT
+    ...              Step 2. Restore the factory configuration; the DUT reboots itself
+    ...              Step 3. Wait until the DUT really rebooted, the boot id has to be different
+    ...              Step 4. Wait until the DUT answers again
+    ...              The sanity check reads the state of the DUT, so it has to start from the factory state: the residue of an earlier item (a failed calibration, a test lineup) makes its checks fail
+    ...              Step 5. Wait until no alignment is running, the script reads the alignment status
+    ...              Step 6. Write the corrected scripts to /data/Sanity_test, every one of them has to be there byte for byte
+    ...              Step 7. Run ./amp-gnmi-check_fix.sh from /data/Sanity_test
+    ...              Step 8. Check the summary of the script: every check has to have passed
+    [Tags]    CLI    WRITE    FILE
+    VAR    ${sc_log}    ${case_name}-0_factory_reset.log    scope=TEST
+    ${before}=    IT COMMON - Get DUT Boot ID
+    Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
+    ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10
+    IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
     ${idle}=    IT COMMON - Wait For No Gnmi Instance With    amp-alignment[alignment-type=*]    alignment-status    ALIGN_STATUS_IN_PROGRESS    timeout=300
     ${dir}=    IT COMMON - Run Linux Command And Return    mkdir -p ${sanity_dir} && echo ${sanity_dir} is ready    timeout=30
     Should Contain    ${dir}    is ready    msg=The directory ${sanity_dir} could not be created on the DUT, the answer of the DUT is in the log above

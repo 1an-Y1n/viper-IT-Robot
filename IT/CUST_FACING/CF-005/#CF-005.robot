@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Check that the syslog backup appears after the boot
+# @comment: Check that the syslog backup appears after the reboot
 Documentation    CUST_FACING | System & Basic Configuration
-...              Three minutes after the boot the syslog_backup.tar.1.gz has to appear in sc_nonvol (User Guide 10.3). The factory default and the reboot are steps of the bench: the suite checks the backup of the boot that the bench made.
+...              Three minutes after the boot the syslog_backup.tar.1.gz has to appear in sc_nonvol (User Guide 10.3). The suite reboots the DUT itself and checks the backup of that boot.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -13,15 +13,17 @@ Suite Teardown   Suite Teardown
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
 # the suite carries no variable of its own
 *** Test Cases ***
-[CF-005-1]Check that the syslog backup of this boot is there
+[CF-005-1]Reboot the DUT and check that the syslog backup of this boot appears
     [Documentation]
-    ...              Prerequisite of the bench: the DUT was factory defaulted and rebooted before this suite
-    ...              Step 1. Read the time of the boot of the DUT
-    ...              Step 2. Wait for /mnt/sc_nonvol/syslog_backup.tar.1.gz, it is written about three minutes after the boot
-    ...              Step 3. The backup has to be there and it must not be empty
-    ...              Step 4. The backup has to be the one of this boot, it must be newer than the boot
-    [Tags]    FILE    BENCH
+    ...              Step 1. Reboot the DUT and wait for it to come back
+    ...              Step 2. Read the time of the boot of the DUT
+    ...              Step 3. Wait for /mnt/sc_nonvol/syslog_backup.tar.1.gz, it is written about three minutes after the boot
+    ...              Step 4. The backup has to be there and it must not be empty
+    ...              Step 5. The backup has to be the one of this boot, it must be newer than the boot
+    [Tags]    FILE
     VAR    ${sc_log}    ${case_name}-1_syslog_backup.log    scope=TEST
+    ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
+    Log    The DUT was rebooted, the age of the system is ${after} seconds
     ${uptime}=    IT COMMON - Get Dut Uptime Seconds
     ${now}=    IT COMMON - Run Linux Command And Return    date +%s    timeout=30
     ${boot}=    Evaluate    int($now.strip()) - int($uptime)    modules=builtins

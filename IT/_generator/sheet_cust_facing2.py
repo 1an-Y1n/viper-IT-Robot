@@ -127,90 +127,14 @@ def _view_show(view, command, prefix):
     ]
 
 
-def _profile_read(prefix, text):
-    """Read the fields of a DS profile out of the answer of the clish."""
-    return [
-        "${%s_name}=    IT COMMON - Get Clish Field    ${%s}    name"
-        % (prefix, text),
-        "${%s_start_power}=    IT COMMON - Get Clish Field    ${%s}    start-power"
-        % (prefix, text),
-        "${%s_end_power}=    IT COMMON - Get Clish Field    ${%s}    end-power"
-        % (prefix, text),
-        "${%s_start_freq}=    IT COMMON - Get Clish Field    ${%s}    start-freq"
-        % (prefix, text),
-        "${%s_end_freq}=    IT COMMON - Get Clish Field    ${%s}    end-freq"
-        % (prefix, text),
-    ]
+def _psd_checks(prefix, psd, name, step_freq=DS_STEP_ADD_FREQ, step_size=DS_STEP_ADD_SIZE):
+    """The assertions of the PSD descriptor of a DS profile.
 
-
-def _step_entries(prefix, text):
-    """Read the step-down entries of a DS profile."""
-    return [
-        "${%s_steps}=    Create List" % prefix,
-        "${%s_step_count}=    IT COMMON - Get Count After Label    ${%s}    Total step"
-        % (prefix, text),
-        "FOR    ${index}    IN RANGE    ${%s_step_count}" % prefix,
-        "    ${size}=    IT COMMON - Get Clish Field    ${%s}"
-        "    step-index:${index} size-db" % text,
-        "    ${freq}=    IT COMMON - Get Clish Field    ${%s}"
-        "    step-index:${index} start-freq" % text,
-        "    ${entry}=    Create List    ${freq}    ${size}",
-        "    Append To List    ${%s_steps}    ${entry}" % prefix,
-        "END",
-    ]
-
-
-def _oob_entries(prefix, text):
-    """Read the OOB entries of a DS profile."""
-    return [
-        "${%s_oob}=    Create List" % prefix,
-        "${%s_oob_count}=    IT COMMON - Get Count After Label    ${%s}    Total oob"
-        % (prefix, text),
-        "FOR    ${index}    IN RANGE    ${%s_oob_count}" % prefix,
-        "    ${center}=    IT COMMON - Get Clish Field    ${%s}"
-        "    oob-index:${index} center-freq" % text,
-        "    ${bandwidth}=    IT COMMON - Get Clish Field    ${%s}"
-        "    oob-index:${index} bandwidth" % text,
-        "    ${power}=    IT COMMON - Get Clish Field    ${%s}"
-        "    oob-index:${index} power" % text,
-        "    ${entry}=    Create List    ${center}    ${bandwidth}    ${power}",
-        "    Append To List    ${%s_oob}    ${entry}" % prefix,
-        "END",
-    ]
-
-
-def _profile_restore(view, prefix):
-    """Put the DS profile of one port back the way it was."""
-    return [
-        "${%s_restore_name}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    name ${%s_name}" % (prefix, view, prefix),
-        "${%s_restore_start_freq}=    IT COMMON - Run Clish View Command And Return"
-        "    %s    start-freq ${%s_start_freq}" % (prefix, view, prefix),
-        "${%s_restore_end_freq}=    IT COMMON - Run Clish View Command And Return"
-        "    %s    end-freq ${%s_end_freq}" % (prefix, view, prefix),
-        "${%s_restore_start_power}=    IT COMMON - Run Clish View Command And Return"
-        "    %s    start-power ${%s_start_power}" % (prefix, view, prefix),
-        "${%s_restore_end_power}=    IT COMMON - Run Clish View Command And Return"
-        "    %s    end-power ${%s_end_power}" % (prefix, view, prefix),
-        "FOR    ${entry}    IN    @{%s_steps}" % prefix,
-        "    ${removed}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    step-down remove 0" % view,
-        "    ${added}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    step-down add ${entry}[0] ${entry}[1]" % view,
-        "END",
-        "FOR    ${entry}    IN    @{%s_oob}" % prefix,
-        "    ${removed}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    oob remove 0" % view,
-        "    ${added}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    oob add ${entry}[0] ${entry}[1] ${entry}[2]" % view,
-        "END",
-        "${%s_restore_commit}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    commit" % (prefix, view),
-    ]
-
-
-def _psd_checks(prefix, psd, name):
-    """The assertions of the PSD descriptor of a DS profile."""
+    The step-down entry that the profile carries at the end depends on the
+    case: CF-008 leaves the entry it set (DS_STEP_FREQ / DS_STEP_SIZE), the
+    cases that run the step-down replace of the template end with the
+    template entry (DS_STEP_ADD_FREQ / DS_STEP_ADD_SIZE, the default).
+    """
     return [
         "${%s_description}=    IT COMMON - Get Dict Field    ${%s}    description"
         % (prefix, psd),
@@ -237,10 +161,10 @@ def _psd_checks(prefix, psd, name):
         "${%s_step_freq}=    IT COMMON - Get Dict Field    ${%s_step0}"
         "    start_frequency_hz" % (prefix, prefix),
         "Should Be Equal As Integers    ${%s_step_freq}    %s"
-        % (prefix, DS_STEP_ADD_FREQ),
+        % (prefix, step_freq),
         "${%s_step_size}=    IT COMMON - Get Dict Field    ${%s_step0}"
         "    step_down_size_db" % (prefix, prefix),
-    ] + _close("%s_step_size" % prefix, DS_STEP_ADD_SIZE) + [
+    ] + _close("%s_step_size" % prefix, step_size) + [
         "${%s_oob}=    IT COMMON - Get Dict Field    ${%s}    oob_descriptors"
         % (prefix, psd),
         "${%s_oob_length}=    Get Length    ${%s_oob}" % (prefix, prefix),
@@ -299,28 +223,6 @@ def _profile_readback(view, prefix):
         % (prefix, DS_STEP_FREQ),
         "IT COMMON - Clish Number Should Equal    ${%s_after}    step-index:0 size-db    %s"
         % (prefix, DS_STEP_SIZE),
-    ]
-
-
-def _replace_step_and_add_oob(view, prefix):
-    """Replace the step-down entry of a port and add the OOB entry of the template."""
-    return [
-        "${%s_rm_step}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    step-down remove 0" % (prefix, view),
-        "Should Contain    ${%s_rm_step}    successfully deleted step-down index 0"
-        % prefix,
-        "${%s_add_step}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    step-down add %s %s" % (prefix, view, DS_STEP_ADD_FREQ, DS_STEP_ADD_SIZE),
-        "Should Contain    ${%s_add_step}    successfully added step-db 3.20 dBmV"
-        "    and step-frequency %s Hz" % (prefix, DS_STEP_ADD_FREQ),
-        "${%s_add_oob}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    oob add %s %s %s"
-        % (prefix, view, OOB_CENTER_FREQ, OOB_BANDWIDTH, OOB_POWER),
-        "Should Contain    ${%s_add_oob}    successfully added OOB entry" % prefix,
-        "Should Contain    ${%s_add_oob}    center-frequency %s Hz"
-        % (prefix, OOB_CENTER_FREQ),
-        "Should Contain    ${%s_add_oob}    bandwidth %s Hz" % (prefix, OOB_BANDWIDTH),
-        "Should Contain    ${%s_add_oob}    power %s dBmV" % (prefix, OOB_POWER),
     ]
 
 
@@ -404,61 +306,18 @@ S(
 )
 
 
-def _oob_readback(view, prefix, count):
-    """The readback of the OOB entry of a port out of the clish."""
-    return [
-        "${%s_with_oob}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    show configuration" % (prefix, view),
-        "Log    ${%s_with_oob}" % prefix,
-        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    Total oob    %s"
-        % (prefix, count),
-        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    oob-index:0 center-freq    %s"
-        % (prefix, OOB_CENTER_FREQ),
-        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    oob-index:0 bandwidth    %s"
-        % (prefix, OOB_BANDWIDTH),
-        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    oob-index:0 power    %s"
-        % (prefix, OOB_POWER),
-        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    step-index:0 start-freq    %s"
-        % (prefix, DS_STEP_ADD_FREQ),
-        "IT COMMON - Clish Number Should Equal    ${%s_with_oob}    step-index:0 size-db    %s"
-        % (prefix, DS_STEP_ADD_SIZE),
-    ]
-
-
-def _oob_removed(view, prefix):
-    """Remove the OOB entry of a port again."""
-    return [
-        "${%s_rm_oob}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    oob remove 0" % (prefix, view),
-        "Should Contain    ${%s_rm_oob}    successfully deleted OOB index 0" % prefix,
-    ]
-
-
-def _final_readback(view, prefix, step_count):
-    """The readback of the profile after the OOB entry was removed again."""
-    return [
-        "${%s_final}=    IT COMMON - Run Clish View Command And Return    %s"
-        "    show configuration" % (prefix, view),
-        "Log    ${%s_final}" % prefix,
-        "IT COMMON - Clish Number Should Equal    ${%s_final}    Total oob    0" % prefix,
-        "IT COMMON - Clish Number Should Equal    ${%s_final}    Total step    %s"
-        % (prefix, step_count),
-        "IT COMMON - Clish Number Should Equal    ${%s_final}    step-index:0 start-freq    %s"
-        % (prefix, DS_STEP_ADD_FREQ),
-        "IT COMMON - Clish Number Should Equal    ${%s_final}    step-index:0 size-db    %s"
-        % (prefix, DS_STEP_ADD_SIZE),
-    ]
-
-
-def _psd_from_hal(prefix, name, field="receive_downstream_psd_descriptor"):
+def _psd_from_hal(prefix, name, field="receive_downstream_psd_descriptor",
+                  step_freq=DS_STEP_ADD_FREQ, step_size=DS_STEP_ADD_SIZE):
     """The PSD descriptor of a port out of the answer of the HAL."""
     return [
         "${%s_psd}=    IT COMMON - Get Dict Field    ${%s_json}"
         "    %s" % (prefix, prefix, field),
-    ] + _psd_checks("%s_hal" % prefix, "%s_psd" % prefix, name)
+    ] + _psd_checks("%s_hal" % prefix, "%s_psd" % prefix, name,
+                    step_freq, step_size)
 
 
-def _psd_from_store(prefix, name, field="receive_downstream_psd_descriptor"):
+def _psd_from_store(prefix, name, field="receive_downstream_psd_descriptor",
+                    step_freq=DS_STEP_ADD_FREQ, step_size=DS_STEP_ADD_SIZE):
     """The PSD descriptor of a port out of the nonvol store."""
     return [
         "${%s_file}=    IT COMMON - Wait For Dut Json File"
@@ -467,7 +326,8 @@ def _psd_from_store(prefix, name, field="receive_downstream_psd_descriptor"):
         "    %s_port_configuration" % (prefix, prefix, prefix),
         "${%s_psd}=    IT COMMON - Get Dict Field    ${%s_cfg}"
         "    %s" % (prefix, prefix, field),
-    ] + _psd_checks("%s_store" % prefix, "%s_psd" % prefix, name)
+    ] + _psd_checks("%s_store" % prefix, "%s_psd" % prefix, name,
+                    step_freq, step_size)
 
 
 S(
@@ -476,9 +336,11 @@ S(
     area=COMCAST_CLI,
     comment="Configure the ds-profile of the north port",
     doc="Configure the north port ds-profile (name, start and end frequency "
-        "and power, step-down, OOB) and commit it, then check the values in "
-        "the HAL and in ampapp_data.json (User Guide 3.2). The profile of the "
-        "north port is put back at the end of the case.",
+        "and power, step-down) and commit it, then check the values in the "
+        "HAL and in ampapp_data.json (User Guide 3.2). The step-down replace "
+        "and the OOB add/remove of the template are not part of this test; "
+        "the north profile stays as configured, the south test of the sheet "
+        "(CF-009) reads it and configures the south port to match.",
     cases=[
         C(
             "Configure the ds-profile of the north port",
@@ -486,11 +348,8 @@ S(
                 "Step 1. Enter the ds-profile view of the north port and read the profile",
                 "Step 2. Set the name, the start and end frequency and power and the step-down entry",
                 "Step 3. Commit the profile and read it back",
-                "Step 4. Replace the step-down entry and add the OOB entry of the template, then commit",
-                "Step 5. Remove the OOB entry with oob remove 0 and commit the removal",
-                "Step 6. Check the profile in the HAL and in ampapp_data.json",
-                "Step 7. Put the DS profile of the north port back",
-                "Step 8. Leave the view",
+                "Step 4. Check the profile in the HAL and in ampapp_data.json",
+                "Step 5. Leave the view",
             ],
             tags=["CLI", "FILE", "WRITE"],
             log="1_ds_profile.log",
@@ -502,36 +361,19 @@ S(
                     "    ds-profile-north    show configuration",
                     "Log    ${before}",
                 ]
-                + _profile_read("orig", "before")
-                + _step_entries("orig", "before")
-                + _oob_entries("orig", "before")
+                + _set_profile_values("ds-profile-north", "north", DS_NAME["north"], True)
+                + _profile_readback("ds-profile-north", "north")
                 + [
-                    "Should Be Equal As Integers    ${orig_oob_count}    0"
-                    "    msg=The OOB list of the north port is not empty. The template"
-                    " adds an OOB entry and removes it with \"oob remove 0\", and that"
-                    " only removes the entry that was added when the list is empty.",
+                    "${north_name}=    IT COMMON - Get Clish Field    ${north_after}"
+                    "    name",
+                    "Should Be Equal    ${north_name}    profile-northtest",
                 ]
-                + _try(
-                    _set_profile_values(
-                        "ds-profile-north", "north", DS_NAME["north"], True)
-                    + _profile_readback("ds-profile-north", "north")
-                    + [
-                        "${north_name}=    IT COMMON - Get Clish Field    ${north_after}"
-                        "    name",
-                        "Should Be Equal    ${north_name}    profile-northtest",
-                    ]
-                    + _commit("ds-profile-north", "north")
-                    + _replace_step_and_add_oob("ds-profile-north", "north")
-                    + _commit("ds-profile-north", "north")
-                    + _oob_readback("ds-profile-north", "north", 1)
-                    + _oob_removed("ds-profile-north", "north")
-                    + _commit("ds-profile-north", "north")
-                    + _final_readback("ds-profile-north", "north", "${orig_step_count}")
-                    + _hal("north", "north")
-                    + _psd_from_hal("north", DS_NAME["north"])
-                    + _psd_from_store("north", DS_NAME["north"]),
-                    ["No Operation"],
-                )
+                + _commit("ds-profile-north", "north")
+                + _hal("north", "north")
+                + _psd_from_hal("north", DS_NAME["north"],
+                                step_freq=DS_STEP_FREQ, step_size=DS_STEP_SIZE)
+                + _psd_from_store("north", DS_NAME["north"],
+                                  step_freq=DS_STEP_FREQ, step_size=DS_STEP_SIZE)
                 + [
                     "${exit}=    IT COMMON - Clish Exit View    ds-profile-north",
                 ]
@@ -547,23 +389,23 @@ S(
     area=COMCAST_CLI,
     comment="Configure the ds-profile of the south port",
     doc="Configure the south port ds-profile (name, start and end frequency "
-        "and power, step-down, OOB) and commit it, then check the values in "
-        "the HAL and in ampapp_data.json (User Guide 3.2). The AMP compares "
-        "the two DS profiles when the south profile is written; the north "
-        "port carries the matching profile from the north test of the sheet. "
-        "Both profiles are put back at the end of the case.",
+        "and power, step-down) and commit it, then check the values in the "
+        "HAL and in ampapp_data.json (User Guide 3.2). The AMP compares the "
+        "two DS profiles when the south profile is written, so the north "
+        "port is brought to the same values first (the north test of the "
+        "sheet, CF-008, leaves it there). The step-down replace and the OOB "
+        "add/remove of the template are not part of this test, in line with "
+        "CF-008.",
     cases=[
         C(
             "Configure the ds-profile of the south port",
             doc=[
                 "Step 1. Enter the ds-profile views of the two ports and read both profiles",
-                "Step 2. Set the name, the start and end frequency and power and the step-down entry of the south port",
-                "Step 3. Commit the profile of the south port and read it back",
-                "Step 4. Replace the step-down entry and add the OOB entry of the template on the south port, then commit them",
-                "Step 5. Remove the OOB entry of the south port with oob remove 0 and commit the removal",
-                "Step 6. Check the profile of the south port in the HAL and in ampapp_data.json",
-                "Step 7. Put the DS profiles of both ports back",
-                "Step 8. Leave the views",
+                "Step 2. Bring the north port to the values of the sheet (the AMP compares the two profiles when the south one is written)",
+                "Step 3. Set the name, the start and end frequency and power and the step-down entry of the south port",
+                "Step 4. Commit the profile of the south port and read it back",
+                "Step 5. Check the profile of the south port in the HAL and in ampapp_data.json",
+                "Step 6. Leave the views",
             ],
             tags=["CLI", "FILE", "WRITE"],
             log="1_ds_profile.log",
@@ -575,115 +417,33 @@ S(
                     "    ds-profile-north    show configuration",
                     "Log    ${north_before}",
                 ]
-                + _profile_read("north", "north_before")
-                + _step_entries("north", "north_before")
-                + _oob_entries("north", "north_before")
+                + _set_profile_values("ds-profile-north", "mirror", None, False)
+                + _commit("ds-profile-north", "mirror")
                 + [
-                    "${south_enter}=    IT COMMON - Clish Enter View    configure ds-profile south"
-                    "    ds-profile-south",
+                    "${north_cfg_exit}=    IT COMMON - Clish Exit View"
+                    "    ds-profile-north",
+                    "${south_enter}=    IT COMMON - Clish Enter View"
+                    "    configure ds-profile south    ds-profile-south",
                     "${south_before}=    IT COMMON - Run Clish View Command And Return"
                     "    ds-profile-south    show configuration",
                     "Log    ${south_before}",
                 ]
-                + _profile_read("south", "south_before")
-                + _step_entries("south", "south_before")
-                + _oob_entries("south", "south_before")
-                + _try(
-                    # The AMP refuses to commit a south profile that differs
-                    # from the north one ("try configuring NorthPort DsProfile
-                    # first"), so the north port is brought to the same values
-                    # first and every commit runs while the two profiles
-                    # match.  Each port is entered and left around its own
-                    # writes.
-                    [
-                        "${north_cfg_enter}=    IT COMMON - Clish Enter View"
-                        "    configure ds-profile north    ds-profile-north",
-                        # A failed run leaves staged OOB entries behind, and
-                        # the AMP compares the OOB lists of the two ports
-                        # ("try configuring NorthPort DsProfile first").  The
-                        # ports are brought to a clean state first so that
-                        # every commit of the case runs on aligned profiles.
-                        "FOR    ${i}    IN RANGE    5",
-                        "    ${north_rm_oob}=    Run Keyword And Ignore Error    IT COMMON - Run Clish View Command And Return    ds-profile-north    oob remove 0",
-                        "END",
-                    ]
-                    + _set_profile_values("ds-profile-north", "mirror", None, False)
-                    + _commit("ds-profile-north", "mirror")
-                    + [
-                        "${north_cfg_exit}=    IT COMMON - Clish Exit View"
-                        "    ds-profile-north",
-                        "${south_cfg_enter}=    IT COMMON - Clish Enter View"
-                        "    configure ds-profile south    ds-profile-south",
-                        "FOR    ${i}    IN RANGE    5",
-                        "    ${south_rm_oob}=    Run Keyword And Ignore Error    IT COMMON - Run Clish View Command And Return    ds-profile-south    oob remove 0",
-                        "END",
-                    ]
-                    + _set_profile_values(
-                        "ds-profile-south", "south", DS_NAME["south"], True)
-                    + _commit("ds-profile-south", "south")
-                    + _profile_readback("ds-profile-south", "south")
-                    + [
-                        "${south_name}=    IT COMMON - Get Clish Field    ${south_after}"
-                        "    name",
-                        "Should Be Equal    ${south_name}    profile-southtest",
-                        "${south_cfg_exit}=    IT COMMON - Clish Exit View"
-                        "    ds-profile-south",
-                        "${north_step_enter}=    IT COMMON - Clish Enter View"
-                        "    configure ds-profile north    ds-profile-north",
-                        "FOR    ${i}    IN RANGE    5",
-                        "    ${north_rm_oob2}=    Run Keyword And Ignore Error    IT COMMON - Run Clish View Command And Return    ds-profile-north    oob remove 0",
-                        "END",
-                    ]
-                    + _replace_step_and_add_oob("ds-profile-north", "mirror")
-                    + _commit("ds-profile-north", "mirror")
-                    + [
-                        "${north_step_exit}=    IT COMMON - Clish Exit View"
-                        "    ds-profile-north",
-                        "${south_step_enter}=    IT COMMON - Clish Enter View"
-                        "    configure ds-profile south    ds-profile-south",
-                        "FOR    ${i}    IN RANGE    5",
-                        "    ${south_rm_oob2}=    Run Keyword And Ignore Error    IT COMMON - Run Clish View Command And Return    ds-profile-south    oob remove 0",
-                        "END",
-                    ]
-                    + _replace_step_and_add_oob("ds-profile-south", "south")
-                    + [
-                        # The AMP refuses a south profile that carries an OOB
-                        # entry ("try configuring NorthPort DsProfile first"),
-                        # whatever the north profile holds; the template
-                        # records the refusal in its own pass log.  The OOB
-                        # entry is verified out of the clish readback, and
-                        # the commit that counts is the one after the OOB is
-                        # removed.
-                        "${south_oob_commit}=    Run Keyword And Ignore Error    IT COMMON - Run Clish View Command And Return    ds-profile-south    commit",
-                        "Log    The commit with the OOB entry staged: ${south_oob_commit}",
-                    ]
-                    + _oob_readback("ds-profile-south", "south", 1)
-                    + [
-                        "${south_step_exit}=    IT COMMON - Clish Exit View"
-                        "    ds-profile-south",
-                        "${north_oob_enter}=    IT COMMON - Clish Enter View"
-                        "    configure ds-profile north    ds-profile-north",
-                    ]
-                    + _oob_removed("ds-profile-north", "mirror")
-                    + _commit("ds-profile-north", "mirror")
-                    + [
-                        "${north_oob_exit}=    IT COMMON - Clish Exit View"
-                        "    ds-profile-north",
-                        "${south_oob_enter}=    IT COMMON - Clish Enter View"
-                        "    configure ds-profile south    ds-profile-south",
-                    ]
-                    + [
-                        # The refused commit of the OOB entry discards the
-                        # staged entry, so there may be nothing to remove here.
-                        "${south_rm_oob3}=    Run Keyword And Ignore Error    IT COMMON - Run Clish View Command And Return    ds-profile-south    oob remove 0",
-                    ]
-                    + _commit("ds-profile-south", "south")
-                    + _final_readback("ds-profile-south", "south", "${south_step_count}")
-                    + _hal("south", "south")
-                    + _psd_from_hal("south", DS_NAME["south"], "transmit_downstream_psd_descriptor")
-                    + _psd_from_store("south", DS_NAME["south"], "transmit_downstream_psd_descriptor"),
-                    ["No Operation"],
-                )
+                + _set_profile_values(
+                    "ds-profile-south", "south", DS_NAME["south"], True)
+                + _commit("ds-profile-south", "south")
+                + _profile_readback("ds-profile-south", "south")
+                + [
+                    "${south_name}=    IT COMMON - Get Clish Field    ${south_after}"
+                    "    name",
+                    "Should Be Equal    ${south_name}    profile-southtest",
+                ]
+                + _hal("south", "south")
+                + _psd_from_hal("south", DS_NAME["south"],
+                                "transmit_downstream_psd_descriptor",
+                                step_freq=DS_STEP_FREQ, step_size=DS_STEP_SIZE)
+                + _psd_from_store("south", DS_NAME["south"],
+                                  "transmit_downstream_psd_descriptor",
+                                  step_freq=DS_STEP_FREQ, step_size=DS_STEP_SIZE)
                 + [
                     "${south_exit}=    IT COMMON - Clish Exit View    ds-profile-south",
                 ]

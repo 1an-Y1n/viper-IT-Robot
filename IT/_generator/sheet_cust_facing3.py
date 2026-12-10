@@ -902,12 +902,13 @@ S(
     area=SERCOMM_CLI,
     comment="The management IP mode",
     doc="Show the management port IP configuration and change it with the "
-        "CLISH mgmtip commands (User Guide 10.6). Every mgmtip command "
-        "restarts the management port of the DUT, so the management "
-        "connection drops and the suite waits for the DUT to come back. The "
-        "switch to DHCP is a step of the bench procedure, because it takes "
-        "the unit off the management network; the suite runs the static steps "
-        "with the address that is in place and puts the gateway back.",
+        "CLISH mgmtip commands (User Guide 10.6). The suite switches the "
+        "port to DHCP, checks that the mode and the address of eth0 change, "
+        "then runs the static steps of the template (with and without the "
+        "gateway) and puts the gateway back. Every mgmtip command restarts "
+        "the management port of the DUT; the management SSH of the bench "
+        "runs over the IPv6 DOCSIS link (cm0), which the mgmtip commands do "
+        "not touch, so the connection survives the switch.",
     cases=[
         C(
             "Show the management IP configuration",
@@ -943,16 +944,16 @@ S(
             vars=[("modes", ["static", "dhcp"])],
         ),
         C(
-            "Set the static address of the management port and put the gateway back",
+            "Switch the management port to DHCP and set the static address back",
             doc=[
                 "Step 1. Read the management IP configuration",
-                "Step 2. Set the static address with the gateway that is in place",
-                "Step 3. The command drops the management connection, wait for the DUT",
-                "Step 4. Read the configuration again and check that it took",
-                "Step 5. Set the static address without the gateway",
-                "Step 6. Read the configuration again, the gateway has to be gone",
-                "Step 7. Put the gateway back",
-                "Step 8. The switch to DHCP is a step of the bench procedure, the unit would leave the management network",
+                "Step 2. Switch the management port to DHCP and check that the mode and the address of eth0 change",
+                "Step 3. Set the static address with the gateway that is in place",
+                "Step 4. The command drops the management connection, wait for the DUT",
+                "Step 5. Read the configuration again and check that it took",
+                "Step 6. Set the static address without the gateway",
+                "Step 7. Read the configuration again, the gateway has to be gone",
+                "Step 8. Put the gateway back",
             ],
             tags=["CLI", "WRITE"],
             log="2_mgmtip_static.log",
@@ -967,6 +968,25 @@ S(
                 "${with_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask + ('' if $gateway == '' else ' gateway ' + $gateway)    modules=builtins",
                 "${without_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask    modules=builtins",
                 "TRY",
+                # The DHCP switch of the template (User Guide 10.6 "Configure
+                # DHCP").  The DHCP mode carries no address in the store, so
+                # the mode is read from mgmtip show and the address from the
+                # interface itself.  The management SSH of the suite runs over
+                # the IPv6 DOCSIS link (cm0), which scPortBringup.sh does not
+                # touch -- the switch does not drop the connection, only the
+                # IPv4 management port restarts.  The static step that follows
+                # puts the address of the bench back (the FINALLY restores it
+                # even when a check below fails).
+                "    ${dhcp}=    IT COMMON - Run Clish Command And Return Buffer    mgmtip dhcp",
+                "    Log    ${dhcp}",
+                "    Should Contain    ${dhcp}    Management port switched to DHCP",
+                "    Sleep    15",
+                "    ${dhcp_show}=    IT COMMON - Run Clish Command And Return    mgmtip show",
+                "    Log    ${dhcp_show}",
+                "    IT COMMON - Cli Field Should Equal    ${dhcp_show}    Mode    dhcp",
+                "    ${eth0}=    IT COMMON - Run Linux Command And Return    ip addr show eth0",
+                "    Log    ${eth0}",
+                "    Should Contain    ${eth0}    inet     msg=The DHCP client of the management port did not get an address on eth0:\\n${eth0}",
                 "    ${set}=    IT COMMON - Run Clish Command And Return Buffer    ${with_gw}",
                 "    Log    ${set}",
                 "    Should Contain    ${set}    Management port set to static ${address}/${netmask}",
@@ -1157,10 +1177,11 @@ S(
         "checks that the image of the release is on the server, records the "
         "version the DUT runs, upgrades it with the upgradefw command of the "
         "clish, reboots it and reads the version again: after the upgrade the "
-        "DUT has to carry the release under test and not the release before "
-        "it. The version before the upgrade is recorded only, it is not "
-        "checked: the unit of the bench does not have to carry the release "
-        "under test when the campaign starts. The alternative path of the "
+        "DUT has to carry the image of the release under test. The image it "
+        "ran before the upgrade is recorded only, it is not compared: a "
+        "campaign can upgrade from one build of a release to another build of "
+        "the same release, and the unit of the bench does not have to carry "
+        "the release under test when the campaign starts. The alternative path of the "
         "template (the Broadcom brcmupgrade CLI) is not used: the upgrade "
         "method is not the point, any method that upgrades the unit counts, "
         "and the wrappers of this image cannot be driven the way the template "
@@ -1183,14 +1204,14 @@ S(
             "Upgrade the firmware over HTTP and check the version after the reboot",
             doc=[
                 "Step 1. Run the upgradefw command of the clish with the firmware server and the image of the release",
-                "Step 2. The DUT downloads the image over HTTP and writes it to flash; the command answers Successfully upgraded the image",
+                "Step 2. The DUT downloads the image over HTTP and writes it to flash; the write is proven by the gNMI software-upgrade-status, the clish command does not answer on every firmware",
                 "Step 3. Reboot the DUT with the reset command of the clish and wait until it comes back, the boot id has to change",
-                "Step 4. Read /sc_versions.txt and show version again: the version has to be the one of the release under test and not the one of the release before it",
-                "The version the DUT runs before the upgrade is recorded in the log only, it is not checked",
+                "Step 4. Read /sc_versions.txt and show version again: the DUT has to carry the image of the release under test",
+                "The image the DUT runs before the upgrade is recorded in the log only, it is not compared with the image after the upgrade",
             ],
             tags=["CLI", "FILE", "WRITE"],
             log="2_upgrade.log",
-            vars=[("image", "${FW_IMAGE_NEW}"), ("old_image", "${FW_IMAGE_OLD}")],
+            vars=[("image", "${FW_IMAGE_NEW}")],
             body=[
                 # The version the upgrade starts from is recorded, it is not
                 # checked: the unit of the bench does not have to run the
@@ -1201,10 +1222,41 @@ S(
                 "${clish_before}=    IT COMMON - Run Clish Command And Return"
                 "    show version",
                 "Log    ${clish_before}",
-                "${upgrade}=    IT COMMON - Run Clish Command And Return"
-                "    upgradefw ${FW_SERVER} ${FW_IMAGE_NEW}    timeout=1800",
-                "Log    ${upgrade}",
-                "Should Contain    ${upgrade}    Successfully upgraded the image",
+                # The image is written to the inactive partition, and the write is
+                # waited for over the gNMI software-upgrade-status: on
+                # 00.04.708 the clish session of the upgradefw command does
+                # not come back after the write (the transport stays open
+                # while nothing is answered, so the command runs into its
+                # timeout and the library rebuilds the session), while on
+                # 00.04.009 the command answered "Successfully upgraded the
+                # image". The TRY keeps the case going either way, and the
+                # staging check after it is the proof of the write.
+                "TRY",
+                "    ${upgrade}=    IT COMMON - Run Clish Command And Return"
+                "    upgradefw ${FW_SERVER} ${FW_IMAGE_NEW}    timeout=600",
+                "    Log    ${upgrade}",
+                "EXCEPT    AS    ${reason}",
+                "    ${upgrade}=    Set Variable    ${EMPTY}",
+                "    Log    The upgradefw command did not come back, the"
+                " write is verified over the gNMI software-upgrade-status:"
+                " ${reason}",
+                "END",
+                # When the upgrade fails to start the command answers at once
+                # ("Failed to start upgrade", "LoadMgrInitiateSSD Failed") and
+                # the software-upgrade-status tree never appears -- a poll for
+                # it would sit out the whole timeout for nothing.  A failure
+                # marker in the answer ends the case right there.  The check
+                # lives outside the TRY: the EXCEPT above would swallow a Fail
+                # thrown inside it.
+                "${upgrade_failed}=    Evaluate    $upgrade != '' and"
+                " bool(re.search('(?i).*(fail|error).*', str($upgrade)))"
+                "    modules=re",
+                "IF    ${upgrade_failed}",
+                "    Fail    The upgradefw command reported a failure: ${upgrade}",
+                "END",
+                "${staged}=    IT COMMON - Wait For Software Upgrade Status"
+                "    ${FW_IMAGE_NEW}    timeout=900    interval=10",
+                "Log    The image ${FW_IMAGE_NEW} is staged for the next boot: ${staged}",
                 # The ROOT session sits idle while the image is written to
                 # flash: the first command on it may not come back in time
                 # (measured on the bench: "Timeout reached while waiting for
@@ -1261,12 +1313,16 @@ S(
                 "Should Be True    ${rebooted}"
                 "    msg=The DUT has not rebooted, the boot id is still ${boot_before}.",
                 "${version}=    Evaluate    $image.split('-')[2]    modules=builtins",
-                "${old_version}=    Evaluate    $old_image.split('-')[2]    modules=builtins",
+                # The image the DUT ran before the upgrade is not compared
+                # (2026-12-08, the user): a campaign can upgrade from one
+                # build of a release to another build of the same release, so
+                # the proof of the upgrade is that the image that was written
+                # is the one that runs now.
+                "${new_image_name}=    Evaluate    $image.replace('-PROD.img', '')    modules=builtins",
                 "${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt",
                 "Log    ${file}",
                 "Should Contain    ${file}    SW_VERSION=${version}",
-                "Should Contain    ${file}    IMAGE_NAME=Viper_LE-CAMP-${version}",
-                "Should Not Contain    ${file}    SW_VERSION=${old_version}",
+                "Should Contain    ${file}    IMAGE_NAME=${new_image_name}",
                 "${clish}=    IT COMMON - Run Clish Command And Return    show version",
                 "Log    ${clish}",
                 "Should Contain    ${clish}    ${version}",

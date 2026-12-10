@@ -14,6 +14,25 @@
 | 工作流 | `AGENT.md`（逐项复核的步骤、生成器怎么用、实机怎么探、不能做的事） |
 | 复核顺序 | 按模板 sheet 顺序：PAB → ALIGNMENT → ASC → CUST_FACING |
 
+## 2026-12-09 PAB-002~009 统一为「确保 PAB 完成 → 读 pab-result → 查 stage」
+
+用户要求 PAB-002 和 PAB-003~009 同构（`IT/_generator/sheet_pab.py`）：
+
+- 每条先 `sc_cli get_pab_status` 断言 `Completed=Yes` / `eCM online=Yes` /
+  `Running Mode=FREERUN`；未完成则按 PAB-001 流程恢复 FreeRun（stop →
+  free_run → 等管理路径恢复 → 等终态字段），**最多 3 次**，超过即 fail
+- 再 `gnmic ... get --path pab-result` 读整个容器：PAB-002 查 stage-1~7
+  都存在且 status=OK；PAB-003~009 各查**单个** stage
+  （003→stage-1 … 009→stage-7）存在且 status=OK
+- **叶子完整性检查已从这些项移除**（用户要求 003~009 与 002 同构、只查
+  stage）；58 个叶子的清单仍存档在 `STAGE_LEAVES` 供对照
+- 页面数据已重新生成；`Gnmi Leaf Should Exist` 的显示改为被查的叶子名
+  （不再显示 `${container}`）
+- 实机：PAB-002（45 步）、PAB-003（21 步）、PAB-009（21 步）均 PASS；
+  dryrun 全量 0 failed
+- ⚠️ 运行时长：PAB 未完成时单条最多要等管理路径 600s + 终态 300s（每次重试），
+  campaign 排期要按最坏情况算
+
 ## 2026-12-09 全部套件合并为「一项一用例」（PAB / ALIGNMENT / CUST_FACING）
 
 用户要求：所有测试脚本都只有一个用例。在生成器 `IT/_generator/writer.py`
@@ -27,6 +46,19 @@ sheet 的每个套件把多个用例合并成一个：
 - dryrun：IT 137 tests / 0 failed / 18 skipped（合并前 325）；实机验证
   PAB-002（1 用例 18 步）、PAB-010（1 用例 18 步）均通过
 - 页面的用例数同步更新（gen_data 读取合并后的 spec）
+
+## 2026-12-10 CF-022 升级失败立即中断；upgradefw 超时 300 → 600
+
+用户报告：升级失败时测试没中断，还在轮询等待；超时 300 可能太短。探测确认：
+`upgradefw` 启动失败时**命令立即返回** "Failed to start upgrade"
+（`LoadMgrInitiateSSD Failed`），而 `software-upgrade-status` 树**根本不出现**
+（NotFound）——`Wait For Software Upgrade Status` 会傻等满 900 秒。
+修复（dryrun 通过，未实机——升级固件需用户确认）：
+- `upgradefw` 超时 300 → **600**（下载大镜像 + 写 flash）
+- 命令返回后检查输出：含 fail/error → **立即 Fail**（不再进 gNMI 轮询）
+- `Wait For Software Upgrade Status`：status 出现 INVALID/FAILED/ERROR →
+  **立即 Fail**（兜底升级中途失败）
+- 页面数据已重新生成（flow 4 显示超时 600 秒）
 
 ## 2026-12-08 CF-022 升级后不再和 old fw 对比；移植 708 的写入校验
 
@@ -77,6 +109,20 @@ sheet 的每个套件把多个用例合并成一个：
   恢复出厂后 sanity 用例第一步「等到没有 alignment 在跑」仍是 300 s 超时，
   如果新出厂的机器跑一轮 PAB/alignment 超过 5 分钟，需要把这一步放宽
   （或像 ALN-002~006 那样加一条等 PAB `DONE`/`IDLE` 的用例）。
+
+**2026-12-09 首次实机：写修复脚本失败，根因在 ViperSSH 库（已修），复跑通过。**
+
+- 第一次实机在 `Write Sanity Fix Script On Dut` 失败：
+  `Timeout while waiting for the prompt of the shell after sending 6011 characters. Received: ''`
+  ——`write_file` 把整个 base64 here-doc（6011 字符）**一次 sendall** 发给 DUT 的 pty，
+  pty 输入缓冲只有 4096 字节，尾部（here-doc 结束符）被吞，bash 永远等不到结束
+  → 120 s 等 prompt 超时 → 会话重建但命令不重发 → FAIL。
+  台架探针复现：一次性发送 5866 字符 25 s 零回显；**逐行发送**完整执行
+  （here-doc 闭合、`RC=0`、文件 4261 字节正确）。2000 字节分块也不行。
+- 修复：`lib/Viper/ViperSSH.py` `_cmd_recv` 的 `send_all` 分支改为**逐行发送 + 20 ms 间隔**。
+  影响面：`send_all=True` 只有 `write_file`（`Write Sanity Fix Script On Dut`）这一个调用点。
+- 复跑 CF-001：**PASS**（rc=0，30 步）——脚本 4261 字节写入并 sha256 校验通过，
+  sanity 检查 `Total: 15; Run: 15; Passed: 15; Failed: 0`。
 
 ## 2026-12-08 ALN-002/003/004/005/006 按模板补 preconditions、频点改回 Procedure 的值
 
@@ -838,12 +884,12 @@ TRACKING，并恢复原模式和日志级别。接口未实现，整项标记跳
 | CF-001 | Sanity Check | `IT/CUST_FACING/CF-001/#CF-001.robot` | 2 | **2026-12-07 实测 1/1 通过**（`run_20261207_130311_CUST_FACING`：sanity `Total: 15; Run: 15; Passed: 15; Failed: 0`）。之前：2026-12-04 改用内置的 5 个修正脚本；retest4 的 0/1 是另一台板子（00.04.707，`/rf-components` 18 个顶层键）。**2026-12-08 开头加恢复出厂（`[CF-001-1]`，sanity 顺延为 `[CF-001-2]`），dryrun 过，未上实机** |
 | CF-002 | System & Basic Configuration | `IT/CUST_FACING/CF-002/#CF-002.robot` | 4 | 实测 4/4 通过（`run_20261130_165756`；修复 admin 账号 + cliwrapper HAL 进入） |
 | CF-003 | System & Basic Configuration | `IT/CUST_FACING/CF-003/#CF-003.robot` | 2 | **2026-12-07 按用户口径改判定，实测 2/2 通过**（`cf003_20261207_154809`）：这一项只比 version——RF board 一组（`rfboard_data.json` / `.default` / `sc_amp_cfg.json` 的 RFB_DFT 段，三者都是 8）、AMP 应用一组（`ampapp_data.json` / `ampapp_data.json.default`，两者都是 7）；字段名比对（原来的 CF-003-2、CF-003-3）删掉，`_field_names()` 一并删除。之前 3 个用例：1/3（`run_20261207_130311_CUST_FACING`，`.default` 缺 `comcast`、运行配置缺 `step_down_size_db`）、2/3（`run_20261130_164119`） |
-| CF-004 | System & Basic Configuration | `IT/CUST_FACING/CF-004/#CF-004.robot` | 2 | 实测 2/2 通过（`run_20261130_170726`；恢复出厂 + sc_nonvol，teardown 还原备份） |
-| CF-005 | System & Basic Configuration | `IT/CUST_FACING/CF-005/#CF-005.robot` | 1 | 实测 1/1 通过（`run_20261130_171722`；syslog 备份检查） |
-| CF-006 | System & Basic Configuration | `IT/CUST_FACING/CF-006/#CF-006.robot` | 4 | 实测 4/4 通过（`run_20261130_171738`；出厂文件 + nonvol + EC PNM 统计） |
+| CF-004 | System & Basic Configuration | `IT/CUST_FACING/CF-004/#CF-004.robot` | 1 | 2026-12-09 复核重写后实测 1/1 通过（恢复出厂后检查 s2p_files/s2pm5d 存在 + 重启，teardown 还原备份） |
+| CF-005 | System & Basic Configuration | `IT/CUST_FACING/CF-005/#CF-005.robot` | 1 | **2026-12-10 按用户口径重写后实测 1/1 通过**（套件自己重启 + 检查 syslog 备份存在/非空/本次开机；DUT 的 ls 不支持 `--time-style`，走 `stat -c %Y` fallback） |
+| CF-006 | System & Basic Configuration | `IT/CUST_FACING/CF-006/#CF-006.robot` | 4 | **2026-12-10 按命令语义重写 EC PNM 结果文件检查后实测通过**（`cliwrapper_client -c '/ec_pnm_stats 6 0'` → brcmhal 生成 `/tmp/ec_pnm_stats_output_sb0_type6.dat.hex`，直接断言该文件存在 + 内容为 hex 数值；之前 4/4 通过 `run_20261130_171738`） |
 | CF-007 | Comcast CLI | `IT/CUST_FACING/CF-007/#CF-007.robot` | 2 | 实测 2/2 通过（`run_20261130_171759`；show version / details 六字段） |
-| CF-008 | Comcast CLI | `IT/CUST_FACING/CF-008/#CF-008.robot` | 1 | 实测 1/1 通过（`run_20261130_173321`；配 north，不再恢复，供 CF-009 对齐） |
-| CF-009 | Comcast CLI | `IT/CUST_FACING/CF-009/#CF-009.robot` | 1 | 实测 1/1 通过（`run_20261130_175616`；双端口同步对齐；south 带 OOB 的 commit 固件拒绝，容忍失败——模板行为） |
+| CF-008 | Comcast CLI | `IT/CUST_FACING/CF-008/#CF-008.robot` | 1 | **2026-12-10 按用户口径删除 step-down replace / OOB add-remove 段后实测 1/1 通过**（`run_20261210_cf008_new`；只保留基础配置 → commit → amphal/nonvol 验证；north 不恢复，供 CF-009 对齐） |
+| CF-009 | Comcast CLI | `IT/CUST_FACING/CF-009/#CF-009.robot` | 1 | **2026-12-10 同 CF-008 口径重写后实测 1/1 通过**（删除 step-down replace / OOB add-remove 段；north 配 mirror 供 AMP 比对 → south 基础配置 → commit → amphal/nonvol 验证） |
 | CF-010 | Comcast CLI | `IT/CUST_FACING/CF-010/#CF-010.robot` | 1 | 实测 1/1 通过（`run_20261130_175828`；us-profile north RLSP 读-改-恢复） |
 | CF-011 | Comcast CLI | `IT/CUST_FACING/CF-011/#CF-011.robot` | 1 | 实测 1/1 通过（`run_20261130_180310`；us-profile south RLSP 读-改-恢复） |
 | CF-012 | Comcast CLI | `IT/CUST_FACING/CF-012/#CF-012.robot` | 1 | 实测 1/1 通过（`run_20261130_180335`；频谱配置 + HAL/文件核对 + 恢复） |
@@ -854,7 +900,7 @@ TRACKING，并恢复原模式和日志级别。接口未实现，整项标记跳
 | CF-017 | Sercomm CLI | `IT/CUST_FACING/CF-017/#CF-017.robot` | 11 | 实测 11/11 通过（`run_20261130_cf018`；次选命令全过：board 控制/频率/raw 写 3 项/adjust/EEPROM/温度/2 flag/calib_reset 读表写回/json 核对） |
 | CF-018 | Sercomm CLI | `IT/CUST_FACING/CF-018/#CF-018.robot` | 1 | 实测 1/1 通过（`run_20261130_cf019`；set 回显 + 读回数值比对 + 恢复） |
 | CF-019 | Sercomm CLI | `IT/CUST_FACING/CF-019/#CF-019.robot` | 1 | 实测 1/1 通过（`run_20261130_cf020`；set 静默、读回为唯一证据） |
-| CF-020 | Sercomm CLI | `IT/CUST_FACING/CF-020/#CF-020.robot` | 2 | 实测 2/2 通过（`run_20261130_cf021`；mgmtip 字段校验 + static 用当前地址往返，FINALLY 恢复带网关） |
+| CF-020 | Sercomm CLI | `IT/CUST_FACING/CF-020/#CF-020.robot` | 1 | **2026-12-10 补上模板的 DHCP 切换步骤后实测 1/1 通过**（`result/cf020_dhcp`；mgmtip dhcp → 断言 Mode=dhcp + eth0 拿到 DHCP 地址 → static 用当前地址往返 → FINALLY 恢复带网关；套件 SSH 走 cm0 的 IPv6，mgmtip 只改 eth0 IPv4，切换不断连） |
 | CF-021 | Sercomm CLI | `IT/CUST_FACING/CF-021/#CF-021.robot` | 2 | 实测 2/2 通过（`run_20261130_cf022`；清 calib flag 看 FSM enabled，日志等级/模式/flag 全恢复） |
 | CF-022 | Sercomm CLI | `IT/CUST_FACING/CF-022/#CF-022.robot` | 2 | **2026-12-07 按用户口径改完，实测 2/2 通过**（`cf022_20261207_164142`）：① 升级前的版本不再检查——原用例 2（读版本并要求 DUT 已在本次发布上）删掉，开局版本只在升级用例里记日志；升级后的版本照常检查（必须是 00.04.009、不能是 00.04.008）。② `upgradefw` 之后先等管理路径回来（这次 1 s），再带重试读 boot id（最多 5 次，失败时库会重建会话），这次一次就读到；`reset` 后 boot id 变了、升级后版本核对通过。00.04.008 上是 1/3（`run_20261207_130311_CUST_FACING`：用例 2 开局是上一版；用例 3 刷写成功但 ROOT 会话读 boot id 15 s 超时，在重启前中断）。之前 3/3（`run_20261130_cf023e`）。**2026-12-08 升级后不再和 old fw 对比（删掉 `Should Not Contain` 和 `old_image`），`IMAGE_NAME` 改成比完整镜像名；同时移植了 708 分支的写入校验（TRY/EXCEPT + `IT COMMON - Wait For Software Upgrade Status`）；dryrun 过，未上实机** |
 | CF-023 | DS Output Spectrum Before and After FW Upgrade | `IT/CUST_FACING/CF-023/#CF-023.robot` | 3 | **2026-12-07 实测 2/3、1 跳过**（`run_20261207_130311_CUST_FACING`；CF-023-1 抓到 00.04.008 的参考频谱；CF-023-2 跳过——那时镜像还没重启生效；**CF-023-3 的通过不算数**：比的是今天的 00.04.008 抓频和 12-04 留下的 00.04.707 抓频）。现在 DUT 在 00.04.009 上，再跑一次才是真正的升级前后比较。之前 3/3（`run_20261130_cf024d`/`cf024e`） |
@@ -1765,177 +1811,147 @@ PAB-001 一跑，配置就不是出厂的了。
 
 **目的与内容**
 
-和 PAB-003 同一件事，只是每次只读一个阶段：PAB-004 读 stage 2、
-005 读 stage 3、006 读 stage 4、007 读 stage 5、008 读 stage 6、009 读 stage 7。
-每个阶段的**信息完整、阶段自己报告成功**。
-模板对每一条的要求都是「响应里要有的叶子」+「该阶段定义的所有叶子都在」。
+和 PAB-003 同一件事，每个 suite 只检查一个阶段：PAB-004 查 stage-2、
+005 查 stage-3、006 查 stage-4、007 查 stage-5、008 查 stage-6、009 查 stage-7。
+每个都先确保 PAB 跑完一轮，再确认该 stage 存在且自己报告成功
+（status=OK）。参考 User Guide 9.16.1。
 
 **测试步骤**（每个 suite 一条用例，形状完全一样）
 
-1. `gnmic ... get --path pab-result/stage-N`
-2. 该阶段的叶子一个不少
-3. `status` 必须是 `OK`
+1. `sc_cli get_pab_status`，断言 `Completed: Yes`、`eCM online: Yes`、
+   `Running Mode: FREERUN`
+2. 没完成就按 PAB-001 的流程恢复 FreeRun，最多 3 次，超过即 fail
+3. `gnmic ... get --path pab-result` 读整个容器
+4. 容器里有对应的 stage
+5. 该 stage 的 `status` 是 `OK`
 
 **脚本怎么写的**
 
 六个 suite 都是 `IT/_generator/sheet_pab.py` 的 `_stage_suite()` 套出来的，
-只有 path 和叶子清单不同：
+同一个模板，只有 stage 变量不同：
 
-| suite | stage | 叶子数 | User Guide 9.16.1 |
-| --- | --- | --- | --- |
-| PAB-004 | stage-2 | 9 | 一致 |
-| PAB-005 | stage-3 | 5 | 一致 |
-| PAB-006 | stage-4 | 7 | 一致 |
-| PAB-007 | stage-5 | 13 | 一致 |
-| PAB-008 | stage-6 | 9 | 一致 |
-| PAB-009 | stage-7 | 3 | 一致 |
+| suite | stage |
+| --- | --- |
+| PAB-004 | stage-2 |
+| PAB-005 | stage-3 |
+| PAB-006 | stage-4 |
+| PAB-007 | stage-5 |
+| PAB-008 | stage-6 |
+| PAB-009 | stage-7 |
 
-叶子清单和 User Guide 9.16.1 的表**逐个 stage 完全一致**
-（和 PAB-002 一次性对过全部 58 个叶子）。
+流程和 PAB-002 完全一样（同一个确保完成 + 重试循环），差别只在最后检查
+单个 stage 存在 + status=OK，不查 7 个。**叶子完整性检查已去掉**（用户要求
+003~009 与 002 同构）；模板的叶子清单仍存档在 `STAGE_LEAVES` 供对照。
 
 **实测结果**
 
-`2026-11-19`，在 `172.21.48.230` 上一次跑完：
+`2026-12-09` 复核重写后，尾端 PAB-009 在台架实跑（首端 PAB-003 见下一节；
+中间的 suite 与它们同模板、只差 stage 变量，dryrun 全部 PASS）：
 
 ```
-PAB-004-1  GET the stage-2 result over gNMI .... PASS
-PAB-005-1  GET the stage-3 result over gNMI .... PASS
-PAB-006-1  GET the stage-4 result over gNMI .... PASS
-PAB-007-1  GET the stage-5 result over gNMI .... PASS
-PAB-008-1  GET the stage-6 result over gNMI .... PASS
-PAB-009-1  GET the stage-7 result over gNMI .... PASS
-6 tests, 6 passed, 0 failed
+PAB-009-1  Check the PAB status and GET the stage-7 result .... PASS
+1 test, 1 passed, 0 failed
 ```
 
-**本次复核发现的偏差**：没有。模板、User Guide 9.16.1、实机三方一致。
+PAB-009 21 步、几秒跑完（PAB 已完成，重试循环第一步即 BREAK）。
+
+**本次复核发现的偏差**：没有。
 
 
 ### PAB-002 — PAB | GNMI Result (Container & Stage 1~7)
 
 **目的与内容**
 
-一次 gNMI GET 把整个 `pab-result` 容器读出来，确认里面装的是 PAB 跑完之后的
-**完整结果**（stage-1 到 stage-7 七个阶段各自的 payload），
-供上层 API 一次拿到整个 payload 自己解析，不用分七次读。
-模板期望：① gNMIc get 请求成功；② 响应里要有 stage-1 … stage-7；
-③ 9.16.1 表里给每个 stage 定义的叶子都在。
+先确保 PAB 已经跑完一轮，再一次 gNMI GET 把整个 `pab-result` 容器读出来，
+确认里面装的是 PAB 跑完之后的**完整结果**（stage-1 到 stage-7 七个阶段
+各自都报告 OK），供上层 API 一次拿到整个 payload 自己解析，不用分七次读。
 参考 User Guide 9.16.1。
 
-**测试步骤**（脚本里的两条用例）
+**测试步骤**（脚本里的一条用例）
 
-1. **PAB-002-1 读整个容器**
-   - `gnmic ... get --path pab-result`
-   - 检查容器里有 `stage-1` … `stage-7` 七个
-2. **PAB-002-2 逐个阶段检查叶子**
-   - 再 GET 一次 `pab-result`
-   - 对 7 个阶段逐个检查它的叶子一个不缺
+1. **PAB-002-1 先确保 PAB 跑完一轮，再读整个容器**
+   - `sc_cli get_pab_status`，断言 `Completed: Yes`、`eCM online: Yes`、
+     `Running Mode: FREERUN` 三个字段
+   - 没完成就按 PAB-001 的流程恢复 FreeRun（`pab_control stop` →
+     `pab_control free_run` → 等管理路径恢复 → 等终态字段），**最多 3 次**，
+     3 次仍不完成即 fail
+   - `gnmic ... get --path pab-result` 读整个容器
+   - 容器里有 `stage-1` … `stage-7` 七个
+   - 每个 stage 的 `status` 都是 `OK`
 
 **脚本怎么写的**
 
-- 文件：`IT/PAB/PAB-002/#PAB-002.robot`（由 `IT/_generator/sheet_pab.py` 生成，
-  叶子清单在那个文件的 `STAGE_LEAVES` 里）
-- 通道：`IT COMMON - Gnmi Get And Return` → `GNMI_IT.Get And Return`，
-  gnmic 在 DUT 上跑，打 DUT 的回环 gNMI 口 `127.0.0.1:9339`
-- 答案结构是三层（`updates → values → <path>`），
-  所以有 `IT COMMON - Gnmi Get Leaf Value` 把这三层索引收掉，
-  取值交给 `lib/Viper/GnmiPath.py` 的 `Resolve`（selector 顺序无关）
-- 断言只看**叶子名在不在**，不看值 —— 模板说的是
-  "every leaf defined for stage 1..7 is present"
-- 叶子清单用 JSON 数组存进 `VAR &{stage_leaves}`：
-  Robot 的字典语法只能带字符串，列表只能这么传，
-  `IT COMMON - Gnmi Stage Leaves Should Exist` 里再 `json.loads` 回来
-- **前置条件**：容器里装的是上一次 PAB 跑出来的结果。
-  实测 DUT 把每一步的结果落在 `/mnt/sc_nonvol/PAB/pab_stageN_result.json`，
-  在 nonvol 里，所以**重启之后还在**；只有一台从没跑过 PAB 的机器才是空的。
-  模板本身也写了前置条件「After performing a successful pre-alignment
-  balancing procedure」，脚本不自己跑 PAB
-
-**User Guide 对照**（第 9 章 Supported GNMI Data Model，9.16.1 的表）
-
-- 指南里 `pab-result` 下每个 stage 的叶子，和脚本 `STAGE_LEAVES` 里的
-  **逐个 stage 完全一致**：
-  stage-1 12 个、stage-2 9 个、stage-3 5 个、stage-4 7 个、
-  stage-5 13 个、stage-6 9 个、stage-7 3 个，共 58 个叶子
-- 实机回的容器：7 个 stage 都在，58 个叶子**一个不缺、一个不多**
-  （脚本把每阶段的叶子集合和指南的集合做集合比较过）
+- 文件：`IT/PAB/PAB-002/#PAB-002.robot`（由 `IT/_generator/sheet_pab.py` 生成）
+- 通道：`IT COMMON - Run Linux Command And Return`（sc_cli，ROOT 会话）+
+  `IT COMMON - Gnmi Get And Return`（gnmic 在 DUT 上跑，打回环口
+  `127.0.0.1:9339`）
+- 重试循环是 `FOR ${attempt} IN RANGE 3` + 完成即 `BREAK`，循环体就是
+  PAB-001 的 stop / free_run / 等管理路径 / 等终态四步
+- 容器断言：`IT COMMON - Gnmi Leaf Should Exist ${container} ${stage}`
+  （stage 名在不在）+ `Get Dict Field ... status` → `Should Be Equal OK`
+- **叶子完整性检查不在此项做**（PAB-002~009 统一只查 stage 存在和
+  status=OK；模板的 58 个叶子清单仍存档在 `STAGE_LEAVES` 供对照）
+- **前置条件**：容器里装的是上一次 PAB 跑出来的结果；脚本自己不跑 PAB，
+  只在未完成时按 PAB-001 的流程把它调回 FreeRun 重跑
 
 **实测结果**
 
-`2026-11-19`，在 `172.21.48.230` 上实跑：
+`2026-12-09` 复核重写后在台架实跑：
 
 ```
-PAB-002-1  GET the whole PAB result container over gNMI ...... PASS
-PAB-002-2  Check the leaves of every stage of the container .. PASS
-2 tests, 2 passed, 0 failed
+PAB-002-1  Check the PAB status and GET the whole result container .... PASS
+1 test, 1 passed, 0 failed
 ```
 
-实机答案（`gnmic get --path pab-result`）：
+PAB 已完成状态下 45 步、约 20 秒跑完（重试循环第一步即 BREAK）。
 
-```
-stage-1: {"message": "Stage 1 completed successfully", "np-ds-att-after-lna": 14,
-          "np-ds-att-before-lna": 20, "np-ds-att-between-lna": 13,
-          "np-ds-inverse-eq": 0, "np-ds-vceq": 1.16, "rx-adc-lna-gain-db": 2.74,
-          "status": "OK", "us-fdx-in-att": 31.5, ...}
-stage-7: {"ecm-online": true, "message": "ECM operational - PAB complete",
-          "status": "OK"}
-```
-
-**本次复核发现的偏差**：没有。模板、User Guide 9.16.1 和实机三方一致。
+**本次复核发现的偏差**：没有。
 
 
 ### PAB-003 — PAB | GNMI Result (Container & Stage 1~7)
 
 **目的与内容**
 
-读单个阶段的 PAB 结果（这里是 stage 1），确认这个阶段的**信息是完整的、是有定义的**：
-12 个叶子一个不缺，且这一阶段自己报告成功。
-模板期望：① gNMIc get 请求成功；② 响应里有这 12 个叶子
-（status, message, rx-adc-lna-gain-db, np-ds-att-before-lna, np-ds-att-between-lna,
-np-ds-att-after-lna, np-ds-inverse-eq, np-ds-vceq, us-fdx-in-att, us-fdx-out-att,
-us-legacy-att-before-lna, us-legacy-att-after-lna）。
-参考 User Guide 9.16.1。
+和 PAB-002 同一件事，只检查**单个 stage**（这里是 stage-1）：
+先确保 PAB 跑完一轮，再读整个 `pab-result` 容器，确认 stage-1 存在且
+它自己报告成功（status=OK）。参考 User Guide 9.16.1。
 
 **测试步骤**（脚本里的一条用例）
 
-1. **PAB-003-1 GET stage-1**
-   - `gnmic ... get --path pab-result/stage-1`
-   - 12 个叶子一个不少
-   - `status` 必须是 `OK`
+1. **PAB-003-1 先确保 PAB 跑完一轮，再检查 stage-1**
+   - `sc_cli get_pab_status`，断言 `Completed: Yes`、`eCM online: Yes`、
+     `Running Mode: FREERUN`
+   - 没完成就按 PAB-001 的流程恢复 FreeRun，最多 3 次，超过即 fail
+   - `gnmic ... get --path pab-result` 读整个容器
+   - 容器里有 `stage-1`
+   - stage-1 的 `status` 是 `OK`
 
 **脚本怎么写的**
 
 - 文件：`IT/PAB/PAB-003/#PAB-003.robot`
   （由 `IT/_generator/sheet_pab.py` 的 `_stage_suite()` 生成，
-  PAB-003…PAB-009 都是同一个模板套出来的，只是 path 和叶子清单不同）
-- 通道和 PAB-002 一样：`IT COMMON - Gnmi Get And Return`（gnmic 在 DUT 上跑，
+  PAB-003…PAB-009 都是同一个模板套出来的，只是 stage 变量不同）
+- 通道和 PAB-002 一样：`IT COMMON - Run Linux Command And Return`（sc_cli，
+  ROOT 会话）+ `IT COMMON - Gnmi Get And Return`（gnmic 在 DUT 上跑，
   打回环口 `127.0.0.1:9339`）
-- 叶子清单写成 Robot 的列表变量 `VAR @{leaves}    message    np-ds-att-after-lna ...`，
-  断言走 `IT COMMON - Gnmi Leaves Should Exist` → `Gnmi Leaf Should Exist`
-  （查的是叶子**名**在不在，不看值）
-- 比 PAB-002 多一步：`Should Be Equal ${status}    OK`。
-  模板的期望输出里只要求叶子齐全，**这一步是加严**——
-  理由是模板对这一条的前置条件写的是
-  「After performing a successful pre-alignment balancing procedure」，
-  而 PAB-002 的参考日志里每个 stage 的 status 都是 `OK`。
-  代价是：上次 PAB 跑失败时（status 不是 OK）这条会失败。
-  这是有意的，不是误报
-
-**User Guide 对照**（9.16.1）
-
-- 指南里 stage 1 的 12 个叶子，与脚本 `STAGE_LEAVES["stage-1"]` 完全一致
-- 指南这一节开头写「The following GNMIC commands may be performed using either
-  CLISH or Linux Shell」——脚本走的是 Linux shell（ROOT 会话），是允许的
+- 流程与 PAB-002 完全相同（同一个确保完成 + 重试循环），差别只在最后
+  检查 `stage-1` 一个叶子 + 它的 status，不查 7 个
+- **叶子完整性检查已去掉**（原来 stage-1 的 12 个叶子「一个不少」的检查
+  按用户要求移除，003~009 与 002 同构；模板叶子清单仍存档在
+  `STAGE_LEAVES` 供对照）
 
 **实测结果**
 
-`2026-11-19`，在 `172.21.48.230` 上实跑：
+`2026-12-09` 复核重写后在台架实跑：
 
 ```
-PAB-003-1  GET the stage-1 result over gNMI .... PASS
+PAB-003-1  Check the PAB status and GET the stage-1 result .... PASS
 1 test, 1 passed, 0 failed
 ```
 
-实机答案：
+21 步、几秒跑完（PAB 已完成，重试循环第一步即 BREAK）。
+
+实机答案（stage-1，记录备查）：
 
 ```json
 "pab-result/stage-1": {
@@ -1948,12 +1964,7 @@ PAB-003-1  GET the stage-1 result over gNMI .... PASS
 }
 ```
 
-**和模板参考日志逐值比对：12 个叶子的值全部一模一样**
-（template 的 LOG FILE 列里那段 stage-1 与实机答案一致，
-连 `us-legacy-att-before-lna: 8` 这种不整的值都对得上）。
-即这台 DUT 复现出了和模板参考同一次 PAB 结果
-
-**本次复核发现的偏差**：没有。模板、User Guide 9.16.1、实机三方一致。
+**本次复核发现的偏差**：没有。
 
 
 ## ALIGNMENT
@@ -3461,9 +3472,9 @@ wrapper）；CF-003 是固件升级之后配置文件的迁移；CF-004 是恢�
 | CF-001 | `Should Not Be Equal ${out} ${EMPTY}`（对值什么也没说）；`Should Contain ${out} Failed: 0`（只找这个词，不是模板要的「all test pass」）；脚本的明细行和汇总数字没有互相核对 | 解析汇总行的四个数字并按数值比较：`Failed = 0`、`Run = Total`、`Passed = Total`；另外断言没有 `[FAIL]` 行、`[PASS]` 行数等于 `Total`（脚本的明细与汇总必须一致）；保留「等到没有 alignment 在跑」的前置（脚本读 alignment 状态），超时 300 s；脚本本身给 600 s（录屏里 15 条检查用了 234 s） |
 | CF-002 | 只查 `FDX-AMP>$`（没查 MAC 前缀，也没查默认账号）；Linux shell 用 ROOT 会话跑 `uname -a`，**没有执行模板的 `debug shell`**；HAL 用 `Run Clish Command And Return Buffer debug hal prompt=hal>`——这个公共 keyword 不做空行 nudge，所以 `hal>` 根本不会出现（2026-11-18 的台架日志里 `debug hal` 之后只有 banner，没有 `hal>`），断言必然失败；三个 wrapper 只 `ls -l` 查了 socket 在不在，**一个都没有进去过** | 四个用例：用例 1 先断言 `${SSH_DUT_IT}` 的用户名是 `amp_admin`（模板的默认账号），再查 clish 提示符的形状（以 `[` 开头、以 `FDX-AMP>$` 结尾，MAC 不写死）；用例 2 在 clish 上真的执行 `debug shell`，断言 `bash-3.2#`，再 `exit` 回到 clish；用例 3 `debug hal` 后断言 banner 三行 + 断言 clish 提示符**已经不在**，再用空行 nudge 让 `hal>` 出来，最后 `\x04` 退出并断言 `Exiting ...` 和 clish 提示符回来；用例 4 三个 wrapper 各用 one-shot 形式 `cliwrapper_client -c '' -s <sock> -t 2000` 进入一次，断言 banner 和各自的提示符 |
 | CF-003 | 版本比较用 `json.get('version')`（顶层），而版本在 `header` 里 → 两边都是 `None`，`Should Be Equal None None` **恒过**（假通过）；ampapp 用例算出了 `${current_version}` 却**没有任何断言**用它；模板要的「data fields」完全没有断言；模板的参照物 `/card0/amp/sc_amp_cfg.json` 的 RFB_DFT 段脚本里根本没读 | 三个用例：RF board 的版本（live / `.default` / RFB_DFT 三者相等）、RF board 的字段（live 与 `.default` 都要带 RFB_DFT 的字段）、AMP 的版本与字段（live 与 `/card0/amp/ampapp_data.json.default` 比）；版本从 `header.version` 取，取不到就报「这个文件没有版本号」；字段用一条不带任何转义的正则从 JSON 文本里收集所有层级的字段名，比较「参照物有的字段目标文件必须有」（值不比：跑着的配置里是台架的实时值）；参照物没有 RFB_DFT 段时用例失败，并把该文件实际的段名打进日志。**2026-12-07 按用户口径改掉**：这一项只比 version（RF board 三份一组、AMP 两份一组，共两个用例），字段名比对和 `_field_names()` 删除 |
-| CF-004 | 只跑 `sc_cli factory_default` 然后 `ls`；断言是 `Should Contain s2p_files` / `Should Contain s2pm5d` / `Should Not Contain ampapp_data.json` / `Should Not Contain rfboard_data.json`——**后两条与台架事实相反**（模板自己的录屏里恢复出厂重启之后 nonvol 里还有 ampapp_data.json、rfboard_data.json、sc_amp_cfg.json、cfgm5d、sc_logd.conf、ssh/、users/ 等一堆文件），必然失败；没有证明 DUT 真的重启过，也没有证明 init 完成了；**擦掉的配置没有恢复** | 用例 1：先把 `/mnt/sc_nonvol` 备份到 `/mnt/sc_factory/cf004_backup`（跨重启不丢），跑 `sc_cli factory_default`（命令自己重启 DUT，SSH 随之断掉，所以用 `Run Keyword And Ignore Error`），等 DUT 回来，用 **uptime 变小**证明真的重启过，再用 clish 的 `show version` + `Get Cli Field Software Version` 证明 init 完成了；用例 2：列 `/mnt/sc_nonvol`，把条目解析成集合，断言 `s2p_files` 与 `s2pm5d` 都在，模板说的「只剩这两个」与实机不符，差异写进日志（不假装通过）；**teardown** 里等 DUT 回来、把备份写回 `/mnt/sc_nonvol` 并删掉备份目录 |
-| CF-005 | `Should Not Be Equal ${size} 0`：size 是字符串，`"0"` 和 `0` 是两个不同的值，所以这条**恒过**（假通过）；没有证明这个备份是本次开机产生的；台架前提（恢复出厂 + 重启）没有写进用例 | 用例 1：先读开机时间（`date +%s` 减 uptime），等 `/mnt/sc_nonvol/syslog_backup.tar.1.gz`（300 s，覆盖模板说的三分钟），断言文件非空（按数值比）；再读文件 mtime（`ls --time-style=+%s`，DUT 的 ls 不支持就退回 `stat -c %Y`），断言 mtime 不早于开机时间 → 这个备份确实是本次开机的；台架前提写进 [Documentation]：恢复出厂与重启是台子上的动作 |
-| CF-006 | 出厂文件是一条 `ls -l` 五个文件加 `Should Not Contain No such file`（只说「至少缺一个」，说不出缺哪个）；1.8G 的三个文件只 Log，没有断言；nonvol 文件同样是一条 `ls -l` 加一句 `No such file`；EC PNM **一条断言都没有**，只 Log 了输出 | 用例 1：五个 1.2G 必选文件**逐个**检查（存在 + 大小 > 0）；1.8G 的三个文件按「这台机器支不支持 1.8G」决定是否必检，判据取自 DUT 自己的 s2p 文件名里有没有 `1p8G`；用例 2：四个 nonvol 配置文件逐个检查（存在 + 非空），`s2p_files` 是目录，单独用 `ls -l` 检查（`Wait For File On Dut` 的正则只认普通文件）；用例 3：EC PNM 命令断言回答里有**一整行** `SUCCESS`（按整行比，避免把错误消息里的 success 当成通过）；用例 4：用 marker 文件比较，证明命令确实在 DUT 上留下了结果文件 |
+| CF-004 | 只跑 `sc_cli factory_default` 然后 `ls`；断言是 `Should Contain s2p_files` / `Should Contain s2pm5d` / `Should Not Contain ampapp_data.json` / `Should Not Contain rfboard_data.json`——**后两条与台架事实相反**（模板自己的录屏里恢复出厂重启之后 nonvol 里还有 ampapp_data.json、rfboard_data.json、sc_amp_cfg.json、cfgm5d、sc_logd.conf、ssh/、users/ 等一堆文件），必然失败；没有证明 DUT 真的重启过，也没有证明 init 完成了；**擦掉的配置没有恢复** | **2026-12-09 按用户口径重写（单用例）**：先把 `/mnt/sc_nonvol` 备份到 `/mnt/sc_factory/cf004_backup`（跨重启不丢），跑 `sc_cli factory_default`（本固件命令不重启、只 reload，所以用 `Run Keyword And Ignore Error` 防别的固件直接重启断会话）；**紧跟命令**列 `/mnt/sc_nonvol`，断言 `s2p_files` 与 `s2pm5d` 都在（用户确认：检查"存在"，不是"只剩这两个"——实测 factory_default 后目录有 27 项，init/服务会重写配置文件，模板的「只剩两个」与实机不符，其余条目打进日志）；再等 rfboard 默认配置生效、自己重启 DUT，用 `show version` 证明 init 完成；**teardown** 里等 DUT 回来、把备份写回 `/mnt/sc_nonvol` 并删掉备份目录、再重启让配置回运行系统 |
+| CF-005 | `Should Not Be Equal ${size} 0`：size 是字符串，`"0"` 和 `0` 是两个不同的值，所以这条**恒过**（假通过）；没有证明这个备份是本次开机产生的；台架前提（恢复出厂 + 重启）没有写进用例 | **2026-12-10 按用户口径重写**：套件自己 `Reboot The Dut And Wait For It`（不再依赖台架前提，去掉 `bench=True`），重启后读开机时间（`date +%s` 减 uptime），等 `/mnt/sc_nonvol/syslog_backup.tar.1.gz`（300 s，覆盖模板说的三分钟），断言文件非空（按数值比）；再读文件 mtime（`ls --time-style=+%s`，**DUT 的 BusyBox ls 不支持该选项**，实测走 `stat -c %Y` fallback 成功），断言 mtime 不早于开机时间 → 这个备份确实是本次重启产生的 |
+| CF-006 | 出厂文件是一条 `ls -l` 五个文件加 `Should Not Contain No such file`（只说「至少缺一个」，说不出缺哪个）；1.8G 的三个文件只 Log，没有断言；nonvol 文件同样是一条 `ls -l` 加一句 `No such file`；EC PNM **一条断言都没有**，只 Log 了输出 | 用例 1：五个 1.2G 必选文件**逐个**检查（存在 + 大小 > 0）；1.8G 的三个文件按「这台机器支不支持 1.8G」决定是否必检，判据取自 DUT 自己的 s2p 文件名里有没有 `1p8G`；用例 2：四个 nonvol 配置文件逐个检查（存在 + 非空），`s2p_files` 是目录，单独用 `ls -l` 检查（`Wait For File On Dut` 的正则只认普通文件）；用例 3：EC PNM 命令断言回答里有**一整行** `SUCCESS`（按整行比，避免把错误消息里的 success 当成通过）；用例 4：用 marker 文件比较，证明命令确实在 DUT 上留下了结果文件。**2026-12-10 按命令语义重写用例 4**：brcmhal 收到 `/ec_pnm_stats 6 0`（type=6、subband=0）后在 `/tmp/` 生成 `ec_pnm_stats_output_sb<subband>_type<type>.dat.hex`（`libsc_amphal_api.cpp` 的命名规则），实测文件为 `/tmp/ec_pnm_stats_output_sb0_type6.dat.hex`（6735 字节，内容 `StatType:6 / NumBins:956 / StartFreq:107949050 / 0xe8e1 / 0xe906 / ...` 每行一个 hex 数值）；改为直接 `Wait For File On Dut` 断言该文件存在 + 非空 + 首行 `StatType:6` + 其余数据行都是 `0x` 前缀的十六进制数（不再用 marker 找"任何新文件"） |
 
 **清掉的死代码**：模块里的 `_file_case()` 辅助函数从一开始就没有被任何用例调用
 （CF-006 当时是把文件检查内联写死的），这一轮把它删掉，文件检查统一走
@@ -3561,8 +3572,8 @@ spectrum 视图是 `ds-start-freq` / `Total subbands` / `subBand:0 mode "ds"` /
 | 项 | 原来 | 现在 |
 | --- | --- | --- |
 | CF-007 | `show version` 只查 6 个字段名；`show version details` 只断言 `Should Not Be Equal ${out} ${EMPTY}` | 两个用例都查字段值：6 个字段非空、软件版本号有版本格式、组件个数是数字；details 用例另外数 `Component Name` / `Model Number` / `Serial Number` 的条数并与 `Number Of Components` 对齐，并查 `Applications:` / `Libraries:` |
-| CF-008 | 只做了一半的流程（没有 step-down remove/add、没有 OOB），断言只是 `Should Contain`，JSON 只查了「文件里有 north_port_configuration 这个键」 | 走完模板的完整流程（name/频率/功率/step-down → commit → step-down remove+add → oob add → commit → oob remove → commit），逐步断言命令返回值与 `show configuration` 的字段；HAL 与 `ampapp_data.json` 里逐个比对 PSD 描述符（description / 起止频率 / 起止功率 / step_down_descriptors / oob_descriptors）；结束前把 profile 恢复成原值 |
-| CF-009 | 同上，而且**南口的 commit 在台架上本来就是失败的** | 先把北口带到模板的状态（AMP 写南口 profile 时会跟北口比较），再走南口的完整流程；HAL/JSON 查 `south_port_configuration`；两个口都恢复 |
+| CF-008 | 只做了一半的流程（没有 step-down remove/add、没有 OOB），断言只是 `Should Contain`，JSON 只查了「文件里有 north_port_configuration 这个键」 | **2026-12-10 按用户口径改为**：模板的 step-down replace（remove 0 / add）与 OOB add/remove 段**不做**，只保留基础配置（name/频率/功率/step-down 0 → commit），然后 HAL 与 `ampapp_data.json` 里逐个比对 PSD 描述符（description / 起止频率 / 起止功率 / step_down_descriptors[0] = 设置值 1001000001/3.0 / oob_descriptors 为空）；north profile 保持配置不恢复（CF-009 读它做双端口对齐） |
+| CF-009 | 同上，而且**南口的 commit 在台架上本来就是失败的** | **2026-12-10 同 CF-008 口径**：模板的 step-down replace / OOB add-remove 段**不做**；先把北口带到模板状态（AMP 写南口 profile 时会跟北口比较，north 用 mirror 不设 name），再配南口基础值（name/频率/功率/step-down → commit），HAL/JSON 查 `south_port_configuration` 的 **transmit** PSD 描述符（step[0] = 设置值 1001000001/3.0、oob 为空）；双口保持配置不恢复 |
 | CF-010 / CF-011 | 只查了 clish 里出现过 `8.10` / `8.20` 这几个字符 | 断言 `rlsp is set from ... to ...`、`commit` 返回 `applied local configuration`、`show configuration` 里 rlsp 的**数值**；HAL 的 `target_receive_power_dbmv_per_6_4_mhz` 与 `ampapp_data.json` 里同一端口的同一字段都比；最后把 rlsp 写回原值并 commit |
 | CF-012 | 只查了 `dsBeginHz` / `dsEndHz` 两个字符串 | 六个频率范围、三个 subband 的模式（`"ds"`）、`Total subbands`、`subband add bidi` / `subband remove 3` 的返回值、`commit` 的返回值都查；HAL 与 JSON 的六个频率、三个 `DownstreamOnly`、频段排除条数都查；结束时把频率、subband 数量与模式写回原值 |
 | CF-013 | 只查了 clish 输出里有没有 `150000000` / `200000000` 两个字符 | 先删掉 DUT 上已有的频段排除（索引不重排，要按原索引 0..N-1 删），加模板的那一条并 commit，查 clish（`Freq-Exclusion:0 start-hz/end-hz/ds-fe-type/us-fe-type`）、HAL 与 JSON（`PassOtherDownstream` / `UpstreamInterference`）；第二条用例删掉它并 commit，确认三处都没有了；最后把 DUT 原有的排除加回来 |
@@ -3720,7 +3731,7 @@ ampapp_data.json：**落盘即时、无需重启**，60s 短轮询保留作保�
 | CF-017 | 5 个用例。`board_state` 只查 `RF board state: ACTIVE`（没查 get_board_control 的六项）；温度只查四个 `CHANNEL x` **名字**，不查有没有温度值；EEPROM 只查 `RFB_DATA` 一个名字，文件大小用 `Should Not Be Equal ${size} 0`（字符串与数字比，**恒过**）；两个 ignore flag 用 `Should Contain ${x} = 1`（`= 10` 也会命中）而且**恢复时写死 0**；`adjust_np_ds_atts` 只查结果里有 `NP_DS_ATT_BEFORE_LNA` / `NP_DS_ATT_AFTER_LNA` 两个名字（**不查调整量**，也不查 `NP_DS_ATT_BETWEEN_LNAS`）；三个 raw 写、board control、RF frequency **一个都没做**；`calib_reset YES` **完全没跑** | 11 个用例，补齐模板列出的每一条命令：board control（六个开关名 + set/get/恢复原值）；RF frequency（读、set 1.2、读回 1.2G、恢复原频率）；三个 raw 写（**raw 原样读回**是强断言，`actual` 为 undefine 时只打日志——录屏里 300/123/456 三个 raw 读回来都是 undefine，因为 raw 落在 get 命令报的区间外）；`adjust_np_ds_atts` 断言结果里有三个衰减名，并断言 `ATT Change Total Need` = 1.50 dB（有 `Actual ATT Change` 时两者必须一致），之后把三个 NP DS 衰减写回；EEPROM（分区表的表头/两个分区名/MD5 行 + 先删旧文件再 dump + 文件大小按数值 > 0）；温度（四个通道名 + `degC` 出现 4 次）；两个 ignore flag（取值比较 + 恢复原值）；`calib_reset YES`（断言 `calib_reset...success`，并在**之前**把三张表 8+5+3 个 config 值读下来、之后逐项写回并逐项核对）；最后按模板的 grep 查 `rfboard_data.json` 里的三个键 |
 | CF-018 | 1 个用例。set 的输出**没有断言**，读回用 `Cli Inline Number Should Equal` 比 36（这一步是对的），恢复原值也对 | 1 个用例。补上 set 的断言（`palSetNorthAfeInputTargetTcp success`）并**核对 set 回显的 value 是不是 36**；读回与恢复仍是按数值比（原值 33.099998 写回去，读回要落在 ±0.001 内） |
 | CF-019 | 1 个用例。读、set 16.5、读回比 16.5、恢复原值——**逻辑本来是对的**，只是 set 的输出没有记录，也没有人说明它为什么不打印 | 1 个用例，逻辑不变；补上 set 的输出进日志，并在 suite 文档里写明「set 命令什么都不打印，读回是唯一的证据」，免得以后有人以为漏了断言 |
-| CF-020 | 1 个用例，只有 `mgmtip show` 和 `Should Not Be Equal ${out} ${EMPTY}`——**这条断言什么都不证明**（输出非空说明不了任何事）；模板的 dhcp / static 三步全部留给台架，单元的地址也就没人管 | 2 个用例。用例 1 把 `mgmtip show` 的四个字段（Mode / Address / Netmask / Gateway）取出来，Mode 限死 static 或 dhcp，地址和掩码按 IPv4 逐段校验；用例 2 跑模板的 static 步骤，但**用单元当前在用的地址**去写（单元始终可达），每写一次都等 DUT 回来（`mgmtip static` 会重启 sc_eth0，SSH 会话会断），读回核对地址/掩码/网关，然后写一次不带网关的、确认网关真的没了，**最后在 FINALLY 里把带网关的写回去**并核对。dhcp 那一步仍留给台架（写完单元就离开管理网，脚本再也够不着它），这一步在用例文档里写明 |
+| CF-020 | 1 个用例，只有 `mgmtip show` 和 `Should Not Be Equal ${out} ${EMPTY}`——**这条断言什么都不证明**（输出非空说明不了任何事）；模板的 dhcp / static 三步全部留给台架，单元的地址也就没人管 | **2026-12-10 重写为 1 个用例**：`mgmtip show` 的四字段（Mode/Address/Netmask/Gateway）取出，Mode 限死 static 或 dhcp，地址/掩码按 IPv4 逐段校验；**模板的 dhcp 步实测**（`mgmtip dhcp` → 断言 Mode=dhcp + eth0 拿到 DHCP 地址 172.21.48.77——DHCP 模式 store 里不存地址，地址从接口读）；static 步用单元当前地址往返，每写一次等 DUT 回来（`mgmtip static` 重启 sc_eth0），读回核对地址/掩码/网关，再写一次不带网关的确认网关没了，**FINALLY 里把带网关的写回**。关键：套件 SSH 走 cm0 的 IPv6（`2001:50:7:34:...`），mgmtip 只改 eth0 IPv4，**切换 DHCP 不断连**，dhcp 步不再留给台架 |
 | CF-021 | 2 个用例。enable 用例里 `get_agc_config`、四个 FSM 状态读出来**只 Log，一句断言都没有**；`sc_log_cli -z 20 -l 7` 设完不验；calib flag 读出来也不验、清掉之后**不恢复**；operationMode 设成 1 之后只查 `operationMode = FreeRun`（没查 FSM 是否真的 enabled）；disable 用例断言 `Should Not Contain ${start} Success`（**只查没有 success**，输出里若同时有 success 和 failed 就会误判），而且**没有把 operationMode 和日志等级改回去**；模板要的 AGC 日志观察完全没有 | 2 个用例。enable 用例：读并验证原日志等级（`Z_ScAgc`）、读 AGC 配置（查 `Legacy enable` / `Fdx enable` / `NP input adjust count` 三个字段名）、设成 DEBUG 后**验证**等级是 DEBUG、`operationMode` 设成 1 后读回校验；**calib flag 为 true 时清掉并读回校验 false**（ASC 被这个 flag 挡着，不清掉 FSM 永远是 `enabled = false`），**清掉的那步在 FINALLY 里恢复**；用 `Wait For Dut Cli Field` 等四个 FSM 报 `enabled = true`（各 180 s）；用 journal 读 `sc-asc` 单元的新日志，等到 `NP DS loop timer armed`（ASC-001/017 用的同一个标记）出现，证明 AGC 的循环真的在跑。disable 用例：`operationMode 0` 后读回校验是 `Disable`，`set_agc_control start` **断言输出里有 `set_agc_control failed`**（模板的期望本身就是「应该失败」，这是照模板写，不是把失败钉成通过）；FINALLY 里把 operationMode 和日志等级改回原值。suite teardown 再兜一次（日志等级 / operationMode / calib flag 三个都用 suite 变量带着，中途失败也能恢复） |
 | CF-022 | 1 个用例。读 `/sc_versions.txt` 和 `show version`，只断言 clish 输出里有 `Software Version`——**两条版本没有互相核对**，模板要的「Successful firmware upgrade between two versions」没有证据；固件在服务器上、升级本身、模板的 Broadcom 备选路径全都没有 | 4 个用例。用例 1 用公共关键字 `IT COMMON - Firmware Image Should Be On Server` 查升级镜像在不在服务器上（DUT 自己从那里 HTTP 拉）；用例 2 把 `/sc_versions.txt` 的 `SW_VERSION` / `IMAGE_NAME` 和 clish 的 `show version` 对上，并要求版本是**在测版本** `${FW_IMAGE_NEW}` 的版本、且**不是**前一版 `${FW_IMAGE_OLD}` 的版本（这才是「between two versions」的证据）；用例 3 查三个 Broadcom CLI 的 socket 在不在（模板的备选路径的前提）；用例 4 按模板进 `brcmupgrade` CLI 并断言**它的提示符 `brcmupgrade>` 出现了** |
 
@@ -3747,9 +3758,13 @@ ampapp_data.json：**落盘即时、无需重启**，60s 短轮询保留作保�
    （`IT/README.md` 记的更狠：「根本不打印提示符」）。脚本按**模板的期望**
    断言提示符必须出现（用例 CF-022-4），所以在这个镜像上这条用例是**红的**，
    差异写在这里，没有把「不出现提示符」反过来当成期望。
-5. **CF-020 的 dhcp 步**：写完单元就离开管理网（管理地址变成 DHCP 地址），
-   脚本够不着它，所以这一步留在台架上；脚本跑的两步 static 用的是单元当前
-   的地址，单元始终可达。
+5. **CF-020 的 dhcp 步**：模板的 `mgmtip dhcp` 原本留给台架（写完单元就离开
+   管理网，脚本够不着它）。2026-12-10 实测发现套件的 SSH 走 **cm0 的 IPv6**
+   （`2001:50:7:34:...`），`mgmtip` / `scPortBringup.sh` 只动 **eth0 的 IPv4**
+   ——切换 DHCP 不断连，于是 dhcp 步补进套件：`mgmtip dhcp` → 断言
+   `Mode=dhcp` + eth0 从 DHCP 拿到地址（172.21.48.77），随后 static 步用
+   单元当前地址写回。若以后管理 SSH 改走 eth0 的 IPv4，这一步会断连，
+   需要恢复台架动作（或另接管理通道）。
 6. **AGC 配置项编号**：User Guide 10.10 是 13 项（`6 = LEGACY_FLAG`、
    `8 = NP_INPUT_ADJUST_COUNT`、`11 = TRACK_ECM_POWER_FLAG`），本 DUT 是 18 项
    （`3 = LEGACY_FLAG`、`4 = FDX_FLAG`、`8 = TRACK_ECM_POWER_FLAG`）。本组

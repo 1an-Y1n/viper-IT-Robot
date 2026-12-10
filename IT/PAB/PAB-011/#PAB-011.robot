@@ -37,7 +37,6 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     IT COMMON - Grpc Field Should Exist    ${status}    runningMode
     IT COMMON - Grpc Field Should Exist    ${status}    currentStage
     IT COMMON - Grpc Field Should Exist    ${status}    runningStatus
-    ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
     ${cli_mode}=    IT COMMON - Get Cli Field    ${cli}    Running Mode

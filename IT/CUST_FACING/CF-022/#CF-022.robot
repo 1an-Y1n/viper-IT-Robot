@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: The firmware upgrade
 Documentation    CUST_FACING | Sercomm CLI
-...              Upgrade the firmware through the Comcast CLI over HTTP (User Guide 11.2). The upgrade itself is a step of the bench procedure: the suite checks that the image of the release is on the server, records the version the DUT runs, upgrades it with the upgradefw command of the clish, reboots it and reads the version again: after the upgrade the DUT has to carry the release under test and not the release before it. The version before the upgrade is recorded only, it is not checked: the unit of the bench does not have to carry the release under test when the campaign starts. The alternative path of the template (the Broadcom brcmupgrade CLI) is not used: the upgrade method is not the point, any method that upgrades the unit counts, and the wrappers of this image cannot be driven the way the template does it.
+...              Upgrade the firmware through the Comcast CLI over HTTP (User Guide 11.2). The upgrade itself is a step of the bench procedure: the suite checks that the image of the release is on the server, records the version the DUT runs, upgrades it with the upgradefw command of the clish, reboots it and reads the version again: after the upgrade the DUT has to carry the image of the release under test. The image it ran before the upgrade is recorded only, it is not compared: a campaign can upgrade from one build of a release to another build of the same release, and the unit of the bench does not have to carry the release under test when the campaign starts. The alternative path of the template (the Broadcom brcmupgrade CLI) is not used: the upgrade method is not the point, any method that upgrades the unit counts, and the wrappers of this image cannot be driven the way the template does it.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -17,29 +17,33 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Documentation]
     ...              Step 1. Ask the server for the image of the release under test
     ...              Step 2. The server has to answer with the image, the DUT pulls it over HTTP
-    [Tags]    FILE    BENCH
+    ...              Step 3. Run the upgradefw command of the clish with the firmware server and the image of the release
+    ...              Step 4. The DUT downloads the image over HTTP and writes it to flash; the write is proven by the gNMI software-upgrade-status, the clish command does not answer on every firmware
+    ...              Step 5. Reboot the DUT with the reset command of the clish and wait until it comes back, the boot id has to change
+    ...              Step 6. Read /sc_versions.txt and show version again: the DUT has to carry the image of the release under test
+    ...              The image the DUT runs before the upgrade is recorded in the log only, it is not compared with the image after the upgrade
+    [Tags]    FILE    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_image.log    scope=TEST
+    VAR    ${image}    ${FW_IMAGE_NEW}
     ${head}=    IT COMMON - Firmware Image Should Be On Server    ${FW_IMAGE_NEW}
     Log    ${head}
-
-[CF-022-2]Upgrade the firmware over HTTP and check the version after the reboot
-    [Documentation]
-    ...              Step 1. Run the upgradefw command of the clish with the firmware server and the image of the release
-    ...              Step 2. The DUT downloads the image over HTTP and writes it to flash; the command answers Successfully upgraded the image
-    ...              Step 3. Reboot the DUT with the reset command of the clish and wait until it comes back, the boot id has to change
-    ...              Step 4. Read /sc_versions.txt and show version again: the version has to be the one of the release under test and not the one of the release before it
-    ...              The version the DUT runs before the upgrade is recorded in the log only, it is not checked
-    [Tags]    CLI    FILE    WRITE    BENCH
-    VAR    ${sc_log}    ${case_name}-2_upgrade.log    scope=TEST
-    VAR    ${image}    ${FW_IMAGE_NEW}
-    VAR    ${old_image}    ${FW_IMAGE_OLD}
     ${file_before}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     Log    The version of the DUT before the upgrade: ${file_before}
     ${clish_before}=    IT COMMON - Run Clish Command And Return    show version
     Log    ${clish_before}
-    ${upgrade}=    IT COMMON - Run Clish Command And Return    upgradefw ${FW_SERVER} ${FW_IMAGE_NEW}    timeout=1800
-    Log    ${upgrade}
-    Should Contain    ${upgrade}    Successfully upgraded the image
+    TRY
+        ${upgrade}=    IT COMMON - Run Clish Command And Return    upgradefw ${FW_SERVER} ${FW_IMAGE_NEW}    timeout=600
+        Log    ${upgrade}
+    EXCEPT    AS    ${reason}
+        ${upgrade}=    Set Variable    ${EMPTY}
+        Log    The upgradefw command did not come back, the write is verified over the gNMI software-upgrade-status: ${reason}
+    END
+    ${upgrade_failed}=    Evaluate    $upgrade != '' and bool(re.search('(?i).*(fail|error).*', str($upgrade)))    modules=re
+    IF    ${upgrade_failed}
+        Fail    The upgradefw command reported a failure: ${upgrade}
+    END
+    ${staged}=    IT COMMON - Wait For Software Upgrade Status    ${FW_IMAGE_NEW}    timeout=900    interval=10
+    Log    The image ${FW_IMAGE_NEW} is staged for the next boot: ${staged}
     ${path_back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path of the DUT was back after ${path_back} seconds
     ${boot_before}=    Set Variable    ${EMPTY}
@@ -78,12 +82,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     END
     Should Be True    ${rebooted}    msg=The DUT has not rebooted, the boot id is still ${boot_before}.
     ${version}=    Evaluate    $image.split('-')[2]    modules=builtins
-    ${old_version}=    Evaluate    $old_image.split('-')[2]    modules=builtins
+    ${new_image_name}=    Evaluate    $image.replace('-PROD.img', '')    modules=builtins
     ${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     Log    ${file}
     Should Contain    ${file}    SW_VERSION=${version}
-    Should Contain    ${file}    IMAGE_NAME=Viper_LE-CAMP-${version}
-    Should Not Contain    ${file}    SW_VERSION=${old_version}
+    Should Contain    ${file}    IMAGE_NAME=${new_image_name}
     ${clish}=    IT COMMON - Run Clish Command And Return    show version
     Log    ${clish}
     Should Contain    ${clish}    ${version}

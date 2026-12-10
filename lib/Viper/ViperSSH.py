@@ -914,7 +914,18 @@ class ViperSSH(object):
         if send_all:
             # send() hands back how much of the data the channel took and drops
             # the rest, so a script of several KB has to be sent with sendall().
-            self._channel.sendall((cmd_str + "\n").encode("utf-8"))
+            # The whole payload must NOT go out in one write either: the pty
+            # input buffer of the DUT is 4096 bytes, a larger paste is
+            # swallowed and the shell never sees the closing line of the
+            # here-doc, so it waits for the end of the script forever and the
+            # write times out waiting for the prompt. Even 2000 byte chunks
+            # overflow the buffer before the shell drains it; only a line by
+            # line send, with a pause between the lines, keeps the buffer low
+            # enough (measured on the bench: one-shot and chunked sends answer
+            # nothing, line by line completes the here-doc and the write).
+            for line in cmd_str.splitlines():
+                self._channel.sendall((line + "\n").encode("utf-8"))
+                time.sleep(0.02)
         else:
             self._channel.send(cmd_str + "\n")
         matched, buff, stamped = self._read_until([prompt], resp_timeout, marker=marker)

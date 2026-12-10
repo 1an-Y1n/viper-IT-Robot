@@ -32,7 +32,6 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabConfiguration
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'pabRetryInterval']}}    60
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rpdPwrdThreshold']}}    -21.78
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'outlierThreshold']}}    6.00
-    ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
     ${config}=    IT COMMON - Grpc Get Field    ${response}    pabConfig
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config
     IT COMMON - Cli Number Should Equal    ${cli}    rx adc lna gain    ${{$config['rxAdcLnaGain']}}

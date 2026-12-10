@@ -22,9 +22,9 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Check the directory of the s2p files
     ...              Step 6. Run the EC PNM statistics command through the Broadcom CLI wrapper
     ...              Step 7. The command has to complete
-    ...              Step 8. Note the time of a marker file on the DUT
-    ...              Step 9. Run the EC PNM statistics command again
-    ...              Step 10. The command has to leave a result file behind
+    ...              Step 8. Run the EC PNM statistics command
+    ...              Step 9. brcmhal writes the result file ec_pnm_stats_output_sb0_type6.dat.hex into /tmp (subband 0, type 6)
+    ...              Step 10. The file has to be there and hold the hex numbers of the statistics
     [Tags]    FILE    CLI
     VAR    ${sc_log}    ${case_name}-1_factory_files.log    scope=TEST
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_factory/MainBID.json    timeout=60
@@ -67,14 +67,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    ${out}
     ${success}=    Evaluate    [line for line in $out.splitlines() if line.strip() == 'SUCCESS']    modules=builtins
     Should Not Be Empty    ${success}    msg=The EC PNM statistics command of the DUT did not report SUCCESS, its answer is in the log above
-    ${marker}=    IT COMMON - Run Linux Command And Return    touch /tmp/cf007_marker    timeout=30
     ${out}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -c '/ec_pnm_stats 6 0' -s /tmp/brcmhal.sock -t 2000    timeout=60
     Log    ${out}
-    ${files}=    IT COMMON - Run Linux Command And Return    find /tmp /root /var/tmp -type f -newer /tmp/cf007_marker 2>/dev/null    timeout=60
-    ${new}=    Evaluate    [line for line in $files.splitlines() if line.strip() and 'cf007_marker' not in line]    modules=builtins
-    Log    The files that the EC PNM statistics command wrote: ${new}
-    Should Not Be Empty    ${new}    msg=The EC PNM statistics command of the DUT wrote no file under /tmp, /root or /var/tmp
-    ${clean}=    IT COMMON - Run Linux Command And Return    rm -f /tmp/cf007_marker    timeout=30
+    ${size}=    IT COMMON - Wait For File On Dut    /tmp/ec_pnm_stats_output_sb0_type6.dat.hex    timeout=30
+    Should Be True    int($size) > 0    msg=The EC PNM statistics command of the DUT left no result file /tmp/ec_pnm_stats_output_sb0_type6.dat.hex
+    ${result}=    IT COMMON - Run Linux Command And Return    cat /tmp/ec_pnm_stats_output_sb0_type6.dat.hex    timeout=30
+    ${lines}=    Evaluate    $result.splitlines()    modules=builtins
+    Should Be Equal    ${lines[0]}    StatType:6    msg=The result file of the EC PNM statistics does not name the requested statistic: ${lines[0]}
+    ${bad}=    Evaluate    [ln for ln in $lines[1:] if ln and not ln.startswith(('StatType:', 'NumBins:', 'StartFreq:')) and (not ln.startswith('0x') or any(c not in '0123456789abcdefABCDEF' for c in ln[2:]))]    modules=builtins
+    Should Be Empty    ${bad}    msg=The result file of the EC PNM statistics holds lines that are not hex numbers: ${bad[:3]}
+    Log    The EC PNM statistics of type 6 / subband 0 wrote the result file /tmp/ec_pnm_stats_output_sb0_type6.dat.hex (${size} bytes, $len($lines) lines)
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

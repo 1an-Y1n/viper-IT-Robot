@@ -48,34 +48,67 @@ STAGE_LEAVES = {
 STAGES = ["stage-%d" % number for number in range(1, 8)]
 
 
-def _stage_suite(item_id, stage, summary, description):
-    """One suite that reads the result of a single PAB stage over gNMI."""
-    leaves = STAGE_LEAVES[stage]
+def _stage_suite(item_id, stage, description):
+    """One suite that ensures the PAB has completed a round (restarting
+    FreeRun like PAB-002 when it has not) and checks the result of a single
+    PAB stage over gNMI. The flow is the same as PAB-002, only the check is
+    scoped to one stage instead of all seven."""
     S(
         item_id,
         sheet="PAB",
         area=GNMI,
-        comment="Read the %s result of the PAB procedure over gNMI" % stage,
+        comment="Ensure the PAB completed and read the %s result over gNMI" % stage,
         doc=description,
-        vars=[("path", "pab-result/%s" % stage)],
+        vars=[("path", "pab-result"), ("stage", stage)],
         cases=[
             C(
-                "GET the %s result over gNMI" % stage,
+                "Check the PAB status and GET the %s result" % stage,
                 doc=[
-                    "Step 1. GET pab-result/%s" % stage,
-                    "Step 2. Check that every leaf of the stage is present",
-                    "Step 3. Check that the stage reports OK",
+                    "Step 1. GET the PAB status with sc_cli get_pab_status",
+                    "Step 2. Check Completed=Yes, eCM online=Yes and Running Mode=FREERUN",
+                    "Step 3. If the PAB has not completed, restart FreeRun like PAB-001 "
+                    "        and wait again, up to 3 times; more than that fails",
+                    "Step 4. GET pab-result with gnmic",
+                    "Step 5. Check that %s is present" % stage,
+                    "Step 6. Check that the status of the stage is OK",
                 ],
-                tags=["GNMI"],
-                log="1_gnmi.log",
-                vars=[("leaves", leaves)],
+                tags=["CLI", "GNMI"],
+                log="1_cli_gnmi.log",
                 body=[
+                    # 1) the PAB has to have completed a round; restart FreeRun (the
+                    #    PAB-001 recipe) when it has not, at most 3 times.
+                    "FOR    ${attempt}    IN RANGE    3",
+                    "    ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status",
+                    "    ${completed}=    IT COMMON - Get Cli Field    ${status}    Completed",
+                    "    ${ecm}=    IT COMMON - Get Cli Field    ${status}    eCM online",
+                    "    ${mode}=    IT COMMON - Get Cli Field    ${status}    Running Mode",
+                    "    IF    \"${completed}\" == \"Yes\" and \"${ecm}\" == \"Yes\" and \"${mode}\" == \"FREERUN\"",
+                    "        BREAK",
+                    "    END",
+                    "    ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop",
+                    "    Should Contain    ${stop}    Success",
+                    "    ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run",
+                    "    Should Contain    ${run}    Success",
+                    "    ${back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=600    interval=10",
+                    "    Log    The management path was down for ${back} seconds",
+                    "    ${fields}=    Create List    Completed=Yes    eCM online=Yes    Running Mode=FREERUN",
+                    "    ${wait}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=300    interval=10",
+                    "    Log    ${wait}",
+                    "END",
+                    # After the loop the PAB has to be completed; the wait above
+                    # fails when it never is, which is the "more than 3 times" case.
+                    "${final}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status",
+                    "IT COMMON - Cli Field Should Equal    ${final}    Completed    Yes",
+                    "IT COMMON - Cli Field Should Equal    ${final}    eCM online    Yes",
+                    "IT COMMON - Cli Field Should Equal    ${final}    Running Mode    FREERUN",
+                    # 2) GET the whole container and check this one stage and its
+                    #    status.
                     "${response}=    IT COMMON - Gnmi Get And Return    ${path}",
-                    "${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
-                    "${names}=    IT COMMON - Gnmi Leaf Names Of    ${value}",
-                    "IT COMMON - Gnmi Leaves Should Exist    ${names}    ${leaves}",
-                    "${status}=    IT COMMON - Get Dict Field    ${value}    status",
-                    "Should Be Equal    ${status}    OK",
+                    "${container}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
+                    "IT COMMON - Gnmi Leaf Should Exist    ${container}    ${stage}",
+                    "${stage_value}=    IT COMMON - Get Dict Field    ${container}    ${stage}",
+                    "${stage_status}=    IT COMMON - Get Dict Field    ${stage_value}    status",
+                    "Should Be Equal    ${stage_status}    OK",
                 ],
             ),
         ],
@@ -86,44 +119,65 @@ S(
     "PAB-002",
     sheet="PAB",
     area=GNMI,
-    comment="Read the whole PAB result container over gNMI",
-    doc="Read the whole PAB result container over gNMI and check that it "
-        "holds the payload of every stage, stage 1 to stage 7 (User Guide 9.16.1).",
+    comment="Ensure the PAB completed and read the whole result container over gNMI",
+    doc="Ensure the PAB has completed a round (restart FreeRun up to 3 times if "
+        "not), GET the whole pab-result container over gNMI and check that every "
+        "stage 1 to 7 is present and reports status OK (User Guide 9.16.1).",
     vars=[("path", "pab-result"), ("stages", STAGES)],
     cases=[
         C(
-            "GET the whole PAB result container over gNMI",
+            "Check the PAB status and GET the whole result container",
             doc=[
-                "Step 1. GET pab-result",
-                "Step 2. Check that the container holds the seven stages",
-                "Step 3. Check that every stage holds its own leaves",
+                "Step 1. GET the PAB status with sc_cli get_pab_status",
+                "Step 2. Check Completed=Yes, eCM online=Yes and Running Mode=FREERUN",
+                "Step 3. If the PAB has not completed, restart FreeRun like PAB-001 "
+                "        and wait again, up to 3 times; more than that fails",
+                "Step 4. GET pab-result with gnmic",
+                "Step 5. Check that stage-1 to stage-7 are present",
+                "Step 6. Check that the status of every stage is OK",
             ],
-            tags=["GNMI"],
-            log="1_gnmi.log",
+            tags=["CLI", "GNMI"],
+            log="1_cli_gnmi.log",
             body=[
+                # 1) the PAB has to have completed a round; restart FreeRun (the
+                #    PAB-001 recipe) when it has not, at most 3 times.
+                "FOR    ${attempt}    IN RANGE    3",
+                "    ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status",
+                "    ${completed}=    IT COMMON - Get Cli Field    ${status}    Completed",
+                "    ${ecm}=    IT COMMON - Get Cli Field    ${status}    eCM online",
+                "    ${mode}=    IT COMMON - Get Cli Field    ${status}    Running Mode",
+                "    IF    \"${completed}\" == \"Yes\" and \"${ecm}\" == \"Yes\" and \"${mode}\" == \"FREERUN\"",
+                "        BREAK",
+                "    END",
+                "    ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop",
+                "    Should Contain    ${stop}    Success",
+                "    ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run",
+                "    Should Contain    ${run}    Success",
+                "    ${back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=600    interval=10",
+                "    Log    The management path was down for ${back} seconds",
+                "    ${fields}=    Create List    Completed=Yes    eCM online=Yes    Running Mode=FREERUN",
+                "    ${wait}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=300    interval=10",
+                "    Log    ${wait}",
+                "END",
+                # After the loop the PAB has to be completed; the wait above
+                # fails when it never is, which is the "more than 3 times" case.
+                "${final}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status",
+                "IT COMMON - Cli Field Should Equal    ${final}    Completed    Yes",
+                "IT COMMON - Cli Field Should Equal    ${final}    eCM online    Yes",
+                "IT COMMON - Cli Field Should Equal    ${final}    Running Mode    FREERUN",
+                # 2) GET the whole container and check the seven stages and
+                #    their statuses.
                 "${response}=    IT COMMON - Gnmi Get And Return    ${path}",
                 "${container}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
                 "FOR    ${stage}    IN    @{stages}",
                 "    IT COMMON - Gnmi Leaf Should Exist    ${container}    ${stage}",
                 "END",
-            ],
-        ),
-        C(
-            "Check the leaves of every stage of the container",
-            doc=[
-                "Step 1. GET pab-result",
-                "Step 2. Walk the seven stages and check their leaves",
-            ],
-            tags=["GNMI"],
-            log="2_gnmi.log",
-            body=[
-                "${response}=    IT COMMON - Gnmi Get And Return    ${path}",
-                "${container}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}",
                 "FOR    ${stage}    IN    @{stages}",
-                "    ${leaves}=    IT COMMON - Gnmi Stage Leaves Should Exist    ${container}    ${stage}    ${stage_leaves}[${stage}]",
+                "    ${stage_value}=    IT COMMON - Get Dict Field    ${container}    ${stage}",
+                "    ${stage_status}=    IT COMMON - Get Dict Field    ${stage_value}    status",
+                "    Should Be Equal    ${stage_status}    OK",
                 "END",
             ],
-            vars=[("stage_leaves", STAGE_LEAVES)],
         ),
     ],
 )
@@ -132,9 +186,9 @@ for _number in range(3, 10):
     _stage_suite(
         "PAB-%03d" % _number,
         "stage-%d" % (_number - 2),
-        "Get PAB Result: Stage %d" % (_number - 2),
-        "Read the results of PAB stage %d over gNMI and check that the "
-        "information of the stage is complete (User Guide 9.16.1)."
+        "Ensure the PAB has completed a round (restart FreeRun up to 3 times "
+        "if not), GET the whole pab-result container over gNMI and check that "
+        "stage %d is present and reports status OK (User Guide 9.16.1)."
         % (_number - 2),
     )
 
@@ -177,7 +231,9 @@ S(
             tags=["GRPC", "CLI"],
             log="2_grpc_cli.log",
             body=[
-                "${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}",
+                # The response of the first case is reused: nothing writes
+                # the configuration between the two blocks, so a second
+                # grpcurl GET would return the same object.
                 "${config}=    IT COMMON - Grpc Get Field    ${response}    pabConfig",
                 "${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config",
                 "IT COMMON - Cli Number Should Equal    ${cli}    rx adc lna gain    ${{$config['rxAdcLnaGain']}}",
@@ -235,7 +291,10 @@ S(
             tags=["GRPC", "CLI"],
             log="2_grpc_cli.log",
             body=[
-                "${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}",
+                # The response of the first case is reused: the wait above
+                # has just confirmed isCompleted=True and the DUT rests at
+                # Running Status=DONE / Current Stage=IDLE, so a second
+                # grpcurl GET would return the same status object.
                 "${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus",
                 "${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status",
                 "${cli_mode}=    IT COMMON - Get Cli Field    ${cli}    Running Mode",

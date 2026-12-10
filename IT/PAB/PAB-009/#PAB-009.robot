@@ -1,9 +1,9 @@
 *** Settings ***
 # @author: Ian Yin
 # @updated: 2026-11-18
-# @comment: Read the stage-7 result of the PAB procedure over gNMI
+# @comment: Ensure the PAB completed and read the stage-7 result over gNMI
 Documentation    PAB | GNMI Result (Container & Stage 1~7)
-...              Read the results of PAB stage 7 over gNMI and check that the information of the stage is complete (User Guide 9.16.1).
+...              Ensure the PAB has completed a round (restart FreeRun up to 3 times if not), GET the whole pab-result container over gNMI and check that stage 7 is present and reports status OK (User Guide 9.16.1).
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -11,22 +11,47 @@ Suite Teardown   Suite Teardown
 
 *** Variables ***
 ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
-${path}    pab-result/stage-7
+${path}    pab-result
+${stage}    stage-7
 *** Test Cases ***
-[PAB-009-1]GET the stage-7 result over gNMI
+[PAB-009-1]Check the PAB status and GET the stage-7 result
     [Documentation]
-    ...              Step 1. GET pab-result/stage-7
-    ...              Step 2. Check that every leaf of the stage is present
-    ...              Step 3. Check that the stage reports OK
-    [Tags]    GNMI
-    VAR    ${sc_log}    ${case_name}-1_gnmi.log    scope=TEST
-    VAR    @{leaves}    ecm-online    message    status
+    ...              Step 1. GET the PAB status with sc_cli get_pab_status
+    ...              Step 2. Check Completed=Yes, eCM online=Yes and Running Mode=FREERUN
+    ...              Step 3. If the PAB has not completed, restart FreeRun like PAB-001         and wait again, up to 3 times; more than that fails
+    ...              Step 4. GET pab-result with gnmic
+    ...              Step 5. Check that stage-7 is present
+    ...              Step 6. Check that the status of the stage is OK
+    [Tags]    CLI    GNMI
+    VAR    ${sc_log}    ${case_name}-1_cli_gnmi.log    scope=TEST
+    FOR    ${attempt}    IN RANGE    3
+        ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
+        ${completed}=    IT COMMON - Get Cli Field    ${status}    Completed
+        ${ecm}=    IT COMMON - Get Cli Field    ${status}    eCM online
+        ${mode}=    IT COMMON - Get Cli Field    ${status}    Running Mode
+        IF    "${completed}" == "Yes" and "${ecm}" == "Yes" and "${mode}" == "FREERUN"
+            BREAK
+        END
+        ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop
+        Should Contain    ${stop}    Success
+        ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run
+        Should Contain    ${run}    Success
+        ${back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=600    interval=10
+        Log    The management path was down for ${back} seconds
+        ${fields}=    Create List    Completed=Yes    eCM online=Yes    Running Mode=FREERUN
+        ${wait}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=300    interval=10
+        Log    ${wait}
+    END
+    ${final}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
+    IT COMMON - Cli Field Should Equal    ${final}    Completed    Yes
+    IT COMMON - Cli Field Should Equal    ${final}    eCM online    Yes
+    IT COMMON - Cli Field Should Equal    ${final}    Running Mode    FREERUN
     ${response}=    IT COMMON - Gnmi Get And Return    ${path}
-    ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
-    ${names}=    IT COMMON - Gnmi Leaf Names Of    ${value}
-    IT COMMON - Gnmi Leaves Should Exist    ${names}    ${leaves}
-    ${status}=    IT COMMON - Get Dict Field    ${value}    status
-    Should Be Equal    ${status}    OK
+    ${container}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
+    IT COMMON - Gnmi Leaf Should Exist    ${container}    ${stage}
+    ${stage_value}=    IT COMMON - Get Dict Field    ${container}    ${stage}
+    ${stage_status}=    IT COMMON - Get Dict Field    ${stage_value}    status
+    Should Be Equal    ${stage_status}    OK
 *** Keywords ***
 Suite Initialization
     log to console  \n\t=== Suite Initialization START ===

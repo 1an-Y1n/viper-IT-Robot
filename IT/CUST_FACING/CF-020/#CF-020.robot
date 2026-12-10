@@ -3,7 +3,7 @@
 # @updated: 2026-11-18
 # @comment: The management IP mode
 Documentation    CUST_FACING | Sercomm CLI
-...              Show the management port IP configuration and change it with the CLISH mgmtip commands (User Guide 10.6). Every mgmtip command restarts the management port of the DUT, so the management connection drops and the suite waits for the DUT to come back. The switch to DHCP is a step of the bench procedure, because it takes the unit off the management network; the suite runs the static steps with the address that is in place and puts the gateway back.
+...              Show the management port IP configuration and change it with the CLISH mgmtip commands (User Guide 10.6). The suite switches the port to DHCP, checks that the mode and the address of eth0 change, then runs the static steps of the template (with and without the gateway) and puts the gateway back. Every mgmtip command restarts the management port of the DUT; the management SSH of the bench runs over the IPv6 DOCSIS link (cm0), which the mgmtip commands do not touch, so the connection survives the switch.
 Resource    ../__init_resource.robot
 # Global Variables
 Suite Setup    Suite Initialization
@@ -19,13 +19,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. The answer has to hold the mode, the address, the netmask and the gateway
     ...              Step 3. The address and the netmask have to be IPv4 addresses
     ...              Step 4. Read the management IP configuration
-    ...              Step 5. Set the static address with the gateway that is in place
-    ...              Step 6. The command drops the management connection, wait for the DUT
-    ...              Step 7. Read the configuration again and check that it took
-    ...              Step 8. Set the static address without the gateway
-    ...              Step 9. Read the configuration again, the gateway has to be gone
-    ...              Step 10. Put the gateway back
-    ...              Step 11. The switch to DHCP is a step of the bench procedure, the unit would leave the management network
+    ...              Step 5. Switch the management port to DHCP and check that the mode and the address of eth0 change
+    ...              Step 6. Set the static address with the gateway that is in place
+    ...              Step 7. The command drops the management connection, wait for the DUT
+    ...              Step 8. Read the configuration again and check that it took
+    ...              Step 9. Set the static address without the gateway
+    ...              Step 10. Read the configuration again, the gateway has to be gone
+    ...              Step 11. Put the gateway back
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_mgmtip_show.log    scope=TEST
     VAR    @{modes}    static    dhcp
@@ -59,6 +59,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${with_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask + ('' if $gateway == '' else ' gateway ' + $gateway)    modules=builtins
     ${without_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask    modules=builtins
     TRY
+        ${dhcp}=    IT COMMON - Run Clish Command And Return Buffer    mgmtip dhcp
+        Log    ${dhcp}
+        Should Contain    ${dhcp}    Management port switched to DHCP
+        Sleep    15
+        ${dhcp_show}=    IT COMMON - Run Clish Command And Return    mgmtip show
+        Log    ${dhcp_show}
+        IT COMMON - Cli Field Should Equal    ${dhcp_show}    Mode    dhcp
+        ${eth0}=    IT COMMON - Run Linux Command And Return    ip addr show eth0
+        Log    ${eth0}
+        Should Contain    ${eth0}    inet     msg=The DHCP client of the management port did not get an address on eth0:\n${eth0}
         ${set}=    IT COMMON - Run Clish Command And Return Buffer    ${with_gw}
         Log    ${set}
         Should Contain    ${set}    Management port set to static ${address}/${netmask}

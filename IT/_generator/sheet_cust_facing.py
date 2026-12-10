@@ -100,6 +100,36 @@ def _version_of(name, path):
     ]
 
 
+def _factory_reset_case():
+    """Restore the factory configuration; the DUT reboots itself.
+
+    `restore factory config` (User Guide 10.3) swaps the configuration for the
+    factory data and restarts the DUT on its own: the SSH session goes down
+    shortly after the command and the unit answers again after about five
+    minutes. The answer of the command may be lost on the way out, so it is
+    sent without judging it, and the wait proves the reboot by the boot id of
+    the running system. The same case opens CF-037.
+    """
+    return C(
+        "Restore the factory configuration",
+        doc=[
+            "Step 1. Read the boot id of the DUT",
+            "Step 2. Restore the factory configuration; the DUT reboots itself",
+            "Step 3. Wait until the DUT really rebooted, the boot id has to be different",
+            "Step 4. Wait until the DUT answers again",
+            "The sanity check reads the state of the DUT, so it has to start from the factory state: the residue of an earlier item (a failed calibration, a test lineup) makes its checks fail",
+        ],
+        tags=["CLI", "WRITE"],
+        log="0_factory_reset.log",
+        body=[
+            "${before}=    IT COMMON - Get DUT Boot ID",
+            "Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30",
+            "${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10",
+            "IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10",
+        ],
+    )
+
+
 S(
     "CF-001",
     sheet="CUST_FACING",
@@ -112,7 +142,8 @@ S(
         "the corrected entry point is run from there; the checks that are right "
         "in the firmware are still sourced from /usr/bin. The script reads the "
         "gNMI tree of the DUT, so a running alignment would make it report a "
-        "failed check.",
+        "failed check. The suite restores the factory configuration first, so "
+        "that the checks read a unit that no earlier item has left a state on.",
     vars=[
         ("sanity_dir", SANITY_DIR),
         ("sanity_entry", SANITY_ENTRY),
@@ -120,6 +151,7 @@ S(
         ("sanity_checks", SANITY_CHECKS),
     ],
     cases=[
+        _factory_reset_case(),
         C(
             "Run the sanity check script",
             doc=[
@@ -421,25 +453,26 @@ S(
     sheet="CUST_FACING",
     area=BASIC,
     comment="Restore the factory default and check what is left in sc_nonvol",
-    doc="After a factory default only s2p_files and s2pm5d may be left in "
-        "sc_nonvol, and the system has to be able to complete its init after a "
-        "reboot (User Guide 10.3). The case wipes the configuration of the DUT, "
-        "so it is a case that is run on purpose: the unit has to be "
-        "provisioned by the bench again afterwards. Measured on the bench: "
+    doc="After a factory default the s2p_files and s2pm5d of sc_nonvol have "
+        "to be there (User Guide 10.3), and the system has to be able to "
+        "complete its init after a reboot. The case wipes the configuration "
+        "of the DUT, so it is a case that is run on purpose: the unit has to "
+        "be provisioned by the bench again afterwards. Measured on the bench: "
         "sc_cli factory_default does not reboot the DUT on this firmware, it "
         "reloads the default configuration into the running system (the journal "
         "of the DUT calls it a Calib Reset), so the case reboots the unit "
         "itself.",
     cases=[
         C(
-            "Restore the factory default and wait for the DUT to come back",
+            "Restore the factory default, check sc_nonvol and wait for the DUT to come back",
             doc=[
                 "Step 1. Save the configuration of the DUT, it is written back in the teardown of the suite",
                 "Step 2. Run sc_cli factory_default and check that the running system holds the default configuration",
-                "Step 3. Reboot the DUT, the command does not reboot it by itself",
-                "Step 4. The DUT has to answer again, so its init was completed",
+                "Step 3. Check that s2p_files and s2pm5d survived the factory default in /mnt/sc_nonvol",
+                "Step 4. Reboot the DUT, the command does not reboot it by itself",
+                "Step 5. The DUT has to answer again, so its init was completed",
             ],
-            tags=["CLI", "WRITE"],
+            tags=["CLI", "WRITE", "FILE"],
             log="1_factory_default.log",
             body=[
                 # The configuration of the DUT is wiped by the case, so a copy
@@ -456,6 +489,20 @@ S(
                 # command is not the end of the case.
                 "${answer}=    Run Keyword And Ignore Error    IT COMMON - Run Linux Command And Return    sc_cli factory_default    timeout=120",
                 "Log    ${answer}",
+                # The factory default deletes the configuration of sc_nonvol;
+                # the s2p files and the m5d key have to survive it.  The check
+                # runs right after the command: on this firmware the command
+                # does not clean the directory down to those two (the services
+                # and the init write their files again), so the suite checks
+                # that the two survive and reports what else is there.
+                "${nonvol}=    IT COMMON - Run Linux Command And Return    ls -1 /mnt/sc_nonvol    timeout=30",
+                "Log    The non-volatile directory of the DUT right after the factory default holds ${nonvol}",
+                "${entries}=    Evaluate    sorted([line.strip() for line in $nonvol.splitlines() if line.strip()])    modules=builtins",
+                "Should Contain    ${entries}    s2p_files"
+                "    msg=The factory default left no s2p_files in the non-volatile directory of the DUT",
+                "Should Contain    ${entries}    s2pm5d"
+                "    msg=The factory default left no s2pm5d in the non-volatile directory of the DUT",
+                "Log    The factory default left ${entries} in sc_nonvol; the s2p files and the m5d key are the two that have to survive it",
                 # The factory default has to be in the running system: the
                 # values of the non-volatile file of the RF board are the
                 # values of the default file.  The services of the DUT write
@@ -491,32 +538,6 @@ S(
                 "Log    The firmware of the DUT is ${software}",
             ],
         ),
-        C(
-            "Check what is left in sc_nonvol",
-            doc=[
-                "Step 1. List /mnt/sc_nonvol",
-                "Step 2. The entries of the template have to be there: s2p_files and s2pm5d",
-            ],
-            tags=["FILE"],
-            log="2_sc_nonvol.log",
-            body=[
-                "${out}=    IT COMMON - Run Linux Command And Return    ls -l /mnt/sc_nonvol    timeout=30",
-                "Log    ${out}",
-                "${entries}=    Evaluate"
-                "    sorted([line.split()[-1] for line in $out.splitlines()"
-                " if line.startswith('-') or line.startswith('d')])    modules=builtins",
-                "Log    The non-volatile directory of the DUT holds ${entries}",
-                "Should Contain    ${entries}    s2p_files"
-                "    msg=The factory default left no s2p_files in the non-volatile directory of the DUT",
-                "Should Contain    ${entries}    s2pm5d"
-                "    msg=The factory default left no s2pm5d in the non-volatile directory of the DUT",
-                # The template expects that these two are the only entries of
-                # the directory.  The init of the boot writes the configuration
-                # files of the DUT again, so the directory holds more than
-                # that on this firmware; the difference is reported here.
-                "Log    The template expects that only s2p_files and s2pm5d are left in sc_nonvol. The DUT holds ${entries}: the init of the boot writes the configuration files again, so the suite reports the difference.",
-            ],
-        ),
     ],
     teardown=[
         # The factory default wiped the configuration of the DUT, so the copy
@@ -543,27 +564,29 @@ S(
 
 S(
     "CF-005",
-    bench=True,
     sheet="CUST_FACING",
     area=BASIC,
-    comment="Check that the syslog backup appears after the boot",
+    comment="Check that the syslog backup appears after the reboot",
     doc="Three minutes after the boot the syslog_backup.tar.1.gz has to appear "
-        "in sc_nonvol (User Guide 10.3). The factory default and the reboot "
-        "are steps of the bench: the suite checks the backup of the boot that "
-        "the bench made.",
+        "in sc_nonvol (User Guide 10.3). The suite reboots the DUT itself and "
+        "checks the backup of that boot.",
     cases=[
         C(
-            "Check that the syslog backup of this boot is there",
+            "Reboot the DUT and check that the syslog backup of this boot appears",
             doc=[
-                "Prerequisite of the bench: the DUT was factory defaulted and rebooted before this suite",
-                "Step 1. Read the time of the boot of the DUT",
-                "Step 2. Wait for /mnt/sc_nonvol/syslog_backup.tar.1.gz, it is written about three minutes after the boot",
-                "Step 3. The backup has to be there and it must not be empty",
-                "Step 4. The backup has to be the one of this boot, it must be newer than the boot",
+                "Step 1. Reboot the DUT and wait for it to come back",
+                "Step 2. Read the time of the boot of the DUT",
+                "Step 3. Wait for /mnt/sc_nonvol/syslog_backup.tar.1.gz, it is written about three minutes after the boot",
+                "Step 4. The backup has to be there and it must not be empty",
+                "Step 5. The backup has to be the one of this boot, it must be newer than the boot",
             ],
             tags=["FILE"],
             log="1_syslog_backup.log",
             body=[
+                # The suite reboots the DUT itself, so the backup that appears
+                # is the backup of this very boot.
+                "${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10",
+                "Log    The DUT was rebooted, the age of the system is ${after} seconds",
                 # The time of the boot is the time of the DUT minus its
                 # uptime, so the backup can be told apart from the one of an
                 # earlier boot.
@@ -687,24 +710,39 @@ S(
         C(
             "Check the result file of the EC PNM statistics",
             doc=[
-                "Step 1. Note the time of a marker file on the DUT",
-                "Step 2. Run the EC PNM statistics command again",
-                "Step 3. The command has to leave a result file behind",
+                "Step 1. Run the EC PNM statistics command",
+                "Step 2. brcmhal writes the result file ec_pnm_stats_output_sb0_type6.dat.hex into /tmp (subband 0, type 6)",
+                "Step 3. The file has to be there and hold the hex numbers of the statistics",
             ],
             tags=["FILE"],
             log="4_ec_pnm_file.log",
             body=[
-                "${marker}=    IT COMMON - Run Linux Command And Return    touch /tmp/cf007_marker    timeout=30",
                 "${out}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -c '/ec_pnm_stats 6 0' -s /tmp/brcmhal.sock -t 2000    timeout=60",
                 "Log    ${out}",
-                "${files}=    IT COMMON - Run Linux Command And Return    find /tmp /root /var/tmp -type f -newer /tmp/cf007_marker 2>/dev/null    timeout=60",
-                "${new}=    Evaluate"
-                "    [line for line in $files.splitlines()"
-                " if line.strip() and 'cf007_marker' not in line]    modules=builtins",
-                "Log    The files that the EC PNM statistics command wrote: ${new}",
-                "Should Not Be Empty    ${new}"
-                "    msg=The EC PNM statistics command of the DUT wrote no file under /tmp, /root or /var/tmp",
-                "${clean}=    IT COMMON - Run Linux Command And Return    rm -f /tmp/cf007_marker    timeout=30",
+                # brcmhal answers the request by writing a result file into
+                # /tmp whose name carries the subband and the type of the
+                # request: ec_pnm_stats_output_sb<subband>_type<type>.dat.hex.
+                # The request above is type 6, subband 0, so the file is
+                # /tmp/ec_pnm_stats_output_sb0_type6.dat.hex
+                # (libsc_amphal_api.cpp).
+                "${size}=    IT COMMON - Wait For File On Dut    /tmp/ec_pnm_stats_output_sb0_type6.dat.hex    timeout=30",
+                "Should Be True    int($size) > 0"
+                "    msg=The EC PNM statistics command of the DUT left no result file /tmp/ec_pnm_stats_output_sb0_type6.dat.hex",
+                # The payload is a text: a header that names the statistic,
+                # then one hex number per line (measured on the bench:
+                # StatType:6 / NumBins:956 / StartFreq:107949050 / 0xe8e1 /
+                # 0xe906 / ...).
+                "${result}=    IT COMMON - Run Linux Command And Return    cat /tmp/ec_pnm_stats_output_sb0_type6.dat.hex    timeout=30",
+                "${lines}=    Evaluate    $result.splitlines()    modules=builtins",
+                "Should Be Equal    ${lines[0]}    StatType:6"
+                "    msg=The result file of the EC PNM statistics does not name the requested statistic: ${lines[0]}",
+                "${bad}=    Evaluate"
+                "    [ln for ln in $lines[1:] if ln and not ln.startswith(('StatType:', 'NumBins:', 'StartFreq:'))"
+                " and (not ln.startswith('0x')"
+                " or any(c not in '0123456789abcdefABCDEF' for c in ln[2:]))]    modules=builtins",
+                "Should Be Empty    ${bad}"
+                "    msg=The result file of the EC PNM statistics holds lines that are not hex numbers: ${bad[:3]}",
+                "Log    The EC PNM statistics of type 6 / subband 0 wrote the result file /tmp/ec_pnm_stats_output_sb0_type6.dat.hex (${size} bytes, $len($lines) lines)",
             ],
         ),
     ],

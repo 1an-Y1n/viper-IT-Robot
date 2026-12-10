@@ -1494,6 +1494,47 @@ IT COMMON - Gnmi Get Leaf Value Or Default
     END
     RETURN    ${value}
 
+IT COMMON - Wait For Software Upgrade Status
+    [Documentation]    Poll the software-upgrade-status of one image until it
+    ...              is staged for the next boot.
+
+    ...              The upgradefw command writes the image to the inactive
+    ...              partition, and the write is done when the status of the
+    ...              image carries is-next-active=true and status=VALID. On
+    ...              00.04.708 the clish session of the upgradefw command does
+    ...              not come back after the write (the transport stays open
+    ...              while nothing is answered, so the command runs into its
+    ...              timeout and the library rebuilds the session), so the
+    ...              staging is polled over gNMI instead of the answer of the
+    ...              command. The answer of the last poll is part of the
+    ...              failure message.
+
+    [Arguments]    ${image}    ${timeout}=900    ${interval}=10
+    ${path}=    Evaluate    'software-upgrade-status[file-name=' + $image + ']'    modules=builtins
+    ${end}=    Evaluate    time.time() + int($timeout)    modules=time
+    ${last}=    Set Variable    ${EMPTY}
+    WHILE    $end > time.time()
+        ${response}=    IT COMMON - Gnmi Get And Return    ${path}
+        ${value}=    IT COMMON - Gnmi Get Leaf Value Or Default    ${response}    ${path}    default=${NONE}
+        ${last}=    Set Variable    ${value}
+        IF    $value is not None
+            ${next}=    IT COMMON - Get Dict Field    ${value}    is-next-active
+            ${status}=    IT COMMON - Get Dict Field    ${value}    status
+            IF    $next == True and "${status}" == "VALID"
+                RETURN    ${value}
+            END
+            # A failed write marks the status (INVALID / FAILED / ERROR /
+            # ...FAIL...) and the tree stays up -- the wait must end at once
+            # instead of polling out the whole timeout.
+            ${failed}=    Evaluate    $status is not None and bool(re.search('(?i).*(FAIL|ERROR|INVALID).*', str($status)))    modules=re
+            IF    ${failed}
+                Fail    The image ${image} failed to stage: status="${status}", last answer:\n${value}
+            END
+        END
+        Sleep    ${interval}
+    END
+    Fail    The image ${image} did not become the next active image within ${timeout}s. The last answer was:\n${last}
+
 IT COMMON - Gnmi Instances With
     [Documentation]    The instances of a wildcard answer whose leaf holds a value.
 
