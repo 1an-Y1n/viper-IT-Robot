@@ -29,26 +29,40 @@ ${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
     VAR    @{port_leaves}    data-set-name    ds-power-min-freq-dbmv    ds-power-max-freq-dbmv    min-frequency-hertz    max-frequency-hertz
     VAR    @{updates}    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/data-set-name:::string:::TEST_PROFILE    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-min-freq-dbmv:::float:::26.00    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/ds-power-max-freq-dbmv:::float:::45.00    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/min-frequency-hertz:::uint:::108000000    /ds-profile/ds-port-configuration[port=AMP_PORT_NORTH]/max-frequency-hertz:::uint:::1217000000    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/data-set-name:::string:::TEST_PROFILE    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-min-freq-dbmv:::float:::26.00    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/ds-power-max-freq-dbmv:::float:::45.00    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/min-frequency-hertz:::uint:::108000000    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]/max-frequency-hertz:::uint:::1217000000    /ds-profile/step[step-index=0]/step-db:::float:::0    /ds-profile/step[step-index=0]/step-frequency-hz:::uint:::1002000000    /ds-profile/oob[oob-index=0]/center-frequency-hz:::uint:::100000000    /ds-profile/oob[oob-index=0]/channel-bandwidth-hz:::uint:::2000000    /ds-profile/oob[oob-index=0]/channel-power-dbmv-tcp:::float:::2.0
+
+    # Step 1. GET the ds-profile of the north port
     ${north}=    IT COMMON - Gnmi Get And Return    ${north_path}
     ${north_value}=    IT COMMON - Gnmi Get Leaf Value    ${north}    ${north_path}
     ${north_port}=    Evaluate    $north_value.get('AMP_PORT_NORTH', $north_value) if isinstance($north_value, dict) else $north_value    modules=builtins
     Log    ${north_port}
+
+    # Step 3. Both answers have to hold the five fields of a port configuration
     IT COMMON - Gnmi Leaves Should Exist    ${north_port}    ${port_leaves}
+
+    # Step 2. GET the ds-profile of the south port
     ${south}=    IT COMMON - Gnmi Get And Return    ${south_path}
     ${south_value}=    IT COMMON - Gnmi Get Leaf Value    ${south}    ${south_path}
     ${south_port}=    Evaluate    $south_value.get('AMP_PORT_SOUTH', $south_value) if isinstance($south_value, dict) else $south_value    modules=builtins
     Log    ${south_port}
     IT COMMON - Gnmi Leaves Should Exist    ${south_port}    ${port_leaves}
+
+    # Step 4. GET the ds-profile of the unit
     ${before}=    IT COMMON - Gnmi Get And Return    /ds-profile
     ${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /ds-profile
     Log    ${before_value}
     TRY
+
+    # Step 5. SET the ds-profile of the north and of the south port in one request
     ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
     Log    ${set}
+
+    # Step 6. The answer has to carry the updates of the request
     Should Contain    ${set}    UPDATE
     Should Not Contain    ${set}    internal set failed
     Should Not Contain    ${set}    Invalid input param
     Should Contain    ${set}    ds-profile/ds-port-configuration
+
+    # Step 7. GET the ds-profile again and check that it carries the values that were written
     ${after}=    IT COMMON - Gnmi Get And Return    /ds-profile
     ${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /ds-profile
     Log    ${after_value}
@@ -70,6 +84,8 @@ ${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
     Should Be Equal As Integers    ${min_freq}    108000000
     ${max_freq}=    IT COMMON - Get Dict Field    ${north}    max-frequency-hertz
     Should Be Equal As Integers    ${max_freq}    1217000000
+
+    # Step 8. Check the ampapp_data.json of the unit
     ${json}=    IT COMMON - Run Linux Command And Return    jq -Mr .north_port_configuration.receive_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json
     Log    ${json}
     Should Not Be Equal    ${json}    null    msg=The ampapp_data.json holds no north_port_configuration
@@ -77,6 +93,8 @@ ${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
     Log    ${json}
     Should Not Be Equal    ${json}    null    msg=The ampapp_data.json holds no south_port_configuration
     FINALLY
+
+    # Step 9. Put the ds-profile of the unit back
     ${before_ports}=    IT COMMON - Get Dict Field    ${before_value}    ds-port-configuration
     ${before_north}=    IT COMMON - Get Dict Field    ${before_ports}    AMP_PORT_NORTH
     ${before_south}=    IT COMMON - Get Dict Field    ${before_ports}    AMP_PORT_SOUTH

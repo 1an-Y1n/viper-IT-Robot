@@ -37,9 +37,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 18. Leave the view
     [Tags]    CLI    WRITE    FILE
     VAR    ${sc_log}    ${case_name}-1_show.log    scope=TEST
+
+    # Step 1. Enter the rf-components view
     ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
+
+    # Step 2. Show the rf-components
     ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
     Log    ${show}
+
+    # Step 3. Check that every component of the RF board is listed
     Should Contain    ${show}    ds-feedback-switch-port
     Should Contain    ${show}    ds-output-attenuation-db
     Should Contain    ${show}    ds-output-eq-db
@@ -56,12 +62,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${show}    legacy-us-input-atten
     Should Contain    ${show}    pa-bias
     Should Contain    ${show}    us-fdx-input-attenuation-db
+
+    # Step 4. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    rf-components
+
+    # Step 5. Read the PA currents of the RF board
     ${pa}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 0
     Log    ${pa}
     Should Contain    ${pa}    DS_HYBRID_PA_BIAS
     Should Contain    ${pa}    DS_DRIVER_BIAS
     Should Contain    ${pa}    US_FINAL_PA_BIAS
+
+    # Step 6. Read the attenuations of the RF board
     ${atten}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     Log    ${atten}
     Should Contain    ${atten}    NP_DS_ATT_BEFORE_LNA
@@ -69,11 +81,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${atten}    SP_DS_ATT
     Should Contain    ${atten}    US_LEGACY_ATT_BEFORE_LNA
     Should Contain    ${atten}    US_FDX_OUT_ATT
+
+    # Step 7. Read the tilts of the RF board
     ${tilt}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 0
     Log    ${tilt}
     Should Contain    ${tilt}    SP_DS_1.2G_VEQ
     Should Contain    ${tilt}    US_FDX_OUT_VCEQ
     Should Contain    ${tilt}    NP_DS_VCEQ
+
+    # Step 8. Read the values of the two components
     ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
     ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
     Log    ${show}
@@ -84,13 +100,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${orig_out_atten_parts}=    Evaluate    $orig_out_atten_rest.split()    modules=builtins
     ${orig_out_atten}=    Get From List    ${orig_out_atten_parts}    0
     TRY
+
+        # Step 9. Set the north-afe-atten and the ds-output-atten of the template
         ${set_afe}=    IT COMMON - Run Clish View Command And Return    rf-components    north-afe-atten 10.5
         Log    ${set_afe}
         ${set_out}=    IT COMMON - Run Clish View Command And Return    rf-components    ds-output-atten 10.5
         Log    ${set_out}
+
+        # Step 10. The answer of both sets has to show that the value was set, the template expects every set to succeed The firmware of this image answers Failed to get the active configuration of ..., so this case is red here
         Should Not Contain    ${set_afe}    Failed to get the active configuration of north-afe-attenuation-db    msg=The template expects the set of the north-afe-atten to succeed.
         Should Not Contain    ${set_out}    Failed to get the active configuration of ds-output-attenuation-db    msg=The template expects the set of the ds-output-atten to succeed.
     FINALLY
+
+        # Step 11. Put the two values back and check that they are the ones of before
         ${restore_afe}=    IT COMMON - Run Clish View Command And Return    rf-components    north-afe-atten ${orig_afe}
         Log    ${restore_afe}
         ${restore_out}=    IT COMMON - Run Clish View Command And Return    rf-components    ds-output-atten ${orig_out_atten}
@@ -108,7 +130,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${ok_restored_out_atten}=    Evaluate    abs(float($restored_out_atten) - float($orig_out_atten)) < 0.001    modules=builtins
         Should Be True    ${ok_restored_out_atten}    msg=${restored_out_atten} is not ${orig_out_atten}
     END
+
+    # Step 12. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    rf-components
+
+    # Step 13. Read the values of the nine components
     ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
     ${show}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
     Log    ${show}
@@ -140,6 +166,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${orig_switch_parts}=    Evaluate    $orig_switch_rest.split()    modules=builtins
     ${orig_switch}=    Get From List    ${orig_switch_parts}    0
     TRY
+
+        # Step 14. Set every one of the nine components of the template
         ${set_port}=    IT COMMON - Run Clish View Command And Return    rf-components    ds-output-port-atten main 10.5
         Should Contain    ${set_port}    ds-output-port-atten is set from
         Should Contain    ${set_port}    to 10.50 dB
@@ -167,6 +195,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${set_switch}=    IT COMMON - Run Clish View Command And Return    rf-components    north-port-switch-path us
         Should Contain    ${set_switch}    north-port-switch-path set from
         Should Contain    ${set_switch}    to us
+
+        # Step 15. Read the rf-components back and check the values
         ${after}=    IT COMMON - Run Clish View Command And Return    rf-components    show rf-components
         Log    ${after}
         ${after_port_atten_rest}=    IT COMMON - Get Text After Label    ${after}    ds-output-port-atten
@@ -213,6 +243,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${ok_after_bias}=    Evaluate    abs(float($after_bias) - 310.0) < 0.001    modules=builtins
         Should Be True    ${ok_after_bias}    msg=${after_bias} is not 310.0
         Should Be Equal    ${after_switch}    us
+
+        # Step 16. Reboot the DUT and check the values in rfboard_data.json: the firmware writes the file late, it carries the values that were set only after a reboot
         ${exit}=    IT COMMON - Clish Exit View    rf-components
         ${rebooted}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
         ${file}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json
@@ -235,6 +267,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${ok_us_atten}=    Evaluate    abs(float($us_atten) - 10.5) < 0.001    modules=builtins
         Should Be True    ${ok_us_atten}    msg=${us_atten} is not 10.5
     FINALLY
+
+        # Step 17. Put the values of the RF board back The show prints the attenuation values with two decimals (2.00), but the attenuation PTYPEs accept one decimal digit only, so the values are converted (2.0) before they are put back.
         ${back}=    IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
         ${enter}=    IT COMMON - Clish Enter View    rf-components    rf-components
         ${port_atten_clish}=    Evaluate    str(float(${orig_port_atten}))    modules=builtins
@@ -301,6 +335,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IF    not $switch_back
             ${not_back}=    Append To List    ${not_back}    north-port-switch-path (was ${orig_switch}, the DUT shows: ${switch_line})
         END
+
+        # Step 18. Leave the view
         ${exit}=    IT COMMON - Clish Exit View    rf-components
         ${gnmi_fixed}=    Create List
         TRY

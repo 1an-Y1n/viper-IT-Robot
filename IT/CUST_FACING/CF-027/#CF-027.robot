@@ -21,11 +21,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. The LED of the ICS and the timeout of the mode are watched by eye
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_ics_disable.log    scope=TEST
+
+    # Step 2. Read the attenuation table of the RF board
     ${out}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     Log    ${out}
     ${names}=    Evaluate    [l.split('=> ')[1].split(' (')[0] for l in $out.splitlines() if '=> ' in l]    modules=builtins
     ${entries}=    Get Length    ${names}
     Should Be True    $entries > 0    msg=The attenuation table of the RF board is empty. The answer of the DUT was: ${out}
+
+    # Step 3. No entry of the table may carry the attenuation of an ICS mode
     ${volatiles}=    IT COMMON - Get Inline Values    ${out}    volatile
     ${configs}=    IT COMMON - Get Inline Values    ${out}    config
     ${volatile_count}=    Get Length    ${volatiles}

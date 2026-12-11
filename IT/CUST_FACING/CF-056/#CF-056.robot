@@ -40,9 +40,15 @@ ${template_payload}    {"enabled": true, "configuration": {"period_in_seconds": 
     VAR    ${upgrade_payload}    {"server_address": "2001:50:7:19::111", "file_path": "/amp-dsTracker-v0.7.20-2026_09_16", "sha256_checksum": "17ffe9418627d43ff30436fef9c71588c87ccd2f74a2dd82a5037a2dd2e005fe"}
     VAR    ${upgrade_method}    gnoi.ds_periodic_maintanence.v1.DownstreamPeriodicMaintanence/UpgradeDpm
     VAR    ${payload}    {"enabled": true, "configuration": {"period_in_seconds": 30, "number_of_wbfft_captures": 200, "number_of_aggregation": 60, "startup_delay_seconds": 0}, "wbfft_capture_configuration": {"description": "Sample FFT config", "start_frequency_hz": 108000000, "end_frequency_hz": 1218000000, "fft_size": 16384, "sampling_rate_hz": 1647000000, "output_format": "OutputFormat_FreqDomainPower", "windowing_mode": "WindowingMode_None", "averaging_mode": "AveragingMode_Time", "output_scale": 6, "aggregation_period_ms": 200, "sample_point": "SamplePoint_NpD", "reset_averaging_between_measurements": false, "measurement_count": 0, "measurement_rate_ms": 1, "total_measurement_duration_ms": 200}, "adjustment_threshold_range": [{"min_value": 188946946, "max_value": 381364161}]}
+
+    # Step 1. Call UpgradeDpm with the firmware server and the checksum
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${upgrade_method}    ${upgrade_payload}
+
+    # Step 2. The answer has to report a success
     Log    ${response}
     IT COMMON - Grpc Should Succeed    ${response}
+
+    # Step 3. The launcher has to start the upgraded binary
     ${upgrade_end}=    Evaluate    time.time() + 300    modules=time
     VAR    ${upgraded}    ${FALSE}
     WHILE    $upgrade_end > time.time() and not $upgraded
@@ -54,6 +60,8 @@ ${template_payload}    {"enabled": true, "configuration": {"period_in_seconds": 
         END
     END
     Should Be True    ${upgraded}    msg=The DS Tracker did not start after the upgrade:\n${procs}
+
+    # Step 4. Wait until the DS Tracker process is running
     ${ready_end}=    Evaluate    time.time() + 300    modules=time
     VAR    ${tracker_ready}    ${FALSE}
     WHILE    $ready_end > time.time() and not $tracker_ready
@@ -65,16 +73,24 @@ ${template_payload}    {"enabled": true, "configuration": {"period_in_seconds": 
         END
     END
     Should Be True    ${tracker_ready}    msg=The DS Tracker is not running, the SET would be refused.
+
+    # Step 5. Call SetDpmConfiguration with the configuration of the template
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${payload}
     Log    ${response}
+
+    # Step 6. The answer has to report a success
     ${failure}=    Evaluate    $response.get('failure')    modules=builtins
     IF    $failure
         Fail    The DS Tracker is not ready, the DUT answered: ${failure}
     END
     IT COMMON - Grpc Should Succeed    ${response}
+
+    # Step 7. GET the configuration again
     ${after}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     Log    ${after}
     IT COMMON - Grpc Should Succeed    ${after}
+
+    # Step 8. The answer has to hold the configuration that was set The period is 30 s instead of the 3600 s of the template, so that the first telemetry of the tracker shows up within a minute and a half; the teardown puts the period of the template back
     ${enabled}=    IT COMMON - Grpc Get Field    ${after}    enabled
     Should Be True    ${enabled}    msg=The DS Tracker is not enabled after the configuration was set:\n${after}
     IT COMMON - Grpc Number Should Equal    ${after}    ${{['configuration', 'periodInSeconds']}}    30
@@ -89,8 +105,12 @@ ${template_payload}    {"enabled": true, "configuration": {"period_in_seconds": 
     IT COMMON - Grpc Number Should Equal    ${after}    ${{['wbfftCaptureConfiguration', 'totalMeasurementDurationMs']}}    200
     IT COMMON - Grpc Number Should Equal    ${after}    ${{['adjustmentThresholdRange', 0, 'minValue']}}    188946946
     IT COMMON - Grpc Number Should Equal    ${after}    ${{['adjustmentThresholdRange', 0, 'maxValue']}}    381364161
+
+    # Step 9. GET ds-monitor-data
     ${raw}=    IT COMMON - Gnmi Get Raw    ds-monitor-data
     Log    ${raw}
+
+    # Step 10. The answer has to hold the state of the tracker
     ${parsed}=    Evaluate    json.loads($raw) if $raw.strip().startswith('[') else None    modules=json
     IF    $parsed is None
         Fail    The DS Tracker is not deployed on this image, the gNMI server does not hold ds-monitor-data: ${raw}
@@ -98,6 +118,8 @@ ${template_payload}    {"enabled": true, "configuration": {"period_in_seconds": 
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${parsed}    ds-monitor-data
     ${state}=    IT COMMON - Get Dict Field    ${value}    current-loop-state-status
     Should Be Equal    ${state}    DS_TRACKER_RUNNING_ENABLED    msg=The DS Tracker reports the loop state "${state}"
+
+    # Step 11. The five monitor stages have to be successful The stages turn true when the tracker has finished a cycle: with the period of the suite that takes about a minute and a half, so the read is repeated
     ${stages_end}=    Evaluate    time.time() + 300    modules=time
     ${all_true}=    Evaluate    False    modules=builtins
     WHILE    $stages_end > time.time() and not $all_true
@@ -126,10 +148,14 @@ ${template_payload}    {"enabled": true, "configuration": {"period_in_seconds": 
         ${ok}=    IT COMMON - Get Dict Field    ${entry}    last-stage-status
         Should Be True    ${ok}        msg=The stage ${stage} of the DS Tracker is not successful: ${entry}
     END
+
+    # Step 12. Look for the two processes of the tracker
     ${process}=    IT COMMON - Run Linux Command And Return    ps aux | grep -i track
     Log    ${process}
     Should Contain    ${process}    dstracker-launcher.sh    msg=The launcher of the DS Tracker is not running:\n${process}
     Should Contain    ${process}    /images/ds-tracker/app/dstracker    msg=The DS Tracker itself is not running:\n${process}
+
+    # Step 13. Look for the periodic telemetry in the syslog
     ${syslog_end}=    Evaluate    time.time() + 300    modules=time
     ${syslog}=    Set Variable    ${EMPTY}
     ${found}=    Evaluate    False    modules=builtins
@@ -146,6 +172,8 @@ ${template_payload}    {"enabled": true, "configuration": {"period_in_seconds": 
             Sleep    15
         END
     END
+
+    # Step 14. The telemetry has to name the five stages The telemetry is written once per configured period: with the period of the suite it shows up after about a minute and a half, so the read is repeated
     Log    ${syslog}
     FOR    ${stage}    IN    0    1    2    3    4
         Should Contain    ${syslog}    Cached DS telemetry stage:${stage}        msg=The syslog does not hold the telemetry of the stage ${stage}:\n${syslog}

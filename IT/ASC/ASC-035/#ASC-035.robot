@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. On failure, restore the backup with the service stopped
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_corrupt.log    scope=TEST
+
+    # Step 1. Back up /mnt/sc_nonvol/agc_data.json
     IT ASC - Service Should Be Active
     ${asc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${agc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
@@ -32,15 +34,21 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${saved}    BACKUP_OK
     VAR    ${damaged}    ${FALSE}
     TRY
+
+        # Step 2. Overwrite it with something that is not JSON
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${damaged}    ${TRUE}
         ${write}=    IT COMMON - Run Linux Command And Return Marked    printf 'invalid json\\n' > /mnt/sc_nonvol/agc_data.json && echo CORRUPTED
         Should Contain    ${write}    CORRUPTED
         ${invalid}=    IT COMMON - Run Linux Command And Return Marked    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null 2>&1; s=$?; [ $s -eq 4 ] && echo INVALID_JSON
         Should Contain    ${invalid}    INVALID_JSON
+
+        # Step 3. Restart the sc-asc daemon
         ${restart}=    IT COMMON - Run Linux Command And Return Marked    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
         Should Contain    ${restart}    SC_ASC_RESTART_OK
         Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
+
+        # Step 4. Check shutdown rewrites valid JSON and the live configuration survives
         ${valid}=    IT COMMON - Run Linux Command And Return Marked    jq -e . /mnt/sc_nonvol/agc_data.json >/dev/null && echo VALID_JSON
         Should Contain    ${valid}    VALID_JSON
         ${asc_after}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
@@ -52,6 +60,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Should Contain    ${journal}    WriteToFile: successfully wrote /mnt/sc_nonvol/agc_data.json
         VAR    ${damaged}    ${FALSE}
     FINALLY
+
+        # Step 5. On failure, restore the backup with the service stopped
         IF    $damaged
             IT ASC - Restore AGC File Backup    ${backup}
         END

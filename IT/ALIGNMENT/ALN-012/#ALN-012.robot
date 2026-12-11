@@ -24,6 +24,8 @@ ${alignment_type}    ALIGN_UPSTREAM
     VAR    ${path}    amp-alignment[alignment-type=ALIGN_UPSTREAM]
     VAR    ${status_path}    amp-alignment[alignment-type=ALIGN_UPSTREAM]/alignment-status
     VAR    @{prerequisites}    ALIGN_DOWNSTREAM_STAGE_1    ALIGN_DOWNSTREAM_STAGE_2    ALIGN_DOWNSTREAM_STAGE_3
+
+    # Step 1. Wait until no alignment stage is in progress and check prerequisites
     ${idle}=    IT COMMON - Wait For No Gnmi Instance With    amp-alignment[alignment-type=*]    alignment-status    ALIGN_STATUS_IN_PROGRESS    timeout=300
     FOR    ${prior}    IN    @{prerequisites}
         ${prior_path}=    Catenate    SEPARATOR=    amp-alignment[alignment-type=${prior}]/alignment-status
@@ -31,11 +33,17 @@ ${alignment_type}    ALIGN_UPSTREAM
         ${prior_status}=    IT COMMON - Gnmi Get Leaf Value    ${prior_response}    ${prior_path}
         Should Be Equal    ${prior_status}    ALIGN_STATUS_ALIGNED    msg=Prerequisite ${prior} is ${prior_status}, not ALIGNED
     END
+
+    # Step 2. Start the ON_CHANGE subscription and wait for synchronization
     GNMI_IT.Start Subscription    ${status_path}    log_name=${sc_log}
+
+    # Step 3. Trigger the stage with gNMI SET
     ${update}=    Catenate    SEPARATOR=    /    ${path}    /alignment-type:::string:::${alignment_type}
     ${result}=    GNMI_IT.Set And Return    updates=${update}    resp_timeout=30    log_name=${sc_log}
     Should Be Equal    ${result}[results][0][operation]    UPDATE
     Should Be Equal    ${result}[results][0][path]    ${path}/alignment-type
+
+    # Step 4. Verify IN_PROGRESS followed by ALIGNED; FAILURE fails the test
     ${started}=    GNMI_IT.Next Subscription Response    timeout=120
     ${started_status}=    IT COMMON - Gnmi Get Leaf Value    ${started}    ${status_path}
     Should Be Equal    ${started_status}    ALIGN_STATUS_IN_PROGRESS

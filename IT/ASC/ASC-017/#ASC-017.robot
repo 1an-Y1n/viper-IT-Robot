@@ -21,6 +21,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_interval.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Run in FreeRun with inputInterval=120 and check the measured period
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${old}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
@@ -36,10 +38,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Restore Loop Interval    inputInterval    120
         IT ASC - Wait For Loop Timer Period    ${cursor}    ArmNpDsTimer    120    300
+
+        # Step 2. Set inputInterval=300 and check the measured period
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Restore Loop Interval    inputInterval    300
         IT ASC - Wait For Loop Timer Period    ${cursor}    ArmNpDsTimer    300    660
     FINALLY
+
+        # Step 3. Restore the original interval, mode and log level
         Run Keyword And Continue On Failure    IT ASC - Restore Loop Interval    inputInterval    ${old}
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
         Run Keyword And Continue On Failure    IT ASC - Restore Log Level    ${level}    ${level_number}

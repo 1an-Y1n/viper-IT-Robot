@@ -41,6 +41,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 24. Put both flags back
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_attenuation.log    scope=TEST
+
+    # Step 1. Read the value of the SP_DS_ATT
     ${attenuation_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 2
     Log    ${attenuation_before}
     ${attenuation_before_value_lines}=    Evaluate    [line for line in $attenuation_before.splitlines() if '=> SP_DS_ATT (' in line]    modules=builtins
@@ -48,9 +50,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be Equal As Integers    ${attenuation_before_value_count}    1    msg=The readback does not hold exactly one line for SP_DS_ATT:\n${attenuation_before}
     Should Contain    ${attenuation_before_value_lines}[0]    config = 
     ${attenuation_before_value}=    Evaluate    $attenuation_before_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
+
+    # Step 2. Set it to 9.0
     ${attenuation_set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 2 9.0
     Log    ${attenuation_set}
     Should Contain    ${attenuation_set}    Success
+
+    # Step 3. Read it back and check that the value took
     ${attenuation_after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 2
     Log    ${attenuation_after}
     ${attenuation_after_value_lines}=    Evaluate    [line for line in $attenuation_after.splitlines() if '=> SP_DS_ATT (' in line]    modules=builtins
@@ -62,6 +68,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${attenuation_after_value_lines}[0]    config = 
     ${attenuation_after_value_config}=    Evaluate    $attenuation_after_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($attenuation_after_value_config) - 9.0) <= 0.01    msg=The SP_DS_ATT did not take the value that was written:\n${attenuation_after}
+
+    # Step 4. Check the value in rfboard_data.json
     ${end}=    Evaluate    time.time() + 180    modules=time
     ${landed}=    Set Variable    ${FALSE}
     ${last}=    Set Variable    ${EMPTY}
@@ -76,6 +84,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Sleep    5
     END
     Should Be True    $landed    msg=The attenuation of the SP_DS_ATT did not reach 9.0 in rfboard_data.json within 180s. The last value of the file was ${last}
+
+    # Step 5. Put the value that was in place back
     ${attenuation_back}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 2 ${attenuation_before_value}
     Log    ${attenuation_back}
     ${attenuation_restored}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 2
@@ -85,6 +95,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${attenuation_restored_value_lines}[0]    config = 
     ${attenuation_restored_value}=    Evaluate    $attenuation_restored_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($attenuation_restored_value) - float($attenuation_before_value)) <= 0.01    msg=The SP_DS_ATT was not put back:\n${attenuation_restored}
+
+    # Step 6. Read the value of the SP_DS_1.2G_VEQ
     ${tilt_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
     Log    ${tilt_before}
     ${tilt_before_value_lines}=    Evaluate    [line for line in $tilt_before.splitlines() if '=> SP_DS_1.2G_VEQ (' in line]    modules=builtins
@@ -92,9 +104,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be Equal As Integers    ${tilt_before_value_count}    1    msg=The readback does not hold exactly one line for SP_DS_1.2G_VEQ:\n${tilt_before}
     Should Contain    ${tilt_before_value_lines}[0]    config = 
     ${tilt_before_value}=    Evaluate    $tilt_before_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
+
+    # Step 7. Set it to 12.7
     ${tilt_set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_var_tilt 2 12.7
     Log    ${tilt_set}
     Should Contain    ${tilt_set}    Success
+
+    # Step 8. Read it back and check that the value took
     ${tilt_after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
     Log    ${tilt_after}
     ${tilt_after_value_lines}=    Evaluate    [line for line in $tilt_after.splitlines() if '=> SP_DS_1.2G_VEQ (' in line]    modules=builtins
@@ -106,6 +122,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${tilt_after_value_lines}[0]    config = 
     ${tilt_after_value_config}=    Evaluate    $tilt_after_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($tilt_after_value_config) - 12.7) <= 0.01    msg=The SP_DS_1.2G_VEQ did not take the value that was written:\n${tilt_after}
+
+    # Step 9. Check the value in rfboard_data.json
     ${end}=    Evaluate    time.time() + 180    modules=time
     ${landed}=    Set Variable    ${FALSE}
     ${last}=    Set Variable    ${EMPTY}
@@ -120,6 +138,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Sleep    5
     END
     Should Be True    $landed    msg=The tilt of the SP_DS_1.2G_VEQ did not reach 12.7 in rfboard_data.json within 180s. The last value of the file was ${last}
+
+    # Step 10. Put the value that was in place back
     ${tilt_back}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_var_tilt 2 ${tilt_before_value}
     Log    ${tilt_back}
     ${tilt_restored}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
@@ -129,6 +149,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${tilt_restored_value_lines}[0]    config = 
     ${tilt_restored_value}=    Evaluate    $tilt_restored_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($tilt_restored_value) - float($tilt_before_value)) <= 0.01    msg=The SP_DS_1.2G_VEQ was not put back:\n${tilt_restored}
+
+    # Step 11. Read the PA current of the DS_DRIVER_BIAS
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 2
     Log    ${before}
     ${before_value_lines}=    Evaluate    [line for line in $before.splitlines() if '=> DS_DRIVER_BIAS (' in line]    modules=builtins
@@ -136,9 +158,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be Equal As Integers    ${before_value_count}    1    msg=The readback does not hold exactly one line for DS_DRIVER_BIAS:\n${before}
     Should Contain    ${before_value_lines}[0]    config = 
     ${before_value}=    Evaluate    $before_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
+
+    # Step 12. Set it to 490 mA
     ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_pa_current 2 490
     Log    ${set}
     Should Contain    ${set}    Success
+
+    # Step 13. Read it back, the config has to carry the value that was written and the actual value has to be inside the range that the get command reports
     ${after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 2
     Log    ${after}
     ${after_value_lines}=    Evaluate    [line for line in $after.splitlines() if '=> DS_DRIVER_BIAS (' in line]    modules=builtins
@@ -152,6 +178,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${after_value_lines}[0]    config = 
     ${after_value_config}=    Evaluate    $after_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($after_value_config) - 490) <= 0.01    msg=The PA current did not take the value that was written:\n${after}
+
+    # Step 14. Check the value in rfboard_data.json
     ${end}=    Evaluate    time.time() + 180    modules=time
     ${landed}=    Set Variable    ${FALSE}
     ${last}=    Set Variable    ${EMPTY}
@@ -166,6 +194,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Sleep    5
     END
     Should Be True    $landed    msg=The PA current of the DS_DRIVER_BIAS did not reach 490 in rfboard_data.json within 180s. The last value of the file was ${last}
+
+    # Step 15. Put the value that was in place back
     ${back}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_pa_current 2 ${before_value}
     Log    ${back}
     ${restored}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 2
@@ -175,28 +205,38 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${restored_value_lines}[0]    config = 
     ${restored_value}=    Evaluate    $restored_value_lines[0].split('config = ')[1].split(' ')[0].strip('),')    modules=builtins
     Should Be True    abs(float($restored_value) - float($before_value)) <= 0.01    msg=The PA current was not put back:\n${restored}
+
+    # Step 16. Read the input of the north port monitor
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_np_monitor_input
     Log    ${before}
     ${original}=    Evaluate    'ds' if 'downstream' in $before else 'us'    modules=builtins
     ${target}=    Evaluate    'us' if $original == 'ds' else 'ds'    modules=builtins
     ${expected}=    Evaluate    'Input is north port downstream' if $target == 'ds' else 'Input is north port upstream'    modules=builtins
+
+    # Step 17. Set it to the other path and read it back
     ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_np_monitor_input ${target}
     Log    ${set}
     Should Contain    ${set}    set_np_monitor_input...success
     ${after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_np_monitor_input
     Log    ${after}
     Should Contain    ${after}    ${expected}
+
+    # Step 18. Put the path that was in place back
     ${back}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_np_monitor_input ${original}
     Log    ${back}
     ${restored}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_np_monitor_input
     Log    ${restored}
     ${restored_expected}=    Evaluate    'Input is north port downstream' if $original == 'ds' else 'Input is north port upstream'    modules=builtins
     Should Contain    ${restored}    ${restored_expected}
+
+    # Step 19. Read the JXP tilt of the RF board
     ${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     Log    ${jxp}
     ${jxp_value}=    IT COMMON - Get Cli Field    ${jxp}    get_legacy_up_jxp_tilt
     Should Be True    float($jxp_value) >= 0    msg=The JXP tilt of the RF board is not a number: ${jxp_value}
     ${jxp_number}=    Evaluate    float($jxp_value)    modules=builtins
+
+    # Step 20. Set the auto attenuation of the legacy upstream attenuator and read it back
     ${auto_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_auto_adj_legacy_vatt
     Log    ${auto_before}
     ${auto_original}=    IT COMMON - Get Cli Field    ${auto_before}    get_auto_adj_legacy_vatt
@@ -209,6 +249,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    ${auto_after}
     ${auto_value}=    IT COMMON - Get Cli Field    ${auto_after}    get_auto_adj_legacy_vatt
     Should Be Equal    ${auto_value}    ${auto_target}    msg=The flag of the RF board did not take
+
+    # Step 21. Set the ignore flag of the Broadcom north port calibration and read it back
     ${ignore_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_ignore_np_ds_calib_adj
     Log    ${ignore_before}
     ${ignore_original}=    IT COMMON - Get Cli Field    ${ignore_before}    get_ignore_np_ds_calib_adj
@@ -221,6 +263,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    ${ignore_after}
     ${ignore_value}=    IT COMMON - Get Cli Field    ${ignore_after}    get_ignore_np_ds_calib_adj
     Should Be Equal    ${ignore_value}    ${ignore_target}    msg=The flag of the RF board did not take
+
+    # Step 22. Check both flags in ampapp_data.json: the set commands of the two flags route to the nonvol config store (ampapp_data.json), not to rfboard_data.json, and the file carries them right away
     ${auto_expected}=    Evaluate    $auto_target == '1'    modules=builtins
     ${ignore_expected}=    Evaluate    $ignore_target == '1'    modules=builtins
     ${end}=    Evaluate    time.time() + 60    modules=time
@@ -237,9 +281,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Sleep    5
     END
     Should Be True    $landed    msg=The two calibration flags did not land in ampapp_data.json within 60s: auto_adj_legacy_vatt=${auto_file}, ignore_brcm_np_ds_calib_adj=${ignore_file}
+
+    # Step 23. Check the JXP tilt in rfboard_data.json
     ${parsed}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json    timeout=10    poll=2
     ${jxp_file}=    Evaluate    $parsed.get('legacy_upstream_jxp_tilt_db')    modules=builtins
     Should Be True    abs(float($jxp_file) - float($jxp_number)) <= 0.01    msg=The JXP tilt of the RF board is ${jxp_file} in rfboard_data.json, expected ${jxp_number}
+
+    # Step 24. Put both flags back
     ${auto_back}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_auto_adj_legacy_vatt ${auto_original}
     Log    ${auto_back}
     ${auto_restored}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_auto_adj_legacy_vatt

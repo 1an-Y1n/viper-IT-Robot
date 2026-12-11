@@ -22,14 +22,24 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. The backup has to be the one of this boot, it must be newer than the boot
     [Tags]    FILE
     VAR    ${sc_log}    ${case_name}-1_syslog_backup.log    scope=TEST
+
+    # Step 1. Reboot the DUT and wait for it to come back
     ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
     Log    The DUT was rebooted, the age of the system is ${after} seconds
+
+    # Step 2. Read the time of the boot of the DUT
     ${uptime}=    IT COMMON - Get Dut Uptime Seconds
     ${now}=    IT COMMON - Run Linux Command And Return    date +%s    timeout=30
     ${boot}=    Evaluate    int($now.strip()) - int($uptime)    modules=builtins
     Log    The DUT booted ${uptime} seconds ago, at ${boot}
+
+    # Step 3. Wait for /mnt/sc_nonvol/syslog_backup.tar.1.gz, it is written about three minutes after the boot
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/syslog_backup.tar.1.gz    timeout=300    interval=15
+
+    # Step 4. The backup has to be there and it must not be empty
     Should Be True    int($size) > 0    msg=The syslog backup of the DUT is empty
+
+    # Step 5. The backup has to be the one of this boot, it must be newer than the boot
     ${stamp}=    IT COMMON - Run Linux Command And Return    ls -l --time-style=+%s /mnt/sc_nonvol/syslog_backup.tar.1.gz    timeout=30
     ${fields}=    Evaluate    $stamp.split()    modules=builtins
     ${mtime}=    Evaluate    $fields[5] if len($fields) > 5 and $fields[5].isdigit() else None    modules=builtins

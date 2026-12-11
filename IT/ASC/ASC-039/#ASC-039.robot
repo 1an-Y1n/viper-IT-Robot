@@ -19,7 +19,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Read the ASC configuration
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_disable.log    scope=TEST
+
+    # Step 1. Set the operation mode to Disable
     ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
+
+    # Step 2. Read the ASC configuration
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     Log    ${config}
     Should Contain    ${config}    operationMode = Disable
@@ -30,7 +34,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Check that the calibration succeeded
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-2_baseline.log    scope=TEST
+
+    # Step 1. Run sc_cli calib_us_legacy
     ${calib}=    IT COMMON - Run Linux Command Until Not Refused    sc_cli calib_us_legacy    Failed to request ALN control from MSC    timeout=600    interval=15    cmd_timeout=120
+
+    # Step 2. Check that the calibration succeeded
     Log    ${calib}
     Should Contain    ${calib}    success
 
@@ -40,7 +48,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Read the ASC configuration
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-3_enable.log    scope=TEST
+
+    # Step 1. Set the operation mode to FreeRun
     ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
+
+    # Step 2. Read the ASC configuration
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     Log    ${config}
     Should Contain    ${config}    operationMode = FreeRun

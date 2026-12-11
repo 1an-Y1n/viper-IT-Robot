@@ -25,6 +25,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 8. Leave the view
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_spectrum.log    scope=TEST
+
+    # Step 1. Enter the spectrum view and read the allocation
     ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
     ${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     Log    ${before}
@@ -43,12 +45,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${orig_exclusions}=    IT COMMON - Get Count After Label    ${before}    Total frequency exclusions
     Should Be True    $orig_subbands <= 3    msg=The DUT holds ${orig_subbands} subbands; refusing to remove one.
     TRY
+
+        # Step 2. Make sure that the local configuration holds the three subbands of the template
         FOR    ${index}    IN RANGE    ${orig_subbands}    3
             ${added}=    IT COMMON - Run Clish View Command And Return    spectrum    subband add bidi
             Should Contain    ${added}    successfully added mode bidi
         END
         ${staged}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         IT COMMON - Clish Number Should Equal    ${staged}    Total subbands    3
+
+        # Step 3. Set the six frequency ranges and the mode of the three subbands
         ${ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq 108000000
         Should Contain    ${ds_start}    is set from
         ${ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq 1218000000
@@ -67,10 +73,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Should Contain    ${sub1}    is set from
         ${sub2}=    IT COMMON - Run Clish View Command And Return    spectrum    subband 2 ds
         Should Contain    ${sub2}    is set from
+
+        # Step 4. Add a fourth subband and remove it again, as the template asks
         ${add}=    IT COMMON - Run Clish View Command And Return    spectrum    subband add bidi
         Should Contain    ${add}    successfully added mode bidi
         ${remove}=    IT COMMON - Run Clish View Command And Return    spectrum    subband remove 3
         Should Contain    ${remove}    successfully deleted index 3
+
+        # Step 5. Commit the allocation and read it back
         ${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
         Should Contain    ${commit}    applied local configuration
         ${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
@@ -86,6 +96,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             ${mode}=    IT COMMON - Get Clish Field    ${after}    subBand:${index} mode
             Should Be Equal    ${mode}    "ds"
         END
+
+        # Step 6. Check the allocation in the HAL and in ampapp_data.json
         ${spectrum_hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c spectrum    timeout=60
         Log    ${spectrum_hal}
         ${spectrum_begin}=    Evaluate    $spectrum_hal.index('{')    modules=builtins
@@ -139,6 +151,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${store_exclusions_length}=    Get Length    ${store_exclusions}
         Should Be Equal As Integers    ${store_exclusions_length}    ${orig_exclusions}
     FINALLY
+
+        # Step 7. Put the spectrum allocation back
         ${restore_ds_start}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-start-freq ${orig_ds_start}
         ${restore_ds_end}=    IT COMMON - Run Clish View Command And Return    spectrum    ds-end-freq ${orig_ds_end}
         ${restore_us_legacy_start}=    IT COMMON - Run Clish View Command And Return    spectrum    us-legacy-start-freq ${orig_us_legacy_start}
@@ -162,6 +176,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${restore_commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
         Should Contain    ${restore_commit}    applied local configuration
     END
+
+    # Step 8. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    spectrum
 *** Keywords ***
 Suite Initialization

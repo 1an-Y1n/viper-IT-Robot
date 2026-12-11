@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_banner.log    scope=TEST
     TRY
+
+        # Step 1. Write the banner text and end it with a line that holds only /end
         ${enter}=    IT COMMON - Run Clish Command And Return Buffer    configure banner login    prompt=End message with /end on a line by itself without leading spaces    timeout=5
         Log    ${enter}
         Should Contain    ${enter}    Enter TEXT message
@@ -31,16 +33,24 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${end}=    IT COMMON - Run Clish Command And Return    /end
         Log    ${end}
         Should Contain    ${end}    Login banner configured.
+
+        # Step 2. Check that the banner was configured and that it is in the file of the DUT
         ${file}=    IT COMMON - Run Linux Command And Return Marked    cat /mnt/sc_nonvol/ssh/.loginBanner
         Log    ${file}
         Should Contain    ${file}    This is the login banner of the IT suite
+
+        # Step 3. Open a new session and check that the banner is in it
         ${banner}=    IT COMMON - Get Dut Login Banner
         Log    ${banner}
         Should Contain    ${banner}    This is the login banner of the IT suite
     FINALLY
+
+        # Step 4. Remove the banner again
         ${remove}=    IT COMMON - Run Clish Command And Return    configure banner login no
         Log    ${remove}
     END
+
+    # Step 5. Open a new session and check that the banner is gone
     ${after_file}=    IT COMMON - Run Linux Command And Return Marked    cat /mnt/sc_nonvol/ssh/.loginBanner
     Log    ${after_file}
     Should Not Contain    ${after_file}    This is the login banner of the IT suite

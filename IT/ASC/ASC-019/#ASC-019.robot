@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_notify.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Set the RF notify interval to 900 s and observe its aligned timer
     ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
@@ -46,6 +48,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Restore RF Notify Interval    900
         ${target}=    IT ASC - Wait For RF Notify Cycle    ${cursor}    900    960
+
+        # Step 2. Trigger and record an uncommitted RF attenuation adjustment
         ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${signal_cursor}=    IT ASC - Read Syslog Cursor
         VAR    ${external_attempted}    ${TRUE}
@@ -54,12 +58,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${pending}=    Wait Until Keyword Succeeds    30s    5s    IT ASC - RF Adjustment Should Be Pending    ${before}
         ${uptime}=    IT COMMON - Run Linux Command And Return Marked    cut -d ' ' -f 1 /proc/uptime
         Should Be True    float($uptime.strip()) < int($target)    msg=The RF commit deadline passed before the uncommitted adjustment was observed
+
+        # Step 3. Verify the next 900 s timer firing and the RF configuration commit
         IT ASC - Wait For RF Notify Cycle    ${cursor}    900    960    ${target}
         ${commit_log}=    IT ASC - Read Syslog Since    ${cursor}    TryCommitRf
         AscTransient.Validate Rf Commit At Deadline    ${commit_log}    ${target}    5
         ${after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         AscTransient.Validate Rf Adjustment Committed    ${pending}    ${after}
     FINALLY
+
+        # Step 4. Restore the signal, notify interval, mode and log level
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

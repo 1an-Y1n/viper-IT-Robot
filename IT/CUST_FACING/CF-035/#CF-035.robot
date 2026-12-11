@@ -31,7 +31,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    @{updates}    /amp-identification/device-location/description:::string:::"Location"    /amp-identification/device-location/geo/latitude/direction:::string:::NORTH    /amp-identification/device-location/geo/latitude/degrees:::uint:::37    /amp-identification/device-location/geo/latitude/minutes:::uint:::47    /amp-identification/device-location/geo/latitude/seconds:::uint:::30    /amp-identification/device-location/geo/longitude/direction:::string:::WEST    /amp-identification/device-location/geo/longitude/degrees:::uint:::122    /amp-identification/device-location/geo/longitude/minutes:::uint:::25    /amp-identification/device-location/geo/longitude/seconds:::uint:::10
     VAR    @{lat_directions}    NORTH    SOUTH
     VAR    @{lon_directions}    EAST    WEST
+
+    # Step 1. GET amp-identification
     ${response}=    IT COMMON - Gnmi Get And Return    amp-identification
+
+    # Step 2. The answer has to hold the identity of the device
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    amp-identification
     Log    ${value}
     IT COMMON - Gnmi Leaves Should Exist    ${value}    ${leaves}
@@ -49,6 +53,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${component}=    IT COMMON - Get Dict Field    ${components}    ${name}
         IT COMMON - Gnmi Leaf Should Exist    ${component}    serial-number
     END
+
+    # Step 3. The device location has to hold its nine fields
     ${location}=    IT COMMON - Get Dict Field    ${value}    device-location
     IT COMMON - Gnmi Leaf Should Exist    ${location}    description
     IT COMMON - Gnmi Leaf Should Exist    ${location}    geo
@@ -59,17 +65,25 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IT COMMON - Gnmi Leaves Should Exist    ${latitude}    ${geo_leaves}
     ${longitude}=    IT COMMON - Get Dict Field    ${geo}    longitude
     IT COMMON - Gnmi Leaves Should Exist    ${longitude}    ${geo_leaves}
+
+    # Step 4. GET the nine fields of the device location
     ${before}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    amp-identification
     ${before_location}=    IT COMMON - Get Dict Field    ${before_value}    device-location
     Log    ${before_location}
     TRY
+
+    # Step 5. SET the description and the geo position
     ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
     Log    ${set}
+
+    # Step 6. The answer has to carry the update of the location
     Should Contain    ${set}    UPDATE
     Should Not Contain    ${set}    internal set failed
     Should Not Contain    ${set}    Invalid input param
     Should Contain    ${set}    amp-identification/device-location
+
+    # Step 7. GET the fields again and check that they carry the values that were written
     ${after}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    amp-identification
     ${after_location}=    IT COMMON - Get Dict Field    ${after_value}    device-location
@@ -94,6 +108,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be Equal As Integers    ${lon_minutes}    25
     ${lon_seconds}=    IT COMMON - Get Dict Field    ${longitude}    seconds
     Should Be Equal As Integers    ${lon_seconds}    10
+
+    # Step 8. The fields that are in place have to be legal values
     IT COMMON - Value Should Be One Of    ${lat_direction}    ${lat_directions}
     IT COMMON - Value Should Be One Of    ${lon_direction}    ${lon_directions}
     Should Be True    0 <= $lat_degrees <= 90    msg=The latitude is ${lat_degrees} degrees, it has to be between 0 and 90
@@ -106,6 +122,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         END
     END
     FINALLY
+
+    # Step 9. Put the location of the unit back
     ${restore_desc}=    IT COMMON - Get Dict Field    ${before_location}    description
     ${restore_geo}=    IT COMMON - Get Dict Field    ${before_location}    geo
     ${restore_lat}=    IT COMMON - Get Dict Field    ${restore_geo}    latitude

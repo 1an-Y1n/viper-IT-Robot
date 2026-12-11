@@ -32,6 +32,8 @@ ${original_1}    ${EMPTY}
     ...              the DUT before the file is read.
     [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
+
+    # Step 1. GET the equalization of the downstream output
     ${wildcard}=    IT COMMON - Gnmi Get And Return    /rf-components/ds-output-eq-db
     Log    ${wildcard}
     ${wildcard}=    IT COMMON - Gnmi Get And Return    /rf-components/ds-output-eq-volatile-db
@@ -44,6 +46,8 @@ ${original_1}    ${EMPTY}
     ${original_1}=    IT COMMON - Gnmi Get Leaf Value    ${before_1}    /rf-components/ds-output-eq-volatile-db
     Log    /rf-components/ds-output-eq-volatile-db reads ${original_1}
     VAR    ${original_1}    ${original_1}    scope=SUITE
+
+    # Step 2. SET the non-volatile and the volatile value
     ${set_0}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/ds-output-eq-db:::float:::19.0']}}    timeout=180
     Log    ${set_0}
     Should Contain    ${set_0}    UPDATE
@@ -53,11 +57,15 @@ ${original_1}    ${EMPTY}
     Should Contain    ${set_1}    UPDATE
     Should Contain    ${set_1}    rf-components/ds-output-eq-volatile-db
     # The management path of the DUT goes down while the AMP updates the coefficients of the line equalizer, so the commands that follow have to wait for it.
+
+    # Step 3. GET them again and compare them with the values that were written
     ${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path was down for ${back_path} seconds after the SET
     ${value_0}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/ds-output-eq-db    ${{[19.0, '19.0']}}    timeout=60
     Log    /rf-components/ds-output-eq-db reads ${value_0}
     # /rf-components/ds-output-eq-volatile-db cannot be read back over gNMI on this firmware, the sc_rfboard_cli case verifies it
+
+    # Step 4. Read the component with sc_rfboard_cli
     ${cli_0}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
     Log    ${cli_0}
     ${lines_0}=    Evaluate    [l for l in $cli_0.splitlines() if 'SP_DS_1.2G_VEQ' in l]    modules=builtins
@@ -73,6 +81,8 @@ ${original_1}    ${EMPTY}
     ${number_0}=    Evaluate    float($text_0.split()[0])    modules=builtins
     ${delta_0}=    Evaluate    abs($number_0 - 19.0)    modules=builtins
     Should Be True    ${delta_0} < 0.001    msg=The config value of SP_DS_1.2G_VEQ is ${number_0}, expected 19.0:\n${line_0}
+
+    # Step 5. The config value has to be the non-volatile value that was written and the volatile value the volatile one
     ${cli_1}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 2
     Log    ${cli_1}
     ${lines_1}=    Evaluate    [l for l in $cli_1.splitlines() if 'SP_DS_1.2G_VEQ' in l]    modules=builtins
@@ -88,10 +98,14 @@ ${original_1}    ${EMPTY}
     ${number_1}=    Evaluate    float($text_1.split()[0])    modules=builtins
     ${delta_1}=    Evaluate    abs($number_1 - 11.0)    modules=builtins
     Should Be True    ${delta_1} < 0.001    msg=The volatile value of SP_DS_1.2G_VEQ is ${number_1}, expected 11.0:\n${line_1}
+
+    # Step 6. Read the non-volatile file of the RF board
     ${boot_before}=    IT COMMON - Get DUT Boot ID
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset    timeout=30
     ${boot_after}=    IT COMMON - Wait For Dut To Have Rebooted    ${boot_before}    timeout=1200    interval=10
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
+
+    # Step 7. It has to carry the non-volatile value that was written The file is written slowly by mechanism, so the case reboots the DUT before the file is read.
     ${end}=    Evaluate    time.time() + 600    modules=time
     VAR    ${match}    ${FALSE}
     VAR    ${data}    ${EMPTY}

@@ -21,10 +21,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Check that the three access paths agree: the HAL matches ampapp_data.json, and the clish fields equal the same values in the file
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_reboot.log    scope=TEST
+
+    # Step 1. Reboot the DUT with the reset command of the clish
     ${boot_before}=    IT COMMON - Run Linux Command And Return Marked    cat /proc/sys/kernel/random/boot_id
     ${boot_before}=    Evaluate    $boot_before.strip()    modules=builtins
     Should Match Regexp    ${boot_before}    ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
+
+    # Step 2. Wait until the DUT comes back and check that it really rebooted
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
     ${start}=    Evaluate    time.monotonic()    modules=time
     ${rebooted}=    Evaluate    False    modules=builtins
@@ -46,6 +50,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Sleep    10
     END
     Should Be True    ${rebooted}    msg=The DUT has not rebooted, the boot id is still ${boot_before}.
+
+    # Step 3. Read the configuration after the reboot: the clish views, ampapp_data.json and the HAL
     ${after_ds_north_enter}=    IT COMMON - Clish Enter View    configure ds-profile north    ds-profile-north
     ${after_ds_north}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    show configuration
     ${after_ds_north_exit}=    IT COMMON - Clish Exit View    ds-profile-north
@@ -89,6 +95,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${after_hal_spectrum_block}=    Evaluate    $after_hal_spectrum_hal[$after_hal_spectrum_begin:$after_hal_spectrum_end + 1]    modules=builtins
     ${after_hal_spectrum_json}=    Evaluate    json.loads($after_hal_spectrum_block)    modules=json
     ${after_hal_spectrum_text}=    Evaluate    json.dumps($after_hal_spectrum_json, sort_keys=True)    modules=json
+
+    # Step 4. Check that the three access paths agree: the HAL matches ampapp_data.json, and the clish fields equal the same values in the file
     IT COMMON - Dicts Should Match Numerically    ${after_north_cfg}    ${after_hal_north_json}    north
     IT COMMON - Dicts Should Match Numerically    ${after_south_cfg}    ${after_hal_south_json}    south
     IT COMMON - Dicts Should Match Numerically    ${after_spectrum_cfg}    ${after_hal_spectrum_json}    spectrum

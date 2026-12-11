@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Restore the original mode and control state
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_control.log    scope=TEST
+
+    # Step 1. Stop the loops while NP DS is running
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     Should Be Equal    ${mode}    FreeRun    msg=This test requires FreeRun
@@ -35,6 +37,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         VAR    ${stop_attempted}    ${TRUE}
         ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control stop
         Should Contain    ${stop}    set_agc_control success
+
+        # Step 2. Check all four loops stay stopped for an input interval
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Control loops stopping    timeout=30    interval=2
@@ -43,12 +47,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             IT ASC - All FSMs Should Have State    false    ${TRUE}
             Sleep    5s
         END
+
+        # Step 3. Start the loops and verify NP DS runs again
         ${start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Should Contain    ${start}    set_agc_control success
         VAR    ${stop_attempted}    ${FALSE}
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    true
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Control loops starting    timeout=30    interval=2
         Wait Until Keyword Succeeds    600s    1s    IT ASC - NP DS Should Be Running
+
+        # Step 4. Disable ASC and verify stop and start are refused
         IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         ${disabled_stop}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control stop
@@ -56,6 +64,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${disabled_start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Should Contain    ${disabled_start}    set_agc_control failed
     FINALLY
+
+        # Step 5. Restore the original mode and control state
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
         IF    $stop_attempted
             ${restore}=    Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start

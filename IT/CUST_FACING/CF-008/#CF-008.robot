@@ -22,9 +22,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Leave the view
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_ds_profile.log    scope=TEST
+
+    # Step 1. Enter the ds-profile view of the north port and read the profile
     ${enter}=    IT COMMON - Clish Enter View    configure ds-profile north    ds-profile-north
     ${before}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    show configuration
     Log    ${before}
+
+    # Step 2. Set the name, the start and end frequency and power and the step-down entry
     ${north_set_name}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    name profile-northtest
     Should Contain    ${north_set_name}    is set from
     Should Contain    ${north_set_name}    profile-northtest
@@ -40,6 +44,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${north_set_step_freq}    1001000001
     ${north_set_step_size}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    step-down 0 size-db 3.0
     Should Contain    ${north_set_step_size}    3.00
+
+    # Step 3. Commit the profile and read it back
     ${north_after}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    show configuration
     Log    ${north_after}
     IT COMMON - Clish Number Should Equal    ${north_after}    start-freq    109000001
@@ -52,6 +58,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be Equal    ${north_name}    profile-northtest
     ${north_commit}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    commit
     Should Contain    ${north_commit}    applied local configuration
+
+    # Step 4. Check the profile in the HAL and in ampapp_data.json
     ${north_hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c north    timeout=60
     Log    ${north_hal}
     ${north_begin}=    Evaluate    $north_hal.index('{')    modules=builtins
@@ -108,6 +116,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${north_store_oob}=    IT COMMON - Get Dict Field    ${north_psd}    oob_descriptors
     ${north_store_oob_length}=    Get Length    ${north_store_oob}
     Should Be Equal As Integers    ${north_store_oob_length}    0
+
+    # Step 5. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    ds-profile-north
 *** Keywords ***
 Suite Initialization

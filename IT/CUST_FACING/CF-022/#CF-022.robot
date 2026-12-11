@@ -25,13 +25,19 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    FILE    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_image.log    scope=TEST
     VAR    ${image}    ${FW_IMAGE_NEW}
+
+    # Step 1. Ask the server for the image of the release under test
     ${head}=    IT COMMON - Firmware Image Should Be On Server    ${FW_IMAGE_NEW}
+
+    # Step 2. The server has to answer with the image, the DUT pulls it over HTTP
     Log    ${head}
     ${file_before}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     Log    The version of the DUT before the upgrade: ${file_before}
     ${clish_before}=    IT COMMON - Run Clish Command And Return    show version
     Log    ${clish_before}
     TRY
+
+        # Step 3. Run the upgradefw command of the clish with the firmware server and the image of the release
         ${upgrade}=    IT COMMON - Run Clish Command And Return    upgradefw ${FW_SERVER} ${FW_IMAGE_NEW}    timeout=600
         Log    ${upgrade}
     EXCEPT    AS    ${reason}
@@ -42,10 +48,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IF    ${upgrade_failed}
         Fail    The upgradefw command reported a failure: ${upgrade}
     END
+
+    # Step 4. The DUT downloads the image over HTTP and writes it to flash; the write is proven by the gNMI software-upgrade-status, the clish command does not answer on every firmware
     ${staged}=    IT COMMON - Wait For Software Upgrade Status    ${FW_IMAGE_NEW}    timeout=900    interval=10
     Log    The image ${FW_IMAGE_NEW} is staged for the next boot: ${staged}
     ${path_back}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path of the DUT was back after ${path_back} seconds
+
+    # Step 5. Reboot the DUT with the reset command of the clish and wait until it comes back, the boot id has to change
     ${boot_before}=    Set Variable    ${EMPTY}
     ${attempt}=    Evaluate    0    modules=builtins
     WHILE    $attempt < 5 and $boot_before == ''
@@ -81,6 +91,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Sleep    10
     END
     Should Be True    ${rebooted}    msg=The DUT has not rebooted, the boot id is still ${boot_before}.
+
+    # Step 6. Read /sc_versions.txt and show version again: the DUT has to carry the image of the release under test The image the DUT runs before the upgrade is recorded in the log only, it is not compared with the image after the upgrade
     ${version}=    Evaluate    $image.split('-')[2]    modules=builtins
     ${new_image_name}=    Evaluate    $image.replace('-PROD.img', '')    modules=builtins
     ${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt

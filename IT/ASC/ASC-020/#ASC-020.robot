@@ -20,6 +20,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Restore the original interval
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_persist.log    scope=TEST
+
+    # Step 1. Save the original interval, set it to 60 s and restart sc-asc
     IT ASC - Service Should Be Active
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     ${old}=    IT COMMON - Get Cli Field    ${before}    Telemetry persist interval
@@ -34,6 +36,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Wait Until Keyword Succeeds    120s    5s    IT ASC - Telemetry Interval Should Equal    60
         ${initial}=    IT COMMON - Run Linux Command And Return Marked    stat -c %Y ${path}
         Should Match Regexp    ${initial.strip()}    ^[0-9]+$
+
+        # Step 2. Verify two periodic writes 60 s apart and a write during service restart
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Scheduled telemetry persistence completed    timeout=150    interval=5
@@ -53,6 +57,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${journal}=    IT COMMON - Run Linux Command And Return Marked    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         Should Contain    ${journal}    Saving telemetry data during shutdown
     FINALLY
+
+        # Step 3. Restore the original interval
         SSH_IT_ROOT.Close
         SSH_IT_ROOT.Connect    ssh_setting=${SSH_DUT_IT}    level=ROOT    main_log_name=${case_name}-ssh_root.log
         ${active}=    Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return Marked    systemctl is-active sc-asc

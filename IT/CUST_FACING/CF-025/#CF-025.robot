@@ -22,11 +22,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              The case is skipped when the button was not pressed on the bench: the attenuation table carries no difference then
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_ics8.log    scope=TEST
+
+    # Step 2. Read the attenuation table of the RF board
     ${out}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     Log    ${out}
     ${names}=    Evaluate    [l.split('=> ')[1].split(' (')[0] for l in $out.splitlines() if '=> ' in l]    modules=builtins
     ${entries}=    Get Length    ${names}
     Should Be True    $entries > 0    msg=The attenuation table of the RF board is empty. The answer of the DUT was: ${out}
+
+    # Step 3. The 8 dB of the ICS mode have to show up in the table
     ${volatiles}=    IT COMMON - Get Inline Values    ${out}    volatile
     ${configs}=    IT COMMON - Get Inline Values    ${out}    config
     ${volatile_count}=    Get Length    ${volatiles}

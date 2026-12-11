@@ -23,12 +23,18 @@ ${wbfft_method}    gnoi.wbfft.v1.WbfftCapture/GetWbfftCapture
     [Tags]    GRPC
     VAR    ${sc_log}    ${case_name}-1_wbfft.log    scope=TEST
     VAR    ${payload}    {"wbfft_capture_configuration": {"start_frequency_hz": 0, "end_frequency_hz": 1218000000, "fft_size": 16384, "sampling_rate_hz": 1647000000, "output_format": "OutputFormat_FreqDomainPower", "windowing_mode": "WindowingMode_None", "averaging_mode": "AveragingMode_Time", "output_scale": 6, "aggregation_period_ms": 200, "sample_point": "SamplePoint_NpD", "reset_averaging_between_measurements": false, "measurement_count": 0, "measurement_rate_ms": 1, "total_measurement_duration_ms": 200}}
+
+    # Step 1. Call GetWbfftCapture with the capture configuration of the template
     ${documents}=    IT COMMON - Grpcurl And Return Json List    ${wbfft_proto}    ${wbfft_method}    ${payload}    timeout=120
     Log    ${documents}
+
+    # Step 3. This image carries no wbfft data at all, so the call answers with a failure object and the case reports it
     ${failures}=    Evaluate    [d['failure'] for d in $documents if isinstance(d, dict) and 'failure' in d]    modules=builtins
     IF    $failures
         Fail    The wbfft capture is not available on this image, the DUT answered: ${failures}
     END
+
+    # Step 2. The answer has to hold wbfftCaptureResults, wbfftCaptureNumber and wbfftConfigurationTime
     ${captures}=    Evaluate    [d for d in $documents if isinstance(d, dict) and 'wbfftCaptureResults' in d]    modules=builtins
     Should Not Be Empty    ${captures}    msg=The wbfft capture did not answer with any result:\n${documents}
     ${capture}=    Evaluate    $captures[0]    modules=builtins

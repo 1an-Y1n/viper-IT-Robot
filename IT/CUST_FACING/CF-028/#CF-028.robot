@@ -23,17 +23,27 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_sys_ok.log    scope=TEST
     TRY
+
+        # Step 1. Turn the sys_ok LED on
         ${on}=    IT COMMON - Run Linux Command And Return    sc_led -l sys_ok -c green -o on
         Log    ${on}
+
+        # Step 2. Check that the CLI accepted the command
         ${on_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $on.lower()]    modules=builtins
         ${on_count}=    Get Length    ${on_words}
         Should Be Equal As Integers    ${on_count}    0    msg=The sc_led command did not turn the sys_ok LED on, it answered: ${on_words}. The answer of the CLI was: ${on}
+
+        # Step 3. Turn the sys_ok LED off again
         ${off}=    IT COMMON - Run Linux Command And Return    sc_led -l sys_ok -c green -o off
         Log    ${off}
+
+        # Step 4. Check that the CLI accepted the command
         ${off_words}=    Evaluate    [w for w in ('error', 'invalid', 'unknown', 'not found', 'usage', 'failed') if w in $off.lower()]    modules=builtins
         ${off_count}=    Get Length    ${off_words}
         Should Be Equal As Integers    ${off_count}    0    msg=The sc_led command did not turn the sys_ok LED off, it answered: ${off_words}. The answer of the CLI was: ${off}
     FINALLY
+
+        # Step 5. Put the LED back the way the functional state machine drives it
         Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_led -l sys_ok -c green -o on
         Log    The sys_ok LED is put back the way the functional state machine drives it
     END

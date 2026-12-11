@@ -23,19 +23,27 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 6. Leave the view
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_us_profile.log    scope=TEST
+
+    # Step 1. Enter the us-profile view of the south port and read the rlsp
     ${enter}=    IT COMMON - Clish Enter View    configure us-profile south    us-profile-south
     ${before}=    IT COMMON - Run Clish View Command And Return    us-profile-south    show configuration
     Log    ${before}
     ${orig_rlsp}=    IT COMMON - Get Clish Field    ${before}    rlsp
     TRY
+
+        # Step 2. Set the rlsp of the template and commit it
         ${set}=    IT COMMON - Run Clish View Command And Return    us-profile-south    rlsp 8.20
         Should Contain    ${set}    is set from
         Should Contain    ${set}    8.20
         ${commit}=    IT COMMON - Run Clish View Command And Return    us-profile-south    commit
         Should Contain    ${commit}    applied local configuration
+
+        # Step 3. Read the rlsp back
         ${after}=    IT COMMON - Run Clish View Command And Return    us-profile-south    show configuration
         Log    ${after}
         IT COMMON - Clish Number Should Equal    ${after}    rlsp    8.20
+
+        # Step 4. Check the rlsp in the HAL and in ampapp_data.json
         ${south_hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c south    timeout=60
         Log    ${south_hal}
         ${south_begin}=    Evaluate    $south_hal.index('{')    modules=builtins
@@ -51,10 +59,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${ok_store_rlsp}=    Evaluate    abs(float($store_rlsp) - 8.20) < 0.001    modules=builtins
         Should Be True    ${ok_store_rlsp}    msg=${store_rlsp} is not 8.20
     FINALLY
+
+        # Step 5. Put the rlsp of the south port back
         ${restore}=    IT COMMON - Run Clish View Command And Return    us-profile-south    rlsp ${orig_rlsp}
         ${restore_commit}=    IT COMMON - Run Clish View Command And Return    us-profile-south    commit
         Should Contain    ${restore_commit}    applied local configuration
     END
+
+    # Step 6. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    us-profile-south
 *** Keywords ***
 Suite Initialization

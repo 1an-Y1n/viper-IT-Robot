@@ -23,8 +23,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     TRY
+
+        # Step 2. Check TRACKING in FreeRun without a latch
         IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
         Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    TRACKING
+
+        # Step 1. Check OFF in Disable and Monitor
         FOR    ${number}    ${name}    ${state}    IN
         ...    0    Disable    OFF
         ...    2    Monitor    OFF
@@ -34,6 +38,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    ${state}
         END
     FINALLY
+
+        # Step 3. Restore the original mode
         Run Keyword And Continue On Failure    IT ASC - Restore Operation Mode    ${mode}
     END
 
@@ -46,6 +52,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Restore the original mode
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_adu.log    scope=TEST
+
+    # Step 1. Check OFF in Disable and Monitor
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
@@ -61,18 +69,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    Monitor
         Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    OFF
+
+        # Step 2. Check TRACKING in FreeRun
         IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
         ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
         Wait Until Keyword Succeeds    120s    5s    IT ASC - ADU State Should Be    TRACKING
+
+        # Step 3. Trigger an out-of-range event and check ON_HOLD
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -6
         Wait Until Keyword Succeeds    600s    5s    IT ASC - ADU State Should Be    ON_HOLD
+
+        # Step 4. Restore the signal and check TRACKING resumes
         IT ASC EXTERNAL - Restore North Port Signal
         VAR    ${external_attempted}    ${FALSE}
         Wait Until Keyword Succeeds    600s    5s    IT ASC - ADU State Should Be    TRACKING
     FINALLY
+
+        # Step 5. Restore the original mode
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

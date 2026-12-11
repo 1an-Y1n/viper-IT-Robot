@@ -21,12 +21,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_disable_to_free_run.log    scope=TEST
     TRY
+
+        # Step 1. Set the operation mode to Disable and read it back
         ${disable}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
         ${disabled_config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${disabled_config}    operationMode = Disable
+
+        # Step 2. Set the operation mode to FreeRun and read it back
         ${free_run}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
         ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${config}    operationMode = FreeRun
+
+        # Step 3. Read the ADU status
         ${adu}=    IT COMMON - Run Linux Command And Return    sc_cli get_adu_status
         Log    ${adu}
     FINALLY
@@ -41,12 +47,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-2_free_run_to_monitor.log    scope=TEST
     TRY
+
+        # Step 1. Set the operation mode to Monitor and read it back
         ${monitor}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 2
         ${monitor_config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${monitor_config}    operationMode = Monitor
+
+        # Step 2. Set the operation mode to Disable and read it back
         ${disable}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
         ${disabled_config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${disabled_config}    operationMode = Disable
+
+        # Step 3. Set the operation mode to FreeRun and read it back
         ${free_run}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
         ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         Should Contain    ${config}    operationMode = FreeRun

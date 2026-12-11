@@ -21,17 +21,25 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. GET the identity of the DUT over gNMI, the gNMI connection has to answer
     [Tags]    CLI    GNMI
     VAR    ${sc_log}    ${case_name}-1_cm_led.log    scope=TEST
+
+    # Step 1. Read the firmware version that is in place
     ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
     Log    The firmware in place is ${label}
+
+    # Step 2. Read the status of the modem over SNMP
     ${snmp}=    IT COMMON - Run Linux Command And Return    sc_cli get_snmp_cm_status
     Log    ${snmp}
     ${state}=    IT COMMON - Get Text After Label    ${snmp}    eCM is
     Log    The status of the modem over SNMP is ${state}
     Should Be Equal    ${state}    OPERATIONAL    msg=The modem is not operational, so the CM LED is not in its green phase. The answer of the DUT was: ${snmp}
+
+    # Step 3. Read the status of the modem over the HAL
     ${hal}=    IT COMMON - Run Linux Command And Return    sc_amphal_cli get_ecm_status
     Log    ${hal}
     Log    The status of the modem over the HAL is in the log above: the bench unit answers RangeStart here while the modem is operational, the suite reports the difference
+
+    # Step 4. GET the identity of the DUT over gNMI, the gNMI connection has to answer
     ${response}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${software}=    IT COMMON - Gnmi Get Leaf Value    ${response}    amp-identification/software-version
     Log    The gNMI server of the DUT answers with the software version ${software}

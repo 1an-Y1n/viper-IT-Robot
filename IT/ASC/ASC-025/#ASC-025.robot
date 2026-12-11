@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Restore signal, loops and simulation settings
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_simulation.log    scope=TEST
+
+    # Step 1. Stop loops, insert the 3 dB pad and start both traces and recording
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    outputInterval
@@ -65,6 +67,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Cli Field Should Equal    ${status}    record_path    /tmp/asc_sim/record
         IT COMMON - Cli Field Should Equal    ${status}    trace    sp_ds=on np_ds=on np_us=off
         IT COMMON - Cli Number Should Equal    ${status}    rounds_recorded    0
+
+        # Step 2. Start loops, record a round, then stop recording and traces
         ${start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Should Contain    ${start}    set_agc_control success
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    true
@@ -82,6 +86,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${after}=    IT ASC - List Simulation Sessions
         ${confirmed_session}=    AscTransient.New Simulation Session    ${before}    ${after}
         Should Be Equal    ${session}    ${confirmed_session}
+
+        # Step 3. Run AUTO calibration and inspect this recording's scenarios
         IT COMMON - Clish Enter View    configure calibration    calibration
         TRY
             ${calibration}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
@@ -91,6 +97,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             IT COMMON - Clish Exit View    calibration
         END
         IT ASC - Check SP DS Simulation Scenarios    ${session}
+
+        # Step 4. Replay NP DS PreOutput and Measure and SP DS Measure
         FOR    ${scenario}    ${fsm}    ${stage}    ${gate}    ${required}    IN
         ...    NpDs_round_0001_pass_1    np_ds    PreOutput    true    ${TRUE}
         ...    NpDs_round_0001_pass_2    np_ds    Measure    false    ${FALSE}
@@ -102,6 +110,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             VAR    ${replay_attempted}    ${FALSE}
         END
     FINALLY
+
+        # Step 5. Restore signal, loops and simulation settings
         IF    $replay_attempted
             Run Keyword And Continue On Failure    IT ASC - Simulation Command Should Succeed    asc_sim_mode stop    asc_sim_mode stop accepted
         END

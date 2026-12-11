@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_temp_comp.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Enable DEBUG logging and disable eCM tracking
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
@@ -41,11 +43,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT ASC - Enable Debug Logging
         VAR    ${track_attempted}    ${TRUE}
         IT ASC - Set ECM Tracking    false
+
+        # Step 2. Observe an NP DS round and require the legacy US temperature compensation log
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Wait For Legacy US Temperature Compensation    ${cursor}    ${FALSE}    ${interval}    ${timeout}
         IT ASC - Debug Logging Should Be Enabled
         ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
         IT COMMON - Cli Field Should Equal    ${agc}    Track eCM power enable    false
+
+        # Step 3. Enable eCM tracking and observe an NP DS round without that log
         IT ASC - Set ECM Tracking    true
         ${cursor}=    IT ASC - Read Syslog Cursor
         IT ASC - Wait For Legacy US Temperature Compensation    ${cursor}    ${TRUE}    ${interval}    ${timeout}
@@ -53,6 +59,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
         IT COMMON - Cli Field Should Equal    ${agc}    Track eCM power enable    true
     FINALLY
+
+        # Step 4. Restore the original eCM tracking flag and log level
         IF    $track_attempted
             Run Keyword And Continue On Failure    IT ASC - Set ECM Tracking    ${track}
         END

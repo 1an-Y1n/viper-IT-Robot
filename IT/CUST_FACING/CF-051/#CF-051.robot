@@ -26,16 +26,24 @@ ${reset_command}    gnmic -u gnmi -p sercommgnmi -a 127.0.0.1:9339 --insecure se
     ...              the test, so it is caught and the wait for the unit follows.
     [Tags]    GNMI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_reset.log    scope=TEST
+
+    # Step 1. Read the uptime of the unit
     ${before}=    IT COMMON - Get Dut Uptime Seconds
     Log    The unit has been up for ${before} seconds
     TRY
+
+        # Step 2. SET the reset control to RESET_HARD
         ${answer}=    IT COMMON - Run Linux Command And Return Marked    ${reset_command}    timeout=30
         Log    ${answer}
     EXCEPT    AS    ${error}
         Log    The unit took the session away while the reset was running: ${error}
     END
+
+    # Step 4. The uptime has to be smaller than it was, so the unit really rebooted
     ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200
     Log    The unit has been up for ${after} seconds
+
+    # Step 3. Wait until the unit is back
     IT COMMON - Wait For Dut To Come Back    timeout=1200
 *** Keywords ***
 Suite Initialization

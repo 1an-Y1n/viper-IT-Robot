@@ -24,15 +24,21 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    @{tcp_fields}    calib_npf_tcp    calib_npd_tcp    calib_ds_spf_tcp    target_soc_in_tcp
     VAR    @{state_fields}    np_ds_att_after_lna_attenuation_db    np_ds_att_before_lna_attenuation_db    np_ds_att_between_lnas_attenuation_db    np_ds_inverse_eq_tilt_db    np_ds_vceq_tilt_db    sp_ds_1p2g_veq_tilt_db    sp_ds_1p8g_veq_tilt_db    sp_ds_att_attenuation_db    us_fdx_in_att_attenuation_db    us_fdx_out_att_attenuation_db    us_fdx_out_vceq_tilt_db    us_legacy_att_after_lna_attenuation_db    us_legacy_att_before_lna_attenuation_db
     VAR    @{bin_fields}    pilot_wbfft    np_ds_reference_dsis    sp_ds_target_spectrum    np_f_reference_spectrum    fdx_path_gain_cal
+
+    # Step 1. Read the stored calibration snapshot
     ${show}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${show}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=No calibration snapshot to dump
+
+    # Step 2. Dump it to a unique temporary file
     ${dump_file}=    IT COMMON - Run Linux Command And Return Marked    mktemp /tmp/it_asc009_XXXXXXXX
     ${dump_file}=    Evaluate    $dump_file.strip()
     Should Match Regexp    ${dump_file}    ^/tmp/it_asc009_[A-Za-z0-9]+$
     TRY
         ${dump}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot dump ${dump_file}    timeout=120
         Should Contain    ${dump}    bytes written to ${dump_file}
+
+        # Step 3. Compare the TCPs, pilots, RF state and spectrum bin counts
         ${snapshot_file}=    Set Variable    ${dump_file}
         ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
         ${fdx_enabled}=    IT COMMON - Get Cli Field    ${agc}    Fdx enable
@@ -70,6 +76,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Should Be Equal As Integers    ${actual.split()[0]}    ${count}    msg=Snapshot bin count ${field} differs from show
         END
     FINALLY
+
+        # Step 4. Remove the temporary file, including on failure
         ${removed}=    IT COMMON - Run Linux Command And Return Marked    rm -f -- ${dump_file} && echo REMOVED
         Should Contain    ${removed}    REMOVED
     END

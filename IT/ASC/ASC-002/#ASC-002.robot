@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_agc_config.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Verify PAB, calibration, eCM, and NP US prerequisites
     ${pab}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
     IT COMMON - Cli Field Should Equal    ${pab}    Completed    Yes
     ${calib}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
@@ -47,6 +49,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${factory_track}=    Evaluate    str($factory_track_value).lower()
     ${factory_reset_started}=    Set Variable    ${False}
     TRY
+
+        # Step 2. Set Legacy (index 3) and eCM tracking (index 8), then read back
         ${factory_reset_started}=    Set Variable    ${True}
         ${debug}=    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l 7
         ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
@@ -63,12 +67,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IF    $read_status == 'PASS'
             Log    ${after}
         END
+
+        # Step 3. Verify that a new NP US legacy adjustment completes
         ${journal_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${adjust_status}    ${adjust_log}=    Run Keyword And Ignore Error    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    [NpUs][Adjust] legacy ATT adjustment complete    timeout=1800    interval=10
         Run Keyword And Continue On Failure    Should Be Equal    ${adjust_status}    PASS    msg=No new NP US legacy ATT adjustment completed: ${adjust_log}
         IF    $adjust_status == 'PASS'
             Log    ${adjust_log}
         END
+
+        # Step 4. Reboot and verify that both flags persist
         ${boot_id}=    IT ASC - Get DUT Boot ID
         Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
         Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
@@ -78,6 +86,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Log    ${after_reboot}
         END
     FINALLY
+
+        # Step 5. Restore factory configuration and verify the default flags
         IF    $factory_reset_started
             Wait Until Keyword Succeeds    900s    10s    IT COMMON - Wait For Dut To Come Back    timeout=20    interval=5
             ${factory_boot_id}=    IT ASC - Get DUT Boot ID

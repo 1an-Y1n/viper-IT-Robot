@@ -28,25 +28,41 @@ ${south_path}    /ds-profile/ds-port-configuration[port=AMP_PORT_SOUTH]
     [Tags]    CLI    WRITE    GNMI    FILE
     VAR    ${sc_log}    ${case_name}-0_factory_reset.log    scope=TEST
     VAR    @{port_leaves}    data-set-name    ds-power-min-freq-dbmv    ds-power-max-freq-dbmv    min-frequency-hertz    max-frequency-hertz
+
+    # Step 1. Read the boot id of the DUT
     ${before}=    IT COMMON - Get DUT Boot ID
+
+    # Step 2. Restore the factory configuration; the DUT reboots itself
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
+
+    # Step 3. Wait until the DUT really rebooted, the boot id has to be different
     ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10
+
+    # Step 4. Wait until the DUT answers again The factory state makes the two ports carry the same ds-profile; a leftover test lineup (e.g. the profiles of CF-008/CF-009) would fail the comparison of this suite
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
+
+    # Step 5. GET the ds-profile of the south port
     ${south}=    IT COMMON - Gnmi Get And Return    ${south_path}
     ${south_value}=    IT COMMON - Gnmi Get Leaf Value    ${south}    ${south_path}
     ${south_port}=    Evaluate    $south_value.get('AMP_PORT_SOUTH', $south_value) if isinstance($south_value, dict) else $south_value    modules=builtins
     Log    ${south_port}
     IT COMMON - Gnmi Leaves Should Exist    ${south_port}    ${port_leaves}
+
+    # Step 6. GET the ds-profile of the north port
     ${north}=    IT COMMON - Gnmi Get And Return    ${north_path}
     ${north_value}=    IT COMMON - Gnmi Get Leaf Value    ${north}    ${north_path}
     ${north_port}=    Evaluate    $north_value.get('AMP_PORT_NORTH', $north_value) if isinstance($north_value, dict) else $north_value    modules=builtins
     Log    ${north_port}
     IT COMMON - Gnmi Leaves Should Exist    ${north_port}    ${port_leaves}
+
+    # Step 7. The two have to carry the same values
     FOR    ${field}    IN    @{port_leaves}
         ${north_field}=    IT COMMON - Get Dict Field    ${north_port}    ${field}
         ${south_field}=    IT COMMON - Get Dict Field    ${south_port}    ${field}
         Should Be Equal    ${south_field}    ${north_field}    msg=The south port carries ${south_field} in ${field}, the north port carries ${north_field}
     END
+
+    # Step 8. Check the ampapp_data.json of the unit
     ${json}=    IT COMMON - Run Linux Command And Return    jq -Mr .south_port_configuration.transmit_downstream_psd_descriptor /mnt/sc_nonvol/ampapp_data.json
     Log    ${json}
     Should Not Be Equal    ${json}    null    msg=The ampapp_data.json holds no south_port_configuration

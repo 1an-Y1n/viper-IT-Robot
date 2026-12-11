@@ -19,6 +19,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 2. Perform AUTO calibration and verify the new snapshot and resumed loops
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_calibration_gate.log    scope=TEST
+
+    # Step 1. Raise the calibration required flag and verify the loops stop and snapshot clears
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
     IT COMMON - Cli Field Should Equal    ${before}    flag    false
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
@@ -32,6 +34,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Wait For Dut Cli Field    sc_cli get_calib_req_config_flag    flag    true    timeout=60    interval=2
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         Wait Until Keyword Succeeds    60s    2s    IT ASC - Snapshot Should Be Cleared
+
+        # Step 2. Perform AUTO calibration and verify the new snapshot and resumed loops
         IT COMMON - Clish Enter View    configure calibration    calibration
         TRY
             ${calibration}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600

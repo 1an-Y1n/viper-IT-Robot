@@ -1,9 +1,11 @@
-"""Write the IT suites of every sheet from their specs.
+"""The IT suite generator.
 
     python3 IT/_generator/build.py [sheet ...]
 
-Without a sheet argument every sheet is written. The suites that were written
-by hand (IT/PAB/PAB-001) are not touched: no spec module covers them.
+Since 2026-12-11 all four sheets (PAB / ALIGNMENT / ASC / CUST_FACING) are
+handwritten suites: SHEETS is empty, so the generator writes no suite at all
+and the sheet_*.py spec modules are kept for reference only. This script only
+parses the command line and prints how many suites were written (zero).
 """
 
 import os
@@ -15,19 +17,10 @@ sys.path.insert(0, HERE)
 
 import writer  # noqa: E402
 
-SHEETS = [
-    # PAB was converted to handwritten suites on 2026-12-11 (step comments in
-    # the case bodies); it is no longer generated.
-    ("ALIGNMENT", "sheet_alignment"),
-    ("ASC", "sheet_asc"),
-    ("CUST_FACING", "sheet_cust_facing"),
-    ("CUST_FACING", "sheet_cust_facing2"),
-    ("CUST_FACING", "sheet_cust_facing3"),
-    ("CUST_FACING", "sheet_cust_facing4"),
-    ("CUST_FACING", "sheet_cust_facing5"),
-    ("CUST_FACING", "sheet_cust_facing6"),
-    ("CUST_FACING", "sheet_cust_facing7"),
-]
+SHEETS = []
+# 2026-12-11 起 PAB / ALIGNMENT / ASC / CUST_FACING 全部转为手写套件；
+# 生成器不再写任何套件（sheet_*.py 保留作参考）。MERGE_SHEETS 仍在下面，
+# gen_data.py 用它渲染页面。
 
 # The sheets whose suites run as a single test case ("one item, one case").
 # The review pass of 2026-12-09 merged every case of these sheets into one;

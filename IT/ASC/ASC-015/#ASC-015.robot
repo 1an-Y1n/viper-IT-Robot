@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    GNMI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_sp_ds.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Record the normal SP DS attenuation
     ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
@@ -48,12 +50,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${normal}=    AscTransient.Rf Component Value    ${before}    SP_DS_ATT
         ${old_config}=    AscTransient.Rf Component Value    ${before}    SP_DS_ATT    config
+
+        # Step 2. Trigger and complete an NP DS transient
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${np_journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    End of Transient Event    timeout=${timeout}    interval=5
         AscTransient.Validate Np Ds Transient Round    ${np_journal}
+
+        # Step 3. Reduce SP DS attenuation by 1 dB and wait for an SP DS round
         IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status sp_ds    current_stage    Idle    timeout=180    interval=5
         ${telemetry}=    IT COMMON - Gnmi Get And Return    asc-telemetry/sp-ds-cable-loss-compensation-telemetry/telemetry[timestamp=*]
         ${previous}=    AscTransient.Cable Loss Timestamps    ${telemetry}    sp-ds
@@ -68,12 +74,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Sleep    300s
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    [SpDs][Adjust] Complete SP DS    timeout=${output_timeout}    interval=5
+
+        # Step 4. Check SP DS stages, completion, normal attenuation and new telemetry
         AscTransient.Validate Sp Ds Round    ${journal}
         ${after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${corrected}=    AscTransient.Rf Component Value    ${after}    SP_DS_ATT
         Should Be Equal As Numbers    ${corrected}    ${normal}    precision=2    msg=SP DS attenuation did not return to its original normal value
         Wait Until Keyword Succeeds    60s    5s    IT ASC - SP DS Cable Loss Telemetry Should Be New    ${previous}
     FINALLY
+
+        # Step 5. Restore the signal, attenuation configuration, mode and log level
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

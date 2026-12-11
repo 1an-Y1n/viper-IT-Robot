@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_low_power.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Enable debug logging and verify FreeRun and TRACKING
     ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
@@ -42,8 +44,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT ASC - ADU State Should Be    TRACKING
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
         ${cursor}=    IT COMMON - Read Journal Cursor
+
+        # Step 2. Lower the north port input by 10 dB through the bench API
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -10
+
+        # Step 3. Check low-power logs, ON_HOLD, and RF values against calibration
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Set ATT/EQ back to calibration state success    timeout=${timeout}    interval=5
         Should Contain    ${journal}    [NpDs][Guardrail] Low power condit
@@ -51,6 +57,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${attenuation}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${tilt}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 0
         AscTransient.Validate Calibration Rf State    ${snapshot}    ${attenuation}    ${tilt}
+
+        # Step 4. Restore the input and verify TRACKING
         IT ASC EXTERNAL - Restore North Port Signal
         VAR    ${external_attempted}    ${FALSE}
         IT COMMON - Wait For Dut Command Contains    sc_cli get_adu_status    name=TRACKING    timeout=${timeout}    interval=5

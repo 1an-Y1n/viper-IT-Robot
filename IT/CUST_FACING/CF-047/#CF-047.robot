@@ -28,19 +28,27 @@ ${original_0}    ${EMPTY}
     ...              Step 7. It has to carry the value that was written
     [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
+
+    # Step 1. GET the US FDX equalization
     ${before_0}=    IT COMMON - Gnmi Get And Return    /rf-components/us-fdx-equalization-db
     ${original_0}=    IT COMMON - Gnmi Get Leaf Value    ${before_0}    /rf-components/us-fdx-equalization-db
     Log    /rf-components/us-fdx-equalization-db reads ${original_0}
     VAR    ${original_0}    ${original_0}    scope=SUITE
+
+    # Step 2. SET the value
     ${set_0}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/us-fdx-equalization-db:::float:::9.5']}}    timeout=180
     Log    ${set_0}
     Should Contain    ${set_0}    UPDATE
     Should Contain    ${set_0}    rf-components/us-fdx-equalization-db
     # The management path of the DUT goes down while the AMP updates the coefficients of the line equalizer, so the commands that follow have to wait for it.
+
+    # Step 3. GET it again and compare it with the value that was written
     ${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path was down for ${back_path} seconds after the SET
     ${value_0}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/us-fdx-equalization-db    ${{[9.5, '9.5']}}    timeout=60
     Log    /rf-components/us-fdx-equalization-db reads ${value_0}
+
+    # Step 4. Read the component with sc_rfboard_cli
     ${cli_0}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 3
     Log    ${cli_0}
     ${lines_0}=    Evaluate    [l for l in $cli_0.splitlines() if 'US_FDX_OUT_VCEQ' in l]    modules=builtins
@@ -53,14 +61,20 @@ ${original_0}    ${EMPTY}
     ${has_value_0}=    Evaluate    $value_count_0 > 0    modules=builtins
     Should Be True    ${has_value_0}    msg=The line of US_FDX_OUT_VCEQ does not hold a config value:\n${line_0}
     ${text_0}=    Get From List    ${values_0}    0
+
+    # Step 5. The config value has to be the value that was written
     ${number_0}=    Evaluate    float($text_0.split()[0])    modules=builtins
     ${delta_0}=    Evaluate    abs($number_0 - 9.5)    modules=builtins
     Should Be True    ${delta_0} < 0.001    msg=The config value of US_FDX_OUT_VCEQ is ${number_0}, expected 9.5:\n${line_0}
+
+    # Step 6. Read the non-volatile file of the RF board
     ${end}=    Evaluate    time.time() + 180    modules=time
     VAR    ${match}    ${FALSE}
     VAR    ${data}    ${EMPTY}
     WHILE    $end > time.time()
         ${data}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json    timeout=30
+
+        # Step 7. It has to carry the value that was written
         ${file_0}=    Evaluate    $data.get('us_fdx_out_vceq_tilt_db')    modules=builtins
         ${numbers_0}=    Evaluate    $file_0 if isinstance($file_0, list) else [$file_0]    modules=builtins
         ${ok_0}=    Evaluate    any(n is not None and abs(float(n) - 9.5) < 0.001 for n in $numbers_0)    modules=builtins

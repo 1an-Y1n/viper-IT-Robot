@@ -22,12 +22,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. The DUT has to answer again, so its init was completed
     [Tags]    CLI    WRITE    FILE    BENCH
     VAR    ${sc_log}    ${case_name}-1_factory_default.log    scope=TEST
+
+    # Step 1. Save the configuration of the DUT, it is written back in the teardown of the suite
     ${backup}=    IT COMMON - Run Linux Command And Return    rm -rf /mnt/sc_factory/cf004_backup && mkdir -p /mnt/sc_factory/cf004_backup && cp -a /mnt/sc_nonvol/. /mnt/sc_factory/cf004_backup/    timeout=120
     Log    ${backup}
+
+    # Step 2. Run sc_cli factory_default and check that the running system holds the default configuration
     ${before}=    IT COMMON - Get Dut Uptime Seconds
     Log    The uptime of the DUT before the factory default is ${before} seconds
     ${answer}=    Run Keyword And Ignore Error    IT COMMON - Run Linux Command And Return    sc_cli factory_default    timeout=120
     Log    ${answer}
+
+    # Step 3. Check that s2p_files and s2pm5d survived the factory default in /mnt/sc_nonvol
     ${nonvol}=    IT COMMON - Run Linux Command And Return    ls -1 /mnt/sc_nonvol    timeout=30
     Log    The non-volatile directory of the DUT right after the factory default holds ${nonvol}
     ${entries}=    Evaluate    sorted([line.strip() for line in $nonvol.splitlines() if line.strip()])    modules=builtins
@@ -51,8 +57,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     END
     Should Be True    ${match}    msg=The factory default did not put the default configuration in place, np_ds_inverse_eq_tilt_db is ${actual} and the default file says ${expected}
     Log    The factory default is in the running system, np_ds_inverse_eq_tilt_db is ${actual}
+
+    # Step 4. Reboot the DUT, the command does not reboot it by itself
     ${after}=    IT COMMON - Reboot The Dut And Wait For It    timeout=1200    interval=10
     Log    The uptime of the DUT after the reboot is ${after} seconds
+
+    # Step 5. The DUT has to answer again, so its init was completed
     ${version}=    IT COMMON - Run Clish Command And Return    show version
     Log    ${version}
     ${software}=    IT COMMON - Get Cli Field    ${version}    Software Version

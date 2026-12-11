@@ -21,6 +21,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Put the value that was in place back, or a legal one when the value that was in place is not one the HAL accepts
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_backoff.log    scope=TEST
+
+    # Step 1. Read the current backoff
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_afe_back_off
     Log    ${before}
     ${old}=    IT COMMON - Get Cli Field    ${before}    afe
@@ -32,11 +34,17 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ELSE
         ${back_to}=    Set Variable    ${old}
     END
+
+    # Step 2. Set it to 16.5 dB
     ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_north_afe_back_off 16.5
     Log    ${set}
+
+    # Step 3. Read it back and check that the value took
     ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_afe_back_off
     Log    ${after}
     IT COMMON - Cli Number Should Equal    ${after}    afe    16.5
+
+    # Step 4. Put the value that was in place back, or a legal one when the value that was in place is not one the HAL accepts
     ${back}=    IT COMMON - Run Linux Command And Return    sc_cli set_north_afe_back_off ${back_to}
     Log    ${back}
     ${restored}=    IT COMMON - Run Linux Command And Return    sc_cli get_north_afe_back_off

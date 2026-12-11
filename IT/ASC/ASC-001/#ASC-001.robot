@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_asc_config.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Check that the NP DS loop is enabled and save the configuration
     Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${before}    operationMode
@@ -34,6 +36,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${level}=    Evaluate    $level_line.split()[0]
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
     TRY
+
+        # Step 2. Set the template values and check their readback
         ${debug}=    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l 7
         ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
         ${debug_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
@@ -56,6 +60,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Cli Number Should Equal    ${config}    inputInterval    300
         IT COMMON - Cli Number Should Equal    ${config}    inputPowerTransientThreshold    0.0
         IT COMMON - Cli Number Should Equal    ${config}    thirdPilotFrequency    1095000000
+
+        # Step 3. Check that the pilot change triggers NP DS and the 300 s timer runs
         ${journal_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    NP DS loop timer armed: 300s    timeout=60    interval=5
         Should Contain    ${journal}    Pilot 3 changed to 1095000000 Hz
@@ -65,6 +71,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         END
         Wait Until Keyword Succeeds    90s    2s    IT ASC - NP DS Should Be Running
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
+
+        # Step 4. Reboot and check that all four values persisted
         ${boot_id}=    IT ASC - Get DUT Boot ID
         Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset
         Wait Until Keyword Succeeds    900s    10s    IT ASC - Confirm DUT Reboot    ${boot_id}
@@ -74,6 +82,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Cli Number Should Equal    ${after}    inputPowerTransientThreshold    0.0
         IT COMMON - Cli Number Should Equal    ${after}    thirdPilotFrequency    1095000000
     FINALLY
+
+        # Step 5. Restore and verify the original configuration and log level
         Wait Until Keyword Succeeds    900s    10s    IT COMMON - Wait For Dut To Come Back    timeout=20    interval=5
         Run Keyword And Continue On Failure    IT ASC - Restore ASC Configuration    ${mode}    ${interval}    ${threshold}    ${pilot}
         ${restore_log}=    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l ${level_number}

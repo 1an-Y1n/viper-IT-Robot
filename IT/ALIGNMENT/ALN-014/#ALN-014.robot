@@ -30,21 +30,37 @@ ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}
     VAR    ${sc_log}    ${case_name}-1_auto.log    scope=TEST
     VAR    ${payload}    {"mode": "AUTO"}
     VAR    ${ALN014_CALIBRATION_BLOCKED}    ${TRUE}    scope=SUITE
+
+    # Step 1. Call StartCalibration with mode AUTO
     ${response}=    IT COMMON - Grpcurl And Return Json List    ${proto}    ${start_method}    ${payload}    timeout=600
+
+    # Step 2. Check ordered stage progress and final SUCCESS
     GrpcJson.Check Calibration Stream    ${response}    AUTO
     VAR    ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}    scope=SUITE
     IF    $ALN014_CALIBRATION_BLOCKED    Skip    Previous calibration did not complete successfully; inspect its result before starting another.
     VAR    ${ALN014_CALIBRATION_BLOCKED}    ${TRUE}    scope=SUITE
+
+    # Step 3. Call StartCalibration with mode SEMI_AUTO and startStage STAGE_DS1
     ${response}=    IT COMMON - Grpcurl And Return Json List    ${proto}    ${start_method}    ${payload}    timeout=600
+
+    # Step 4. Check ordered progress and SUCCESS or a manual adjustment stop
     ${outcome}=    GrpcJson.Check Calibration Stream    ${response}    SEMI_AUTO
     Log    Semi-auto outcome: ${outcome}
     IF    $outcome == 'SUCCESS'
         VAR    ${ALN014_CALIBRATION_BLOCKED}    ${FALSE}    scope=SUITE
     END
     IF    $ALN014_CALIBRATION_BLOCKED    Skip    Previous calibration failed or requires manual adjustment; inspect its result before starting another.
+
+    # Step 5. Call StartCalibration with mode MANUAL and startStage STAGE_DS1
     ${response}=    IT COMMON - Grpcurl And Return Json List    ${proto}    ${start_method}    ${payload}    timeout=600
+
+    # Step 6. Check DS1 is the only stage and the stream ends in SUCCESS
     GrpcJson.Check Calibration Stream    ${response}    MANUAL
+
+    # Step 7. Call GetCalibrationStatus
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${status_method}
+
+    # Step 8. Check the stage statuses and any manual adjustments
     GrpcJson.Check Calibration Status    ${response}
 *** Keywords ***
 Suite Initialization

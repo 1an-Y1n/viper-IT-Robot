@@ -26,17 +26,27 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     VAR    @{leaves}    ds-begin-hz    ds-end-hz    us-legacy-begin-hz    us-legacy-end-hz    us-extended-begin-hz    us-extended-end-hz    subband-modes
     VAR    @{updates}    /spectrum-allocation/ds-begin-hz:::uint:::108000000    /spectrum-allocation/ds-end-hz:::uint:::1218000000    /spectrum-allocation/us-legacy-begin-hz:::uint:::5000000    /spectrum-allocation/us-legacy-end-hz:::uint:::85000000    /spectrum-allocation/us-extended-begin-hz:::uint:::108000000    /spectrum-allocation/us-extended-end-hz:::uint:::684000000    /spectrum-allocation/subband-modes[subband-index=0]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL    /spectrum-allocation/subband-modes[subband-index=1]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL    /spectrum-allocation/subband-modes[subband-index=2]/subband-mode:::string:::SUBBAND_MODE_BIDIRECTIONAL    /spectrum-allocation/frequency-exclusions[index=0]/start-hz:::uint:::383000000    /spectrum-allocation/frequency-exclusions[index=0]/end-hz:::uint:::396000000    /spectrum-allocation/frequency-exclusions[index=0]/ds-fe-type:::string:::DS_FE_PASS_OTHER    /spectrum-allocation/frequency-exclusions[index=0]/us-fe-type:::string:::US_FE_EXCLUDED
+
+    # Step 1. GET /spectrum-allocation
     ${response}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation
+
+    # Step 2. The answer has to hold the leaves of the allocation
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    /spectrum-allocation
     Log    ${value}
     IT COMMON - Gnmi Leaves Should Exist    ${value}    ${leaves}
     TRY
+
+    # Step 3. SET the allocation
     ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
     Log    ${set}
+
+    # Step 4. The answer has to carry the updates of the request
     Should Contain    ${set}    UPDATE
     Should Not Contain    ${set}    internal set failed
     Should Not Contain    ${set}    Invalid input param
     Should Contain    ${set}    spectrum-allocation
+
+    # Step 5. GET the allocation again and check that it carries the values that were written
     ${after}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation
     ${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /spectrum-allocation
     Log    ${after_value}
@@ -70,12 +80,16 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${leaf_response}=    IT COMMON - Gnmi Get And Return    /spectrum-allocation/frequency-exclusions[index=0]/us-fe-type
     ${leaf_value}=    IT COMMON - Gnmi Get Leaf Value    ${leaf_response}    /spectrum-allocation/frequency-exclusions[index=0]/us-fe-type
     Should Be Equal    ${leaf_value}    US_FE_EXCLUDED
+
+    # Step 6. Check the ampapp_data.json of the unit
     ${keys}=    IT COMMON - Run Linux Command And Return    jq -Mr keys[] /mnt/sc_nonvol/ampapp_data.json
     Log    ${keys}
     ${spectrum_keys}=    Evaluate    [key for key in $keys.splitlines() if 'spectrum' in key.lower()]    modules=builtins
     ${count}=    Get Length    ${spectrum_keys}
     Should Be True    ${count} > 0    msg=The ampapp_data.json holds no spectrum allocation: ${keys}
     FINALLY
+
+    # Step 7. Put the allocation of the unit back
     ${restore}=    Create List
     ...    /spectrum-allocation/ds-begin-hz:::uint:::${value}[ds-begin-hz]
     ...    /spectrum-allocation/ds-end-hz:::uint:::${value}[ds-end-hz]

@@ -28,17 +28,27 @@ ${timeout_setting}    ${NONE}
     ...              Step 9. Set the idle timeout to 60 s, read it back and set it back
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_settings.log    scope=TEST
+
+    # Step 1. Run debug ssh show auths
     ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths
+
+    # Step 2. The answer has to report the two authentication settings
     Log    ${auths}
     ${password}=    IT COMMON - Get Cli Field    ${auths}    Password Authentication
     ${key}=    IT COMMON - Get Cli Field    ${auths}    Public Key Authentication
     ${known}=    Evaluate    $password.strip().lower() in ('yes', 'no') and $key.strip().lower() in ('yes', 'no')    modules=builtins
     Should Be True    ${known}    msg=debug ssh show auths reports the password authentication "${password}" and the public key authentication "${key}", expected yes or no
+
+    # Step 3. Run debug ssh show idle-timeout
     ${timeout}=    IT COMMON - Run Clish Command And Return    debug ssh show idle-timeout
+
+    # Step 4. The answer has to report the idle timeout
     Log    ${timeout}
     ${value}=    IT COMMON - Get Cli Field    ${timeout}    SSH Idle Timeout
     ${in_range}=    Evaluate    $value.strip().lower() == 'unset' or (1 <= float($value.strip().rstrip('s')) <= 3600)    modules=builtins
     Should Be True    ${in_range}    msg=The idle timeout is "${value}", expected unset or a number of seconds between 1 and 3600
+
+    # Step 5. Read the settings that are in place now
     ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths
     ${password_before}=    IT COMMON - Get Cli Field    ${auths}    Password Authentication
     ${key_before}=    IT COMMON - Get Cli Field    ${auths}    Public Key Authentication
@@ -49,6 +59,8 @@ ${timeout_setting}    ${NONE}
     VAR    ${key_setting}    ${key_before}    scope=SUITE
     VAR    ${timeout_setting}    ${timeout_value}    scope=SUITE
     TRY
+
+        # Step 6. Enable the password authentication and read the settings again
         ${password_on}=    IT COMMON - Run Clish Command And Return    configure ip ssh password-auth
         Log    ${password_on}
         Should Contain    ${password_on}    Password authentication: yes.
@@ -57,6 +69,8 @@ ${timeout_setting}    ${NONE}
         # The DUT refuses to disable the password authentication when no user
         # could log in with a public key any more (User Guide 14.2), so the
         # setting either changes or it stays as it was.
+
+        # Step 7. Try to disable the password authentication and read the settings again
         ${password_off}=    IT COMMON - Run Clish Command And Return    configure ip ssh password-auth no
         Log    ${password_off}
         ${auths}=    IT COMMON - Run Clish Command And Return    debug ssh show auths
@@ -67,6 +81,8 @@ ${timeout_setting}    ${NONE}
         ELSE
             Should Be Equal    ${password_after}    no
         END
+
+        # Step 8. Enable the public key authentication and try to disable it again
         ${key_on}=    IT COMMON - Run Clish Command And Return    configure ip ssh public-key-auth
         Log    ${key_on}
         Should Contain    ${key_on}    Public key authentication: yes.
@@ -82,6 +98,8 @@ ${timeout_setting}    ${NONE}
         ELSE
             Should Be Equal    ${key_after}    no
         END
+
+        # Step 9. Set the idle timeout to 60 s, read it back and set it back
         ${idle_set}=    IT COMMON - Run Clish Command And Return    configure ip ssh idle-timeout 60
         Log    ${idle_set}
         Should Contain    ${idle_set}    SSH idle timeout: 60s.

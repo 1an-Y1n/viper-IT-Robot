@@ -32,6 +32,8 @@ ${original_2}    ${EMPTY}
     ...                      written
     [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
+
+    # Step 1. GET the PA bias of the main port
     ${wildcard}=    IT COMMON - Gnmi Get And Return    /rf-components/pa-bias[port=*]
     Log    ${wildcard}
     ${before_0}=    IT COMMON - Gnmi Get And Return    /rf-components/pa-bias[port=AMP_PORT_MAIN]/current-ma
@@ -46,6 +48,8 @@ ${original_2}    ${EMPTY}
     ${original_2}=    IT COMMON - Gnmi Get Leaf Value    ${before_2}    /rf-components/south-ds-pa-bias
     Log    /rf-components/south-ds-pa-bias reads ${original_2}
     VAR    ${original_2}    ${original_2}    scope=SUITE
+
+    # Step 2. SET the three PA biases
     ${set_0}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/pa-bias[port=AMP_PORT_MAIN]/current-ma:::float:::369.0']}}    timeout=180
     Log    ${set_0}
     Should Contain    ${set_0}    UPDATE
@@ -59,6 +63,8 @@ ${original_2}    ${EMPTY}
     Should Contain    ${set_2}    UPDATE
     Should Contain    ${set_2}    rf-components/south-ds-pa-bias
     # The management path of the DUT goes down while the AMP updates the coefficients of the line equalizer, so the commands that follow have to wait for it.
+
+    # Step 3. GET them again and compare them with the values that were written
     ${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path was down for ${back_path} seconds after the SET
     ${value_0}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/pa-bias[port=AMP_PORT_MAIN]/current-ma    ${{[369.0, '369.0']}}    timeout=60
@@ -67,6 +73,8 @@ ${original_2}    ${EMPTY}
     Log    /rf-components/north-us-pa-bias reads ${value_1}
     ${value_2}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/south-ds-pa-bias    ${{[334.5, '334.5']}}    timeout=60
     Log    /rf-components/south-ds-pa-bias reads ${value_2}
+
+    # Step 4. Read the three PA biases with sc_rfboard_cli
     ${cli_0}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 1
     Log    ${cli_0}
     ${lines_0}=    Evaluate    [l for l in $cli_0.splitlines() if 'DS_HYBRID_PA_BIAS' in l]    modules=builtins
@@ -82,6 +90,8 @@ ${original_2}    ${EMPTY}
     ${number_0}=    Evaluate    float($text_0.split()[0])    modules=builtins
     ${delta_0}=    Evaluate    abs($number_0 - 369.0)    modules=builtins
     Should Be True    ${delta_0} < 0.001    msg=The config value of DS_HYBRID_PA_BIAS is ${number_0}, expected 369.0:\n${line_0}
+
+    # Step 5. Every config value has to be the value that was written for that bias
     ${cli_1}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_pa_current 3
     Log    ${cli_1}
     ${lines_1}=    Evaluate    [l for l in $cli_1.splitlines() if 'US_FINAL_PA_BIAS' in l]    modules=builtins
@@ -112,11 +122,15 @@ ${original_2}    ${EMPTY}
     ${number_2}=    Evaluate    float($text_2.split()[0])    modules=builtins
     ${delta_2}=    Evaluate    abs($number_2 - 334.5)    modules=builtins
     Should Be True    ${delta_2} < 0.001    msg=The config value of DS_DRIVER_BIAS is ${number_2}, expected 334.5:\n${line_2}
+
+    # Step 6. Read the non-volatile file of the RF board
     ${end}=    Evaluate    time.time() + 180    modules=time
     VAR    ${match}    ${FALSE}
     VAR    ${data}    ${EMPTY}
     WHILE    $end > time.time()
         ${data}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json    timeout=30
+
+        # Step 7. It has to carry the three PA bias values that were written
         ${file_0}=    Evaluate    $data.get('ds_hybrid_pa_bias_ma')    modules=builtins
         ${numbers_0}=    Evaluate    $file_0 if isinstance($file_0, list) else [$file_0]    modules=builtins
         ${ok_0}=    Evaluate    any(n is not None and abs(float(n) - 369.0) < 0.001 for n in $numbers_0)    modules=builtins

@@ -21,18 +21,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Put the value that was in place back
     [Tags]    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_target_tcp.log    scope=TEST
+
+    # Step 1. Read the current target TCP
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp
     Log    ${before}
     ${old}=    IT COMMON - Get Inline Field    ${before}    value
     Should Be True    float($old) > 0    msg=The target TCP of the north AFE is not a positive number: ${old}
+
+    # Step 2. Set it to 36 dBmV
     ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp 36
     Log    ${set}
     Should Contain    ${set}    palSetNorthAfeInputTargetTcp success
     ${echoed}=    IT COMMON - Get Inline Field    ${set}    value
     Should Be True    abs(float($echoed) - 36.0) <= 0.001    msg=The set command did not report the value that was written: ${echoed}
+
+    # Step 3. Read it back and check that the value took
     ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp
     Log    ${after}
     IT COMMON - Cli Inline Number Should Equal    ${after}    value    36
+
+    # Step 4. Put the value that was in place back
     ${back}=    IT COMMON - Run Linux Command And Return    sc_cli set_np_soc_target_tcp ${old}
     Log    ${back}
     ${restored}=    IT COMMON - Run Linux Command And Return    sc_cli get_np_soc_target_tcp

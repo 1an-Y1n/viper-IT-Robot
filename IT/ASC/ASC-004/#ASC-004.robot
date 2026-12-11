@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_free_run.log    scope=TEST
     VAR    @{fsms}    sp_ds    np_ds    clipping    np_us
+
+    # Step 1. Check that the calibration snapshot holds data
     ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
@@ -37,6 +39,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${cursor}=    IT COMMON - Read Journal Cursor
     VAR    ${external_attempted}    ${FALSE}
     TRY
+
+        # Step 2. Set FreeRun and verify the startup log, loops, and ADU
         ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
         ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
@@ -55,10 +59,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${adu}=    IT COMMON - Run Linux Command And Return    sc_cli get_adu_status
         ${adu_name}=    IT COMMON - Get Inline Field    ${adu}    name
         Should Be Equal    ${adu_name}    TRACKING
+
+        # Step 4. Wait for NP DS and check that RF attenuation changed
         Wait Until Keyword Succeeds    180s    5s    IT ASC - NP DS Should Be Idle
         ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${written_before}=    IT COMMON - Get Inline Values    ${before}    last_set
         Should Not Be Empty    ${written_before}
+
+        # Step 3. Change the north port signal via the bench API
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
         Wait Until Keyword Succeeds    ${timeout}s    2s    IT ASC - NP DS Should Be Running
@@ -67,6 +75,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${written_after}=    IT COMMON - Get Inline Values    ${after}    last_set
         Should Not Be Equal    ${written_after}    ${written_before}    msg=FreeRun did not change RF attenuation
     FINALLY
+
+        # Step 5. Restore the signal and original operation mode
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

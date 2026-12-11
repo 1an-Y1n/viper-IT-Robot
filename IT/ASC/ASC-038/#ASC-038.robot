@@ -24,6 +24,8 @@ ${set_method}    gnoi.asc_config.v1.AscConfigService/SetAscConfiguration
     [Tags]    GRPC    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-2_set.log    scope=TEST
     VAR    ${payload}    {"ascConfig": {"enable": 1, "inputInterval": 120, "outputInterval": 600, "clippingInterval": 1, "inputPowerTransientThreshold": 0.5, "deltaPilotDiffThreshold": 0.7, "maxPositiveAdjustment": 4.0, "maxNegativeAdjustment": -4.0, "firstPilotFrequency": 261000000, "secondPilotFrequency": 711000000, "thirdPilotFrequency": 903000000}}
+
+    # Step 1. Save all eleven original fields
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     IT COMMON - Grpc Should Succeed    ${response}
     ${original}=    IT COMMON - Grpc Get Field    ${response}    ascConfig
@@ -31,10 +33,16 @@ ${set_method}    gnoi.asc_config.v1.AscConfigService/SetAscConfiguration
     ${restore_payload}=    Evaluate    json.dumps({'ascConfig': $original})    modules=json
     ${expected}=    Evaluate    json.loads($payload)['ascConfig']    modules=json
     TRY
+
+        # Step 2. Set the template configuration over gRPC
         ${set}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${payload}
         IT COMMON - Grpc Should Succeed    ${set}
+
+        # Step 3. Compare every field through gRPC and sc_cli
         Wait Until Keyword Succeeds    120s    5s    IT ASC - Grpc And CLI Configuration Should Equal    ${expected}
     FINALLY
+
+        # Step 4. Restore and verify all original fields
         ${restore}=    Run Keyword And Continue On Failure    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${restore_payload}
         Run Keyword And Continue On Failure    IT COMMON - Grpc Should Succeed    ${restore}
         Run Keyword And Continue On Failure    Wait Until Keyword Succeeds    120s    5s    IT ASC - Grpc And CLI Configuration Should Equal    ${original}

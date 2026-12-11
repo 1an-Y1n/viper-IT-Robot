@@ -40,9 +40,13 @@ ${threshold_flatness_db}    3.0
     VAR    ${sc_log}    ${case_name}-1_capture_before.log    scope=TEST
     VAR    ${capture_file}    ${capture_before}
     VAR    ${stamp_file}    ${version_before}
+
+    # Step 1. Read the firmware version that is in place
     ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
     Log    The firmware in place is ${label}
+
+    # Step 2. Run the WBFFT capture of the template and write it to the file of the template
     ${stamp_local}=    Evaluate    os.path.join($local_dir, $version_before.rsplit('/', 1)[1])    modules=os
     ${stamp}=    IT COMMON - Read Local File Or Return None    ${stamp_local}
     IF    $stamp != 'NONE' and $stamp != $label
@@ -50,6 +54,8 @@ ${threshold_flatness_db}    3.0
     END
     ${capture}=    IT COMMON - Run Linux Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
     Log    ${capture}
+
+    # Step 3. Check that the file holds a spectrum and not an error
     ${listing}=    IT COMMON - Run Linux Command And Return    ls -l ${capture_file}
     IF    'No such file' in $listing
         Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}
@@ -61,6 +67,8 @@ ${threshold_flatness_db}    3.0
     IF    not $spectrum
         Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}
     END
+
+    # Step 4. Write the firmware version next to the capture
     ${written}=    IT COMMON - Run Linux Command And Return    echo ${label} > ${stamp_file}
     Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines
     ${b64}=    IT COMMON - Run Linux Command And Return    cat ${capture_file} | base64
@@ -70,19 +78,27 @@ ${threshold_flatness_db}    3.0
     Create File    ${local_capture}    ${content}
     Create File    ${local_stamp}    ${label}
     Log    The capture is pulled to ${local_capture}
+
+    # Step 5. Read the firmware version that is in place
     ${version_text}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     ${label}=    IT COMMON - Get Text After Label    ${version_text}    IMAGE_NAME
     Log    The firmware in place is ${label}
     ${stamp_local}=    Evaluate    os.path.join($local_dir, $version_before.rsplit('/', 1)[1])    modules=os
     ${stamp}=    IT COMMON - Read Local File Or Return None    ${stamp_local}
+
+    # Step 6. Check that the firmware in place is not the reference firmware any more
     IF    $stamp == 'NONE'
         Skip    The reference capture is not there yet: run this suite once before the firmware change, so that the capture of the reference firmware exists.
     END
     IF    $stamp == $label
         Skip    The firmware in place is still ${label}: the firmware upgrade is a step of the bench procedure, it has to be done between the two runs of this suite.
     END
+
+    # Step 7. Run the WBFFT capture of the template and write it to the file of the template
     ${capture}=    IT COMMON - Run Linux Command And Return    sc_cli wbfft_capture 0 1218000000 32768 1647000000 FreqDomainPower None Time 6 200 Dp0 false 0 1 1000 > ${capture_file}    timeout=300
     Log    ${capture}
+
+    # Step 8. Check that the file holds a spectrum and not an error
     ${listing}=    IT COMMON - Run Linux Command And Return    ls -l ${capture_file}
     IF    'No such file' in $listing
         Fail    The WBFFT capture did not write ${capture_file}. The answer of the capture command was: ${capture}
@@ -94,6 +110,8 @@ ${threshold_flatness_db}    3.0
     IF    not $spectrum
         Fail    The WBFFT capture did not produce a spectrum: ${capture_file} holds ${count} lines and ${size} bytes. The answer of the capture command was: ${capture}
     END
+
+    # Step 9. Write the firmware version next to the capture
     ${written}=    IT COMMON - Run Linux Command And Return    echo ${label} > ${stamp_file}
     Log    The capture of ${label} is in ${capture_file}, it holds ${count} lines
     ${b64}=    IT COMMON - Run Linux Command And Return    cat ${capture_file} | base64
@@ -103,6 +121,8 @@ ${threshold_flatness_db}    3.0
     Create File    ${local_capture}    ${content}
     Create File    ${local_stamp}    ${label}
     Log    The capture is pulled to ${local_capture}
+
+    # Step 10. Read the firmware version of both captures
     ${stamp_a_local}=    Evaluate    os.path.join($local_dir, $version_before.rsplit('/', 1)[1])    modules=os
     ${stamp_a}=    IT COMMON - Read Local File Or Return None    ${stamp_a_local}
     ${stamp_b_local}=    Evaluate    os.path.join($local_dir, $version_after.rsplit('/', 1)[1])    modules=os
@@ -110,10 +130,14 @@ ${threshold_flatness_db}    3.0
     IF    $stamp_b == 'NONE'
         Skip    The capture of the firmware in place is not there yet: run this suite once more after the firmware change.
     END
+
+    # Step 11. The two captures have to come from two different firmware versions
     ${different}=    Evaluate    $stamp_a != $stamp_b    modules=builtins
     IF    not $different
         Fail    The two captures come from the same firmware (${stamp_a}): the firmware upgrade was not done between the two runs of this suite.
     END
+
+    # Step 12. The two captures have to hold the same number of bins, so that they can be compared
     ${capture_a_local}=    Evaluate    os.path.join($local_dir, $capture_before.rsplit('/', 1)[1])    modules=os
     ${capture_b_local}=    Evaluate    os.path.join($local_dir, $capture_after.rsplit('/', 1)[1])    modules=os
     ${listing_a}=    IT COMMON - Read Local File Or Return None    ${capture_a_local}
@@ -127,6 +151,8 @@ ${threshold_flatness_db}    3.0
     ${bins_a}=    Evaluate    len($listing_a.splitlines())    modules=builtins
     ${bins_b}=    Evaluate    len($listing_b.splitlines())    modules=builtins
     Should Be Equal As Integers    ${bins_b}    ${bins_a}    msg=The two captures do not hold the same number of bins, so they cannot be compared.
+
+    # Step 13. Report the two versions, the number of bins and the deviation limits of the template
     Log    FW_A: ${stamp_a}
     Log    FW_B: ${stamp_b}
     Log    The two captures hold ${bins_a} bins each

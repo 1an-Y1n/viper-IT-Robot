@@ -29,14 +29,20 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_mgmtip_show.log    scope=TEST
     VAR    @{modes}    static    dhcp
+
+    # Step 1. Run mgmtip show
     ${out}=    IT COMMON - Run Clish Command And Return    mgmtip show
     Log    ${out}
+
+    # Step 2. The answer has to hold the mode, the address, the netmask and the gateway
     ${mode}=    IT COMMON - Get Cli Field    ${out}    Mode
     ${address}=    IT COMMON - Get Cli Field    ${out}    Address
     ${netmask}=    IT COMMON - Get Cli Field    ${out}    Netmask
     ${gateway}=    IT COMMON - Get Cli Field Or Default    ${out}    Gateway    ${EMPTY}
     Log    The management port is on ${address}/${netmask} with the gateway ${gateway} in the mode ${mode}
     IT COMMON - Value Should Be One Of    ${mode}    ${modes}
+
+    # Step 3. The address and the netmask have to be IPv4 addresses
     ${octets}=    Evaluate    $address.split('.')    modules=builtins
     ${count}=    Evaluate    len($octets)    modules=builtins
     Should Be Equal As Integers    ${count}    4    msg=The address of the management port is not an IPv4 address: ${address}
@@ -49,6 +55,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     FOR    ${octet}    IN    @{mask}
         Should Be True    $octet.isdigit() and 0 <= int($octet) <= 255    msg=The netmask of the management port is not an IPv4 netmask: ${netmask}
     END
+
+    # Step 4. Read the management IP configuration
     ${out}=    IT COMMON - Run Clish Command And Return    mgmtip show
     Log    ${out}
     ${mode}=    IT COMMON - Get Cli Field    ${out}    Mode
@@ -59,6 +67,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${with_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask + ('' if $gateway == '' else ' gateway ' + $gateway)    modules=builtins
     ${without_gw}=    Evaluate    'mgmtip static ip ' + $address + ' net-mask ' + $netmask    modules=builtins
     TRY
+
+        # Step 5. Switch the management port to DHCP and check that the mode and the address of eth0 change
         ${dhcp}=    IT COMMON - Run Clish Command And Return Buffer    mgmtip dhcp
         Log    ${dhcp}
         Should Contain    ${dhcp}    Management port switched to DHCP
@@ -69,19 +79,29 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${eth0}=    IT COMMON - Run Linux Command And Return    ip addr show eth0
         Log    ${eth0}
         Should Contain    ${eth0}    inet     msg=The DHCP client of the management port did not get an address on eth0:\n${eth0}
+
+        # Step 6. Set the static address with the gateway that is in place
         ${set}=    IT COMMON - Run Clish Command And Return Buffer    ${with_gw}
         Log    ${set}
         Should Contain    ${set}    Management port set to static ${address}/${netmask}
+
+        # Step 7. The command drops the management connection, wait for the DUT
         IT COMMON - Wait For Dut To Come Back    timeout=300    interval=5
+
+        # Step 8. Read the configuration again and check that it took
         ${after}=    IT COMMON - Run Clish Command And Return    mgmtip show
         Log    ${after}
         IT COMMON - Cli Field Should Equal    ${after}    Mode    static
         IT COMMON - Cli Field Should Equal    ${after}    Address    ${address}
         IT COMMON - Cli Field Should Equal    ${after}    Netmask    ${netmask}
         IT COMMON - Cli Field Should Equal    ${after}    Gateway    ${gateway}
+
+        # Step 9. Set the static address without the gateway
         ${nogw}=    IT COMMON - Run Clish Command And Return Buffer    ${without_gw}
         Log    ${nogw}
         Should Contain    ${nogw}    Management port set to static ${address}/${netmask} (no gateway)
+
+        # Step 10. Read the configuration again, the gateway has to be gone
         IT COMMON - Wait For Dut To Come Back    timeout=300    interval=5
         ${after2}=    IT COMMON - Run Clish Command And Return    mgmtip show
         Log    ${after2}
@@ -91,6 +111,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${left}=    IT COMMON - Get Cli Field Or Default    ${after2}    Gateway    ${EMPTY}
         Should Be Equal    ${left}    ${EMPTY}    msg=The gateway of the management port is still there:\n${after2}
     FINALLY
+
+        # Step 11. Put the gateway back
         ${back}=    IT COMMON - Run Clish Command And Return Buffer    ${with_gw}
         Log    ${back}
         IT COMMON - Wait For Dut To Come Back    timeout=300    interval=5

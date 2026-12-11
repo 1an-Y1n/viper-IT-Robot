@@ -45,10 +45,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             IT COMMON - Cli Field Should Equal    ${read}    get_${flag}    ${original}
         END
     END
+
+    # Step 1. Read the station mode
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode
     ${original}=    IT COMMON - Get Cli Field    ${before}    station mode
     Should Match Regexp    ${original}    ^(normal|with_cable_sim)$
     TRY
+
+        # Step 2. Set it to with_cable_sim and read it back
         FOR    ${mode}    IN    with_cable_sim    normal
             ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_station_mode ${mode}
             Should Be Empty    ${set}
@@ -56,6 +60,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             IT COMMON - Cli Field Should Equal    ${read}    station mode    ${mode}
         END
     FINALLY
+
+        # Step 3. Set it to normal, then restore the original mode
         ${restore}=    IT COMMON - Run Linux Command And Return    sc_cli set_station_mode ${original}
         Should Be Empty    ${restore}
         ${read}=    IT COMMON - Run Linux Command And Return    sc_cli get_station_mode

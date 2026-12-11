@@ -21,6 +21,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Restore the original guardrail and signal
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_guardrail.log    scope=TEST
+
+    # Step 1. Read the guardrail and trigger a near-clipping warning
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     ${old}=    IT COMMON - Get Cli Field    ${before}    NP Clipping Guardrail
     IT COMMON - Cli Number Should Equal    ${before}    NP Clipping Guardrail    2
@@ -33,9 +35,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT ASC EXTERNAL - Induce NP Near Clipping
         ${logs}=    IT ASC - Wait For NP Clip Log    ${cursor}    NP_DS_AFE is near clipping
         AscTransient.Validate Near Clipping Warning    ${logs}    ${old}
+
+        # Step 2. Restore the signal and wait for the warning to clear
         IT ASC EXTERNAL - Restore North Port Signal
         VAR    ${external_attempted}    ${FALSE}
         IT ASC - Wait For NP Clip Log    ${cursor}    NP_DS_AFE no longer near clipping
+
+        # Step 3. Change the guardrail and check a new warning
         VAR    ${guardrail_attempted}    ${TRUE}
         IT ASC - Set NP Clipping Guardrail    ${changed}
         ${cursor}=    IT ASC - Read Syslog Cursor
@@ -44,6 +50,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${logs}=    IT ASC - Wait For NP Clip Log    ${cursor}    NP_DS_AFE is near clipping
         AscTransient.Validate Near Clipping Warning    ${logs}    ${changed}
     FINALLY
+
+        # Step 4. Restore the original guardrail and signal
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

@@ -63,33 +63,49 @@ ${upgrade_server}    ${FW_SERVER}
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
     VAR    @{types}    UPDATE_PUSH_ONLY    UPDATE_STAGE_ONLY    UPDATE_ACTIVATE    UPDATE_DEACTIVATE    UPDATE_ROLL_BACK
     VAR    @{leaves}    file-name    mac-address    status    is-active    is-next-active
+
+    # Step 1. GET software-upgrade
     ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade
+
+    # Step 2. The answer has to hold the four fields of the upgrade
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${response}    software-upgrade
     Log    ${value}
     IT COMMON - Gnmi Leaf Should Exist    ${value}    file-name
     IT COMMON - Gnmi Leaf Should Exist    ${value}    mac-address
     IT COMMON - Gnmi Leaf Should Exist    ${value}    server-address
     IT COMMON - Gnmi Leaf Should Exist    ${value}    update-type
+
+    # Step 3. Read the MAC address of the unit and the boot id
     ${id}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification
     ${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address
     Log    The MAC address of the unit is ${mac}
     ${boot_before}=    IT COMMON - Get DUT Boot ID
+
+    # Step 4. SET the mac address, the file name, the server address and the update type in one request
     ${updates}=    Evaluate    ['/software-upgrade/mac-address:::string:::' + $mac, '/software-upgrade/file-name:::string:::' + $upgrade_image, '/software-upgrade/server-address:::string:::' + $upgrade_server, '/software-upgrade/update-type:::string:::UPDATE_NOW']    modules=builtins
     ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
     Log    ${set}
+
+    # Step 5. The answer has to report the UPDATE of the four paths
     Should Contain    ${set}    UPDATE
     Should Contain    ${set}    software-upgrade/mac-address
     Should Contain    ${set}    software-upgrade/file-name
     Should Contain    ${set}    software-upgrade/server-address
     Should Contain    ${set}    software-upgrade/update-type
+
+    # Step 6. Read the update type back
     ${after}=    IT COMMON - Gnmi Get And Return    software-upgrade
     ${value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    software-upgrade
     ${current}=    IT COMMON - Get Dict Field    ${value}    update-type
     Should Be Equal    ${current}    UPDATE_NOW
+
+    # Step 7. Wait until the unit rebooted: the boot id has to be a different one
     ${boot_after}=    IT COMMON - Wait For Dut To Have Rebooted    ${boot_before}    timeout=1200    interval=10
     Log    The DUT rebooted, the boot id went from ${boot_before} to ${boot_after}
     IT COMMON - Wait For Dut To Come Back    timeout=1800    interval=10
+
+    # Step 8. The unit has to run the version of the image and the image has to be the active one of software-upgrade-status
     ${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     Log    ${file}
     ${version}=    Evaluate    $upgrade_image.split('-')[2]    modules=builtins
@@ -100,6 +116,8 @@ ${upgrade_server}    ${FW_SERVER}
     ${active}=    IT COMMON - Gnmi Instances With    ${status}    is-active    ${True}
     ${active_names}=    Evaluate    [e.get('file-name') for e in $active]    modules=builtins
     Should Contain    ${active_names}    ${upgrade_image}    msg=The image ${upgrade_image} is not the active one after the upgrade.
+
+    # Step 9. SET the update types of the User Guide 9.18.2 that do not start the upgrade now
     ${id}=    IT COMMON - Gnmi Get And Return    amp-identification
     ${identity}=    IT COMMON - Gnmi Get Leaf Value    ${id}    amp-identification
     ${mac}=    IT COMMON - Get Dict Field    ${identity}    device-mac-address
@@ -108,10 +126,14 @@ ${upgrade_server}    ${FW_SERVER}
         ${updates}=    Evaluate    ['/software-upgrade/mac-address:::string:::' + $mac, '/software-upgrade/file-name:::string:::' + $upgrade_image, '/software-upgrade/server-address:::string:::' + $upgrade_server, '/software-upgrade/update-type:::string:::' + $type]    modules=builtins
         ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
         Log    ${set}
+
+        # Step 10. Every answer has to report the UPDATE of the four paths and the update type has to be reflected by the tree
         ${accepted}=    Evaluate    'UPDATE' in $set and 'software-upgrade/update-type' in $set and 'failed' not in $set    modules=builtins
         ${reason}=    Evaluate    '' if $accepted else ' | ' + ' '.join($set.split())[:200]    modules=builtins
         ${read}=    Run Keyword And Ignore Error    IT COMMON - Wait For Gnmi Leaf Value    software-upgrade/update-type    ${{[$type]}}    timeout=30    poll=2
         ${reflected}=    Evaluate    $read[0] == 'PASS'    modules=builtins
+
+        # Step 11. Wait until the upgrade activity of a type is over before the next one is sent: a SET while a download is running is refused with LoadMgrInitiateSSD Failed
         ${settled}=    Run Keyword And Ignore Error    IT COMMON - Wait For Software Upgrade To Settle    timeout=1800    interval=10
         ${settled_ok}=    Evaluate    $settled[0] == 'PASS'    modules=builtins
         Log    ${type}: accepted=${accepted}, reflected=${reflected}, settled=${settled_ok} | ${read[1]}
@@ -120,12 +142,18 @@ ${upgrade_server}    ${FW_SERVER}
         END
     END
     Should Be Empty    ${refused}    msg=These update types were not accepted and reflected: ${refused}
+
+    # Step 12. The unit still has to run the image of the campaign
     ${file}=    IT COMMON - Run Linux Command And Return    cat /sc_versions.txt
     Log    ${file}
     ${version}=    Evaluate    $upgrade_image.split('-')[2]    modules=builtins
     Should Contain    ${file}    SW_VERSION=${version}    msg=The DUT does not run ${upgrade_image} any more after the update types.
+
+    # Step 13. GET software-upgrade-status[file-name=*]
     ${response}=    IT COMMON - Gnmi Get And Return    software-upgrade-status[file-name=*]
     Log    ${response}
+
+    # Step 14. Every entry has to hold the five leaves of the User Guide 9.18.3
     ${entries}=    IT COMMON - Gnmi Get All Values    ${response}
     Log    ${entries}
     Should Be True    ${entries}    msg=The unit has no upgrade in its history, so there is no status to read.

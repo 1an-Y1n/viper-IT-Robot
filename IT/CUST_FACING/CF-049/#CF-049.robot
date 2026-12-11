@@ -26,14 +26,20 @@ ${original_0}    ${EMPTY}
     ...              Step 5. It has to be the downstream path that was set
     [Tags]    GNMI    WRITE    CLI
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
+
+    # Step 1. GET the switch path that is in place now
     ${before}=    IT COMMON - Gnmi Get And Return    /rf-components/north-port-switch-path
     ${original_0}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /rf-components/north-port-switch-path
     Log    The switch path is ${original_0}
     VAR    ${original_0}    ${original_0}    scope=SUITE
+
+    # Step 2. SET it to the upstream and then to the downstream path
     ${set_up}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/north-port-switch-path:::string:::NP_SWITCH_UPSTREAM']}}
     Log    ${set_up}
     Should Contain    ${set_up}    UPDATE
     Should Contain    ${set_up}    rf-components/north-port-switch-path
+
+    # Step 3. GET it again and compare it with the value that was written
     ${value_up}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/north-port-switch-path    ${{['NP_SWITCH_UPSTREAM']}}    timeout=60
     Log    The switch path reads ${value_up}
     ${set_down}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/north-port-switch-path:::string:::NP_SWITCH_DOWNSTREAM']}}
@@ -42,6 +48,9 @@ ${original_0}    ${EMPTY}
     Should Contain    ${set_down}    rf-components/north-port-switch-path
     ${value_down}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/north-port-switch-path    ${{['NP_SWITCH_DOWNSTREAM']}}    timeout=60
     Log    The switch path reads ${value_down}
+
+    # Step 4. Read the monitor input with sc_rfboard_cli
+    # Step 5. It has to be the downstream path that was set
     IT COMMON - Dut Command Should Contain    sc_rfboard_cli get_np_monitor_input    downstream
 *** Keywords ***
 Suite Initialization

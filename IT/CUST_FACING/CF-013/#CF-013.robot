@@ -27,6 +27,8 @@ ${exclusions}    ${NONE}
     ...              Step 10. Leave the view
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_add.log    scope=TEST
+
+    # Step 1. Enter the spectrum view and read the frequency exclusions
     ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
     ${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     Log    ${before}
@@ -42,16 +44,22 @@ ${exclusions}    ${NONE}
     END
     ${snapshot}=    Evaluate    json.dumps($orig_exclusions)    modules=json
     Set Suite Variable    ${exclusions}    ${snapshot}
+
+    # Step 2. Remove the exclusions the DUT holds, the index of an exclusion does not move
     FOR    ${index}    IN RANGE    ${count}
         ${removed}=    IT COMMON - Run Clish View Command And Return    spectrum    remove freq-exclusion ${index}
         Should Contain    ${removed}    successfully deleted frequency exclusion
     END
     ${empty}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     IT COMMON - Clish Number Should Equal    ${empty}    Total frequency exclusions    0
+
+    # Step 3. Add the frequency exclusion of the template and commit it
     ${added}=    IT COMMON - Run Clish View Command And Return    spectrum    add freq-exclusion 150000000 200000000 PASS_OTHER INTERFERENCE
     Should Contain    ${added}    successfully added frequency exclusion
     ${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
     Should Contain    ${commit}    applied local configuration
+
+    # Step 4. Check the exclusion in the clish, in the HAL and in ampapp_data.json
     ${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     Log    ${after}
     IT COMMON - Clish Number Should Equal    ${after}    Total frequency exclusions    1
@@ -93,17 +101,25 @@ ${exclusions}    ${NONE}
     Should Be Equal    ${store_ds_type}    PassOtherDownstream
     ${store_us_type}=    IT COMMON - Get Dict Field    ${store_exclusion}    upstream_exclusion_type
     Should Be Equal    ${store_us_type}    UpstreamInterference
+
+    # Step 5. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    spectrum
+
+    # Step 6. Enter the spectrum view and check that the exclusion of the template is there
     ${enter}=    IT COMMON - Clish Enter View    configure spectrum    spectrum
     ${before}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
     Log    ${before}
     IT COMMON - Clish Number Should Equal    ${before}    Total frequency exclusions    1
     IT COMMON - Clish Number Should Equal    ${before}    Freq-Exclusion:0 start-hz    150000000
+
+    # Step 7. Remove the frequency exclusion with remove freq-exclusion 0 and commit the removal
     TRY
         ${removed}=    IT COMMON - Run Clish View Command And Return    spectrum    remove freq-exclusion 0
         Should Contain    ${removed}    successfully deleted frequency exclusion
         ${commit}=    IT COMMON - Run Clish View Command And Return    spectrum    commit    timeout=120
         Should Contain    ${commit}    applied local configuration
+
+        # Step 8. Check that the exclusion is gone in the clish, in the HAL and in ampapp_data.json
         ${after}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
         Log    ${after}
         IT COMMON - Clish Number Should Equal    ${after}    Total frequency exclusions    0
@@ -122,6 +138,8 @@ ${exclusions}    ${NONE}
         ${store_exclusions_length}=    Get Length    ${store_exclusions}
         Should Be Equal As Integers    ${store_exclusions_length}    0
     FINALLY
+
+        # Step 9. Put the frequency exclusions the DUT held back
         IF    $exclusions is not None
             ${orig_exclusions}=    Evaluate    json.loads($exclusions)    modules=json
             ${current}=    IT COMMON - Run Clish View Command And Return    spectrum    show configuration
@@ -137,6 +155,8 @@ ${exclusions}    ${NONE}
             Should Contain    ${restore_commit}    applied local configuration
         END
     END
+
+    # Step 10. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    spectrum
 *** Keywords ***
 Suite Initialization

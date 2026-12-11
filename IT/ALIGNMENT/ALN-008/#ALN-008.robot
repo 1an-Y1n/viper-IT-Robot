@@ -63,9 +63,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              the flag that says whether a calibration is running.
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-auto.log    scope=TEST
+
+    # Step 1. Enter the calibration view
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+
+    # Step 2. Start the calibration in auto mode
     ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
     Log    ${start}
+
+    # Step 3. Check that the four stages ran, in order, and that the calibration finished with SUCCESS
     Should Contain    ${start}    Progress: STAGE_DS1
     Should Contain    ${start}    Progress: STAGE_DS2
     Should Contain    ${start}    Progress: STAGE_DS3
@@ -73,10 +79,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${order}=    IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1
     Log    The stages ran at ${order}
     IT COMMON - Check Calibration Result    ${start}    0
+
+    # Step 4. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    calibration
+
+    # Step 5. Enter the calibration view
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+
+    # Step 6. Start the calibration in semi-auto mode from ds1
     ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration semi-auto ds1    timeout=600
     Log    ${start}
+
+    # Step 7. Check that it ran through the remaining stages on its own and finished with SUCCESS
     Should Contain    ${start}    Progress: STAGE_DS1
     Should Contain    ${start}    Progress: STAGE_DS2
     Should Contain    ${start}    Progress: STAGE_DS3
@@ -84,10 +98,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${order}=    IT COMMON - Progress Line Order    ${start}    DS1    DS2    DS3    US1
     Log    The stages ran at ${order}
     IT COMMON - Check Calibration Result    ${start}    0
+
+    # Step 8. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    calibration
+
+    # Step 9. Enter the calibration view
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+
+    # Step 10. Start the calibration in manual mode from ds1, from ds2, from ds3 and from us1, one after the other
     ${ds1}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration manual ds1    timeout=600
     Log    ${ds1}
+
+    # Step 11. Check that every one of them ran only its own stage and finished with SUCCESS
     Should Contain    ${ds1}    Progress: STAGE_DS1
     Should Not Contain    ${ds1}    Progress: STAGE_DS2
     Should Not Contain    ${ds1}    Progress: STAGE_DS3
@@ -114,11 +136,21 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Not Contain    ${us1}    Progress: STAGE_DS2
     Should Not Contain    ${us1}    Progress: STAGE_DS3
     IT COMMON - Check Calibration Result    ${us1}    0
+
+    # Step 12. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    calibration
+
+    # Step 13. Enter the calibration view
     ${enter}=    IT COMMON - Clish Enter View    configure calibration    calibration
+
+    # Step 14. Show the calibration status
     ${status}=    IT COMMON - Run Clish View Command And Return    calibration    show calibration-status
+
+    # Step 16. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    calibration
     Log    ${status}
+
+    # Step 15. Check that the four stages are ALIGNED and that no calibration is running
     Should Contain    ${status}    Stage: STAGE_DS1, Status: ALIGNED
     Should Contain    ${status}    Stage: STAGE_DS2, Status: ALIGNED
     Should Contain    ${status}    Stage: STAGE_DS3, Status: ALIGNED

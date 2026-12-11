@@ -31,6 +31,8 @@ ${CF022_CALIB_FLAG}    ${NONE}
     VAR    ${sc_log}    ${case_name}-1_enable.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
     VAR    &{mode_numbers}    Disable=0    FreeRun=1    Monitor=2
+
+    # Step 1. Read the log level of the AGC and the AGC configuration
     ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
     ${level_line}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
     ${level}=    Evaluate    $level_line.split()[0]    modules=builtins
@@ -41,6 +43,8 @@ ${CF022_CALIB_FLAG}    ${NONE}
     Should Contain    ${agc}    Legacy enable
     Should Contain    ${agc}    Fdx enable
     Should Contain    ${agc}    NP input adjust count
+
+    # Step 2. Read the ASC configuration and the calibration required flag
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     Should Be True    $mode in ('Disable', 'FreeRun', 'Monitor')    msg=The operation mode of the ASC is ${mode}
@@ -52,22 +56,32 @@ ${CF022_CALIB_FLAG}    ${NONE}
     Set Suite Variable    ${CF022_CALIB_FLAG}    ${required}
     ${cursor}=    IT COMMON - Read Journal Cursor
     TRY
+
+        # Step 3. Set the log level of the AGC to debug
         IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l 7
         ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
         ${debug}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
         Should Start With    ${debug}    DEBUG
+
+        # Step 4. Set the operation mode to FreeRun and read the configuration back
         IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 1
         ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
+
+        # Step 5. Clear the calibration required flag, the ASC only runs without it
         IF    $required == 'true'
             IT COMMON - Run Linux Command And Return    sc_cli set_calib_req_config_flag false
             ${cleared}=    IT COMMON - Run Linux Command And Return    sc_cli get_calib_req_config_flag
             IT COMMON - Cli Field Should Equal    ${cleared}    flag    false
         END
+
+        # Step 6. The four state machines of the ASC have to report that they are enabled
         IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status np_ds    enabled    true    timeout=180    interval=5
         IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status sp_ds    enabled    true    timeout=180    interval=5
         IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status np_us    enabled    true    timeout=180    interval=5
         IT COMMON - Wait For Dut Cli Field    sc_cli get_asc_fsm_status clipping    enabled    true    timeout=180    interval=5
+
+        # Step 7. The log of the AGC has to show that its loop runs
         ${journal_cmd}=    Set Variable    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    NP DS loop timer armed    timeout=300    interval=5
         Log    ${journal}
@@ -89,13 +103,19 @@ ${CF022_CALIB_FLAG}    ${NONE}
         ${level_number}=    Get From Dictionary    ${levels}    ${level}
     END
     TRY
+
+        # Step 8. Set the operation mode to Disable and read the configuration back
         IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 0
         ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
         IT COMMON - Cli Field Should Equal    ${config}    operationMode    Disable
+
+        # Step 9. Try to start the AGC control, it has to be refused
         ${start}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_control start
         Log    ${start}
         Should Contain    ${start}    set_agc_control failed
     FINALLY
+
+        # Step 10. Put the log level and the operation mode that were in place back
         Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode ${mode_number}
         Run Keyword And Continue On Failure    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l ${level_number}
         ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli

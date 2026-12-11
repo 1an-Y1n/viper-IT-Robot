@@ -29,18 +29,34 @@ ${sanity_checks}    15
     ...              Step 8. Check the summary of the script: every check has to have passed
     [Tags]    CLI    WRITE    FILE
     VAR    ${sc_log}    ${case_name}-0_factory_reset.log    scope=TEST
+
+    # Step 1. Read the boot id of the DUT
     ${before}=    IT COMMON - Get DUT Boot ID
+
+    # Step 2. Restore the factory configuration; the DUT reboots itself
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
+
+    # Step 3. Wait until the DUT really rebooted, the boot id has to be different
     ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10
+
+    # Step 4. Wait until the DUT answers again The sanity check reads the state of the DUT, so it has to start from the factory state: the residue of an earlier item (a failed calibration, a test lineup) makes its checks fail
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
+
+    # Step 5. Wait until no alignment is running, the script reads the alignment status
     ${idle}=    IT COMMON - Wait For No Gnmi Instance With    amp-alignment[alignment-type=*]    alignment-status    ALIGN_STATUS_IN_PROGRESS    timeout=300
+
+    # Step 6. Write the corrected scripts to /data/Sanity_test, every one of them has to be there byte for byte
     ${dir}=    IT COMMON - Run Linux Command And Return    mkdir -p ${sanity_dir} && echo ${sanity_dir} is ready    timeout=30
     Should Contain    ${dir}    is ready    msg=The directory ${sanity_dir} could not be created on the DUT, the answer of the DUT is in the log above
     FOR    ${name}    IN    @{sanity_fix_scripts}
         ${written}=    IT COMMON - Write Sanity Fix Script On Dut    ${name}    ${sanity_dir}
         Log    ${written}
     END
+
+    # Step 7. Run ./amp-gnmi-check_fix.sh from /data/Sanity_test
     ${out}=    IT COMMON - Run Linux Command And Return    cd ${sanity_dir} && ./${sanity_entry}    timeout=600
+
+    # Step 8. Check the summary of the script: every check has to have passed
     Log    ${out}
     ${summary}=    Evaluate    next((line for line in $out.splitlines() if line.startswith('Total:')), '')    modules=builtins
     Should Not Be Empty    ${summary}    msg=The sanity check of the DUT did not print its summary line

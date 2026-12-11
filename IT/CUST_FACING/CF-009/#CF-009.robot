@@ -23,9 +23,13 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 6. Leave the views
     [Tags]    CLI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_ds_profile.log    scope=TEST
+
+    # Step 1. Enter the ds-profile views of the two ports and read both profiles
     ${north_enter}=    IT COMMON - Clish Enter View    configure ds-profile north    ds-profile-north
     ${north_before}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    show configuration
     Log    ${north_before}
+
+    # Step 2. Bring the north port to the values of the sheet (the AMP compares the two profiles when the south one is written)
     ${mirror_set_start_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    start-freq 109000001
     Should Contain    ${mirror_set_start_freq}    109000001
     ${mirror_set_end_freq}=    IT COMMON - Run Clish View Command And Return    ds-profile-north    end-freq 1217000001
@@ -44,6 +48,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${south_enter}=    IT COMMON - Clish Enter View    configure ds-profile south    ds-profile-south
     ${south_before}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    show configuration
     Log    ${south_before}
+
+    # Step 3. Set the name, the start and end frequency and power and the step-down entry of the south port
     ${south_set_name}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    name profile-southtest
     Should Contain    ${south_set_name}    is set from
     Should Contain    ${south_set_name}    profile-southtest
@@ -59,6 +65,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Contain    ${south_set_step_freq}    1001000001
     ${south_set_step_size}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    step-down 0 size-db 3.0
     Should Contain    ${south_set_step_size}    3.00
+
+    # Step 4. Commit the profile of the south port and read it back
     ${south_commit}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    commit
     Should Contain    ${south_commit}    applied local configuration
     ${south_after}=    IT COMMON - Run Clish View Command And Return    ds-profile-south    show configuration
@@ -71,6 +79,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IT COMMON - Clish Number Should Equal    ${south_after}    step-index:0 size-db    3.0
     ${south_name}=    IT COMMON - Get Clish Field    ${south_after}    name
     Should Be Equal    ${south_name}    profile-southtest
+
+    # Step 5. Check the profile of the south port in the HAL and in ampapp_data.json
     ${south_hal}=    IT COMMON - Run Linux Command And Return    cliwrapper_client -s /tmp/brcmhal.sock -c south    timeout=60
     Log    ${south_hal}
     ${south_begin}=    Evaluate    $south_hal.index('{')    modules=builtins
@@ -127,6 +137,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${south_store_oob}=    IT COMMON - Get Dict Field    ${south_psd}    oob_descriptors
     ${south_store_oob_length}=    Get Length    ${south_store_oob}
     Should Be Equal As Integers    ${south_store_oob_length}    0
+
+    # Step 6. Leave the views
     ${south_exit}=    IT COMMON - Clish Exit View    ds-profile-south
 *** Keywords ***
 Suite Initialization

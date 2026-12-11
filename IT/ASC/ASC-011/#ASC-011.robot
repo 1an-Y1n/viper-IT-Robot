@@ -21,15 +21,23 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Run show again, the snapshot has to be cleared
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_reset.log    scope=TEST
+
+    # Step 1. Change the ASC configuration and the AGC configuration
     ${set_asc}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config inputInterval 300
     ${set_agc}=    IT COMMON - Run Linux Command And Return    sc_cli set_agc_config 1 0.5
+
+    # Step 2. Run sc_cli reset_agc
     ${reset}=    IT COMMON - Run Linux Command And Return    sc_cli reset_agc
     Log    ${reset}
     Should Contain    ${reset}    calibration snapshot cleared
+
+    # Step 3. Read both configurations back, they have to be the defaults
     ${asc}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     Log    ${asc}
     ${agc}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
     Log    ${agc}
+
+    # Step 4. Run show again, the snapshot has to be cleared
     ${show}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     Log    ${show}
 *** Keywords ***

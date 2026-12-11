@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    GNMI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_transient.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Set ASC logging to DEBUG and verify FreeRun and TRACKING
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
@@ -45,13 +47,21 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${telemetry}=    IT COMMON - Gnmi Get And Return    asc-telemetry/np-ds-cable-loss-compensation-telemetry/telemetry[timestamp=*]
         ${previous}=    AscTransient.Np Ds Cable Loss Timestamps    ${telemetry}
         ${cursor}=    IT COMMON - Read Journal Cursor
+
+        # Step 2. Add 3 dB north port attenuation through the bench API
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
+
+        # Step 3. Check the transient round stages, adjustment steps and convergence
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${journal}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    End of Transient Event    timeout=${timeout}    interval=5
         AscTransient.Validate Np Ds Transient Round    ${journal}
+
+        # Step 4. Check the corresponding NP DS cable-loss telemetry
         Wait Until Keyword Succeeds    60s    5s    IT ASC - NP DS Cable Loss Telemetry Should Be New    ${previous}
     FINALLY
+
+        # Step 5. Restore the signal, operation mode and log level
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

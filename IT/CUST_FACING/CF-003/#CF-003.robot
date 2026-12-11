@@ -25,13 +25,21 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 7. Both of them have to carry the same version
     [Tags]    FILE
     VAR    ${sc_log}    ${case_name}-1_rfboard_version.log    scope=TEST
+
+    # Step 1. Read /mnt/sc_nonvol/rfboard_data.json
     ${current}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json
+
+    # Step 2. Read /mnt/sc_nonvol/rfboard_data.json.default
     ${default}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/rfboard_data.json.default
+
+    # Step 3. Read the RFB_DFT section of /card0/amp/sc_amp_cfg.json
     ${cfg}=    IT COMMON - Wait For Dut Json File    /card0/amp/sc_amp_cfg.json
     ${sections}=    Evaluate    sorted($cfg)    modules=builtins
     Log    The sections of /card0/amp/sc_amp_cfg.json are ${sections}
     ${reference}=    Evaluate    $cfg.get('RFB_DFT')    modules=builtins
     Should Be True    $reference is not None    msg=The file /card0/amp/sc_amp_cfg.json of the DUT has no RFB_DFT section, its sections are in the log above
+
+    # Step 4. The three of them have to carry the same version
     ${current_version}=    Evaluate    $current['header']['version'] if 'version' in $current.get('header', {}) else $current.get('version')    modules=builtins
     Should Be True    $current_version is not None    msg=/mnt/sc_nonvol/rfboard_data.json carries no version
     ${default_version}=    Evaluate    $default['header']['version'] if 'version' in $default.get('header', {}) else $default.get('version')    modules=builtins
@@ -41,8 +49,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Log    The versions are ${current_version} (rfboard_data.json), ${default_version} (rfboard_data.json.default) and ${reference_version} (RFB_DFT)
     Should Be Equal As Integers    ${current_version}    ${reference_version}    msg=The configuration of the RF board was not migrated to the version of the default
     Should Be Equal As Integers    ${default_version}    ${reference_version}    msg=The default of the configuration of the RF board does not carry the version of the firmware
+
+    # Step 5. Read /mnt/sc_nonvol/ampapp_data.json
     ${current}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/ampapp_data.json
+
+    # Step 6. Read /card0/amp/ampapp_data.json.default
     ${default}=    IT COMMON - Wait For Dut Json File    /card0/amp/ampapp_data.json.default
+
+    # Step 7. Both of them have to carry the same version
     ${current_version}=    Evaluate    $current['header']['version'] if 'version' in $current.get('header', {}) else $current.get('version')    modules=builtins
     Should Be True    $current_version is not None    msg=/mnt/sc_nonvol/ampapp_data.json carries no version
     ${default_version}=    Evaluate    $default['header']['version'] if 'version' in $default.get('header', {}) else $default.get('version')    modules=builtins

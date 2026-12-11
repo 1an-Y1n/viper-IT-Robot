@@ -20,6 +20,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Wait for PAB completion and ASC recovery
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_pab_gate.log    scope=TEST
+
+    # Step 1. Verify FreeRun and a completed PAB
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${pab}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
@@ -30,6 +32,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     IT ASC - All FSMs Should Have State    true
     VAR    ${pab_attempted}    ${FALSE}
     TRY
+
+        # Step 2. Start a new PAB and check the ASC loops are gated
         VAR    ${pab_attempted}    ${TRUE}
         ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop
         Should Contain    ${stop}    Success
@@ -41,6 +45,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Wait Until Keyword Succeeds    30s    1s    IT ASC - All FSMs Should Have State    false
         ${pending}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
         IT COMMON - Cli Field Should Equal    ${pending}    Completed    No
+
+        # Step 3. Wait for PAB completion and ASC recovery
         VAR    @{pab_fields}    Running Mode=FREERUN    Completed=Yes    Current Stage=IDLE
         IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${pab_fields}    timeout=600    interval=5
         Wait Until Keyword Succeeds    180s    5s    IT ASC - All FSMs Should Have State    true

@@ -24,12 +24,18 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_root.log    scope=TEST
     VAR    @{allowed_statuses}    ALIGN_STATUS_UNALIGNED    ALIGN_STATUS_IN_PROGRESS    ALIGN_STATUS_ALIGNED    ALIGN_STATUS_FAILURE
+
+    # Step 1. GET amp-alignment[alignment-type=*]
     ${response}=    IT COMMON - Gnmi Get And Return    amp-alignment[alignment-type=*]
+
+    # Step 2. Check that the answer holds the five alignment types
     ${values}=    IT COMMON - Gnmi Get All Values    ${response}
     Log    ${values}
     ${types}=    Evaluate    [v.get('alignment-type') for v in $values]    modules=builtins
     Log    ${types}
     Lists Should Be Equal    ${types}    ${alignment_types}    ignore_order=${True}
+
+    # Step 3. GET the stage container, the alignment status and the alignment status update time of every alignment type
     FOR    ${type}    IN    @{alignment_types}
         ${container_path}=    Catenate    SEPARATOR=    amp-alignment[alignment-type=${type}]
         ${status_path}=    Catenate    SEPARATOR=    ${container_path}/alignment-status
@@ -39,10 +45,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Gnmi Leaf Should Exist    ${container}    alignment-status
         IT COMMON - Gnmi Leaf Should Exist    ${container}    alignment-status-update-time
         Should Be Equal    ${container}[alignment-type]    ${type}
+
+        # Step 4. Check that the status is one of the four known states
         ${status_response}=    IT COMMON - Gnmi Get And Return    ${status_path}
         ${status}=    IT COMMON - Gnmi Get Leaf Value    ${status_response}    ${status_path}
         IT COMMON - Value Should Be One Of    ${status}    ${allowed_statuses}
         Should Be Equal    ${status}    ${container}[alignment-status]
+
+        # Step 5. Check that the update time is a timestamp, it is empty
         ${time_response}=    IT COMMON - Gnmi Get And Return    ${time_path}
         ${time}=    IT COMMON - Gnmi Get Leaf Value    ${time_response}    ${time_path}
         ${is_stamp}=    Evaluate    isinstance($time, str)    modules=builtins

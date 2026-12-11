@@ -34,21 +34,29 @@ ${original_0}    ${EMPTY}
     ...              the DUT before the file is read.
     [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
+
+    # Step 1. GET the legacy upstream input attenuation
     ${wildcard}=    IT COMMON - Gnmi Get And Return    /rf-components/legacy-us-input-atten[port=*]
     Log    ${wildcard}
     ${before_0}=    IT COMMON - Gnmi Get And Return    /rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db
     ${original_0}=    IT COMMON - Gnmi Get Leaf Value    ${before_0}    /rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db
     Log    /rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db reads ${original_0}
     VAR    ${original_0}    ${original_0}    scope=SUITE
+
+    # Step 2. SET the attenuation before the LNA
     ${set_0}=    IT COMMON - Gnmi Set And Return    ${{['/rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db:::float:::17.5']}}    timeout=180
     Log    ${set_0}
     Should Contain    ${set_0}    UPDATE
     Should Contain    ${set_0}    rf-components/legacy-us-input-atten
     # The management path of the DUT goes down while the AMP updates the coefficients of the line equalizer, so the commands that follow have to wait for it.
+
+    # Step 3. GET it again and compare it with the value that was written
     ${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path was down for ${back_path} seconds after the SET
     ${value_0}=    IT COMMON - Wait For Gnmi Leaf Value    /rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db    ${{[17.5, '17.5']}}    timeout=60
     Log    /rf-components/legacy-us-input-atten[port=AMP_PORT_MAIN][index=0]/attenuation-db reads ${value_0}
+
+    # Step 4. Read the attenuation with sc_rfboard_cli
     ${cli_0}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 6
     Log    ${cli_0}
     ${lines_0}=    Evaluate    [l for l in $cli_0.splitlines() if 'US_LEGACY_ATT_BEFORE_LNA' in l]    modules=builtins
@@ -61,13 +69,19 @@ ${original_0}    ${EMPTY}
     ${has_value_0}=    Evaluate    $value_count_0 > 0    modules=builtins
     Should Be True    ${has_value_0}    msg=The line of US_LEGACY_ATT_BEFORE_LNA does not hold a config value:\n${line_0}
     ${text_0}=    Get From List    ${values_0}    0
+
+    # Step 5. The config value of the attenuation before the LNA has to be 17.5
     ${number_0}=    Evaluate    float($text_0.split()[0])    modules=builtins
     ${delta_0}=    Evaluate    abs($number_0 - 17.5)    modules=builtins
     Should Be True    ${delta_0} < 0.001    msg=The config value of US_LEGACY_ATT_BEFORE_LNA is ${number_0}, expected 17.5:\n${line_0}
+
+    # Step 6. Read the non-volatile file of the RF board
     ${boot_before}=    IT COMMON - Get DUT Boot ID
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    reset    timeout=30
     ${boot_after}=    IT COMMON - Wait For Dut To Have Rebooted    ${boot_before}    timeout=1200    interval=10
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
+
+    # Step 7. It has to carry the attenuation value that was written The file is written slowly by mechanism, so the case reboots the DUT before the file is read.
     ${end}=    Evaluate    time.time() + 600    modules=time
     VAR    ${match}    ${FALSE}
     VAR    ${data}    ${EMPTY}

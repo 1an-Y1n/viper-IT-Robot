@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_out_of_range.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Save the original operation mode and log level
     ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
@@ -34,6 +36,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${level_number}=    Get From Dictionary    ${levels}    ${level}
     VAR    ${external_attempted}    ${FALSE}
     TRY
+
+        # Step 2. Lower the north port input relative to calibration
         ${debug}=    IT COMMON - Run Linux Command And Return    sc_log_cli -z 20 -l 7
         ${logger}=    IT COMMON - Run Linux Command And Return    sc_log_cli
         ${debug_level}=    IT COMMON - Get Text After Label    ${logger}    Z_ScAgc
@@ -48,6 +52,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -6
+
+        # Step 3. Check out-of-range adjustment and ON_HOLD
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         ${start}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Start 1st OutRange handler process    timeout=600    interval=10
         ${boundary}=    IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    SOC Input is adjusted to near AGC boundary    timeout=600    interval=10
@@ -56,10 +62,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${after_tilt}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_var_tilt 0
         AscTransient.Validate Np Ds Rf Changed    ${before_att}    ${before_tilt}    ${after_att}    ${after_tilt}
         ${hold}=    IT COMMON - Wait For Dut Command Contains    sc_cli get_adu_status    name=ON_HOLD    timeout=120    interval=5
+
+        # Step 4. Restore the input and check that TRACKING resumes
         IT ASC EXTERNAL - Restore North Port Signal
         VAR    ${external_attempted}    ${FALSE}
         ${tracking}=    IT COMMON - Wait For Dut Command Contains    sc_cli get_adu_status    name=TRACKING    timeout=600    interval=10
     FINALLY
+
+        # Step 5. Restore the operation mode and log level
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

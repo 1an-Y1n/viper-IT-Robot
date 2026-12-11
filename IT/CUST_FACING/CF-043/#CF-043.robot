@@ -21,16 +21,24 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. The volatile value has to be the one of the RF board CLI
     [Tags]    GNMI    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
+
+    # Step 1. GET the non-volatile attenuation
     ${nv}=    IT COMMON - Gnmi Get And Return    /rf-components/ds-output-port-atten[port=AMP_PORT_MAIN]/attenuation-db
     ${nv_value}=    IT COMMON - Gnmi Get Leaf Value    ${nv}    /rf-components/ds-output-port-atten[port=AMP_PORT_MAIN]/attenuation-db
     Log    The non-volatile attenuation is ${nv_value}
+
+    # Step 2. GET the volatile attenuation
     ${vol}=    IT COMMON - Gnmi Get And Return    /rf-components/ds-output-port-atten-volatile[port=AMP_PORT_MAIN]/attenuation-db
     ${vol_value}=    IT COMMON - Gnmi Get Leaf Value    ${vol}    /rf-components/ds-output-port-atten-volatile[port=AMP_PORT_MAIN]/attenuation-db
     Log    The volatile attenuation is ${vol_value}
+
+    # Step 3. The non-volatile value has to be the one of the rfboard_data.json
     ${saved}=    IT COMMON - Run Linux Command And Return    jq -Mr .sp_ds_att_attenuation_db /mnt/sc_nonvol/rfboard_data.json
     Log    The rfboard_data.json holds ${saved}
     ${difference}=    Evaluate    abs(float($nv_value) - float($saved))    modules=builtins
     Should Be True    ${difference} < 0.01    msg=The non-volatile attenuation is ${nv_value}, the rfboard_data.json holds ${saved}
+
+    # Step 4. The volatile value has to be the one of the RF board CLI
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 2
     Log    ${cli}
     ${sp_lines}=    Evaluate    [line for line in $cli.splitlines() if 'SP_DS_ATT' in line]    modules=builtins

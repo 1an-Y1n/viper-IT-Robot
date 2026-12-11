@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_np_us.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Verify eCM is online and enable Legacy and eCM tracking
     ${snapshot}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${snapshot}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=Calibration snapshot is missing
@@ -56,8 +58,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         Should Contain    ${set_track}    set_agc_config...success
         ${fields}=    Create List    Legacy enable=true    Track eCM power enable=true
         IT COMMON - Wait For Dut Cli Fields    sc_cli get_agc_config    ${fields}    timeout=120    interval=5
+
+        # Step 2. Change eCM TX power through the bench API
         VAR    ${ecm_attempted}    ${TRUE}
         IT ASC EXTERNAL - Deviate ECM TX Power
+
+        # Step 3. Trigger an NP DS round and check the following NP US adjustment
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
@@ -65,6 +71,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    End of Transient Event    timeout=${timeout}    interval=5
         Wait Until Keyword Succeeds    ${timeout}s    5s    IT ASC - NP US ECM Round Should Be Valid    ${journal_cmd}
     FINALLY
+
+        # Step 4. Restore the bench state, AGC flags, mode and log level
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

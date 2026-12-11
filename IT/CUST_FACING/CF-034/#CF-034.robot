@@ -20,10 +20,14 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_walk.log    scope=TEST
     VAR    @{containers}    adu-status    amp-alignment    amp-generation    amp-identification    configuration-status    ds-profile    north-port    north-port-status    software-upgrade    south-port-status    spectrum-allocation    system-status    us-profile
+
+    # Step 1. GET the whole tree
     ${raw}=    IT COMMON - Gnmi Get Raw    ${EMPTY}    timeout=120
     ${length}=    Get Length    ${raw}
     Log    The whole data tree is ${length} characters long
     @{missing}=    Create List
+
+    # Step 2. The answer has to hold every container of the tree
     FOR    ${name}    IN    @{containers}
         IF    $name not in $raw
             Append To List    ${missing}    ${name}

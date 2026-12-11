@@ -19,6 +19,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Remaining: implement gNMI, new-entry and threshold checks after clarification
     [Tags]    FILE    GNMI    MANUAL_BENCH    robot:skip
     VAR    ${sc_log}    ${case_name}-1_telemetry.log    scope=TEST
+
+    # Step 1. Check that /mnt/sc_nonvol/agc_telemetry_data.json exists and parses Remaining: implement gNMI, new-entry and threshold checks after clarification
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/agc_telemetry_data.json    timeout=60
     Should Not Be Equal    ${size}    0
     ${parsed}=    IT COMMON - Wait For Dut Json File    /mnt/sc_nonvol/agc_telemetry_data.json

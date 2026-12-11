@@ -21,6 +21,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Restore the original values and verify them
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_persist.log    scope=TEST
+
+    # Step 1. Save and set the ASC and AGC configuration values from the template
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${old_mode}=    IT COMMON - Get Cli Field    ${before}    operationMode
     ${old}=    IT COMMON - Get Cli Field    ${before}    inputInterval
@@ -30,7 +32,11 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${old_eq}=    IT COMMON - Get Cli Field    ${agc_before}    pathloss change EQ Threshold
     ${old_notify}=    IT COMMON - Get Cli Field    ${agc_before}    Rfboard notify interval
     TRY
+
+        # Step 2. Check both values in agc_data.json
         IT ASC - Set And Verify Persisted Configuration    FreeRun    300    0.2    0.5    0.5    3600
+
+        # Step 3. Restart sc-asc and verify the persisted values and startup log
         ${pid_before}=    IT COMMON - Run Linux Command And Return Marked    systemctl --no-pager show -p MainPID --value sc-asc
         ${pid_before}=    Evaluate    $pid_before.strip()
         Should Match Regexp    ${pid_before}    ^[1-9][0-9]*$
@@ -47,6 +53,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${errors}=    IT COMMON - Run Linux Command And Return Marked    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc --priority=err --after-cursor '${cursor}' -o cat
         Should Be Empty    ${errors.strip()}    msg=sc-asc logged errors during restart: ${errors}
     FINALLY
+
+        # Step 4. Restore the original values and verify them
         SSH_IT_ROOT.Close
         SSH_IT_ROOT.Connect    ssh_setting=${SSH_DUT_IT}    level=ROOT    main_log_name=${case_name}-ssh_root.log
         Run Keyword And Continue On Failure    Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active

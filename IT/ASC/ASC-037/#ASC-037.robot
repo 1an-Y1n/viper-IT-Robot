@@ -22,6 +22,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_snapshot_lost.log    scope=TEST
     VAR    &{levels}    EMERG=0    ALERT=1    CRIT=2    ERR=3    WARN=4    NOTE=5    INFO=6    DEBUG=7
+
+    # Step 1. Back up the snapshot and enable DEBUG logging
     IT ASC - Service Should Be Active
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
@@ -41,6 +43,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    ${completed}    ${FALSE}
     TRY
         IT ASC - Enable Debug Logging
+
+        # Step 2. Remove the snapshot and restart sc-asc
         ${cursor}=    IT COMMON - Read Journal Cursor
         VAR    ${snapshot_removed}    ${TRUE}
         ${remove}=    IT COMMON - Run Linux Command And Return Marked    rm -- /mnt/sc_nonvol/asc_calib_snapshot.json && echo SNAPSHOT_REMOVED
@@ -48,11 +52,15 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${restart}=    IT COMMON - Run Linux Command And Return Marked    systemctl restart sc-asc && echo SC_ASC_RESTART_OK    timeout=120
         Should Contain    ${restart}    SC_ASC_RESTART_OK
         Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
+
+        # Step 3. Check missing reference and PSD fallback logs
         VAR    ${journal_cmd}    SYSTEMD_COLORS=0 journalctl --no-pager -u sc-asc -o cat --after-cursor '${cursor}'
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    No calibration snapshot    timeout=120    interval=5
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    Can't find calibration target sp_ds_spectrum    timeout=120    interval=5
         ${wait}=    Evaluate    int($interval) + 600
         IT COMMON - Wait For Dut Command Contains    ${journal_cmd}    NP DS DSIS spectrum is empty    timeout=${wait}    interval=5
+
+        # Step 4. Recalibrate, verify the new snapshot and restore log level
         IT COMMON - Clish Enter View    configure calibration    calibration
         TRY
             VAR    ${calibration_attempted}    ${TRUE}

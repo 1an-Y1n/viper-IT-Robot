@@ -23,6 +23,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     VAR    @{tcp_fields}    calib_npf_tcp    calib_npd_tcp    calib_ds_spf_tcp    target_soc_in_tcp
     VAR    @{state_fields}    np_ds_att_after_lna_attenuation_db    np_ds_att_before_lna_attenuation_db    np_ds_att_between_lnas_attenuation_db    np_ds_inverse_eq_tilt_db    np_ds_vceq_tilt_db    sp_ds_1p2g_veq_tilt_db    sp_ds_1p8g_veq_tilt_db    sp_ds_att_attenuation_db    us_fdx_in_att_attenuation_db    us_fdx_out_att_attenuation_db    us_fdx_out_vceq_tilt_db    us_legacy_att_after_lna_attenuation_db    us_legacy_att_before_lna_attenuation_db
     VAR    @{bin_fields}    pilot_wbfft    np_ds_reference_dsis    sp_ds_target_spectrum    np_f_reference_spectrum    fdx_path_gain_cal
+
+    # Step 1. Run a full automatic calibration
     IT COMMON - Clish Enter View    configure calibration    calibration
     TRY
         ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
@@ -31,6 +33,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     FINALLY
         IT COMMON - Clish Exit View    calibration
     END
+
+    # Step 2. Compare the stored snapshot and show output
     ${snapshot_file}=    Set Variable    /mnt/sc_nonvol/asc_calib_snapshot.json
     ${size}=    IT COMMON - Wait For File On Dut    /mnt/sc_nonvol/asc_calib_snapshot.json    timeout=60
     Should Not Be Equal    ${size}    0
@@ -72,6 +76,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         END
         Should Be Equal As Integers    ${actual.split()[0]}    ${count}    msg=Snapshot bin count ${field} differs from show
     END
+
+    # Step 3. Reboot and repeat the comparison, checking the snapshot is unchanged
     ${before_hash}=    IT COMMON - Run Linux Command And Return Marked    sha256sum ${snapshot_file}
     Should Match Regexp    ${before_hash.strip()}    ^[0-9a-f]{64}\\s
     ${boot_id}=    IT ASC - Get DUT Boot ID

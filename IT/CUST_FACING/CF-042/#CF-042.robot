@@ -24,6 +24,8 @@ ${restore}    ${EMPTY}
     [Tags]    GNMI    WRITE    CLI    FILE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     VAR    @{indices}    0    1    2
+
+    # Step 1. GET the three attenuations
     @{originals}=    Create List
     FOR    ${index}    IN    @{indices}
         VAR    ${node_path}    /rf-components/north-afe-attenuation-db[index=${index}]
@@ -41,6 +43,8 @@ ${restore}    ${EMPTY}
         Append To List    ${restore}    /rf-components/north-afe-attenuation-db[index=${index}]/attenuation-db:::float:::${original}
     END
     VAR    ${restore}    ${restore}    scope=SUITE
+
+    # Step 2. SET the three attenuations
     FOR    ${index}    IN    @{indices}
         ${value}=    Evaluate    round(float($originals[int($index)]) + int($index) + 1, 3)    modules=builtins
         VAR    ${target_${index}}    ${value}    scope=SUITE
@@ -49,15 +53,21 @@ ${restore}    ${EMPTY}
         Log    ${set}
         Should Contain    ${set}    UPDATE
         Should Contain    ${set}    north-afe-attenuation-db[index=${index}]/attenuation-db
+
+        # Step 3. GET them again and check that they took
         VAR    ${leaf_path}    /rf-components/north-afe-attenuation-db[index=${index}]/attenuation-db
         ${leaf}=    IT COMMON - Gnmi Get And Return    ${leaf_path}
         ${attenuation}=    IT COMMON - Gnmi Get Leaf Value    ${leaf}    ${leaf_path}
         Should Be Equal As Numbers    ${attenuation}    ${value}
     END
+
+    # Step 4. Read the attenuation table of the RF board
     ${back_path}=    IT COMMON - Wait For Dut Management Path To Come Back    timeout=300    interval=5
     Log    The management path was down for ${back_path} seconds after the SET
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
     Log    ${cli}
+
+    # Step 5. The configured value of the three components has to be the value that was set
     ${before_lines}=    Evaluate    [line for line in $cli.splitlines() if 'NP_DS_ATT_BEFORE_LNA' in line]    modules=builtins
     ${before_count}=    Get Length    ${before_lines}
     Should Be Equal As Integers    ${before_count}    1    msg=The RF board answer does not hold one line for NP_DS_ATT_BEFORE_LNA:\n${cli}
@@ -85,6 +95,8 @@ ${restore}    ${EMPTY}
     Should Be Equal As Integers    ${after_field_count}    1    msg=The line of NP_DS_ATT_AFTER_LNA does not hold a config value:\n${after_line}
     ${after_value}=    Evaluate    float($after_fields[0].split()[0])    modules=builtins
     Should Be True    abs(float(${after_value}) - float(${target_2})) <= 0.01    msg=The NP_DS_ATT_AFTER_LNA is ${after_value}, expected ${target_2}
+
+    # Step 6. Read the rfboard_data.json of the unit
     ${json}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_nonvol/rfboard_data.json
     Log    ${json}
     Should Contain    ${json}    sp_ds_att_attenuation_db

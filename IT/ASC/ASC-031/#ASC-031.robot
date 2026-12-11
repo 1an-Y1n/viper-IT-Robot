@@ -20,6 +20,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Restore attenuation, wait for MGC timeout, and verify ASC resumes
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_msc.log    scope=TEST
+
+    # Step 1. Save RF attenuation and take MGC control through an RF board write
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${config}    operationMode    FreeRun
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
@@ -47,6 +49,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         VAR    ${rf_attempted}    ${TRUE}
         ${set}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_attenuation 1 ${changed}
         Should Contain    ${set}    Success.
+
+        # Step 2. Observe an input interval with the ASC gated
         Wait Until Keyword Succeeds    30s    2s    IT ASC - MSC Controller Should Be    MGC
         Wait Until Keyword Succeeds    180s    2s    IT ASC - All FSMs Should Have State    false    ${TRUE}
         ${until}=    Evaluate    time.monotonic() + int($interval) + 5    modules=time
@@ -56,6 +60,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Sleep    5s
         END
     FINALLY
+
+        # Step 3. Restore attenuation, wait for MGC timeout, and verify ASC resumes
         IF    $rf_attempted
             Run Keyword And Continue On Failure    IT ASC - Restore MGC Attenuation And Wait    ${old}    ${timeout}
         END

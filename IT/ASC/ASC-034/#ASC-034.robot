@@ -20,6 +20,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 3. Check configuration, snapshot and loop recovery after each restart
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_restart.log    scope=TEST
+
+    # Step 1. Save live configuration and the snapshot hash
     ${asc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     IT COMMON - Cli Field Should Equal    ${asc_before}    operationMode    FreeRun
     ${agc_before}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
@@ -28,6 +30,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ${hash}=    IT COMMON - Run Linux Command And Return Marked    sha256sum /mnt/sc_nonvol/asc_calib_snapshot.json
     Should Match Regexp    ${hash.strip()}    ^[0-9a-f]{64}[ ]
     TRY
+
+        # Step 2. Restart sc-asc three times and inspect shutdown and startup
         FOR    ${attempt}    IN RANGE    3
             ${rf_before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
             ${last_set}=    IT COMMON - Get Inline Values    ${rf_before}    last_set
@@ -37,6 +41,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
             Should Contain    ${restart}    SC_ASC_RESTART_OK
             Wait Until Keyword Succeeds    120s    5s    IT ASC - Service Should Be Active
             Wait Until Keyword Succeeds    180s    5s    IT ASC - All FSMs Should Have State    true
+
+            # Step 3. Check configuration, snapshot and loop recovery after each restart
             ${asc_after}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
             ${agc_after}=    IT COMMON - Run Linux Command And Return    sc_cli get_agc_config
             Should Be Equal    ${asc_after}    ${asc_before}

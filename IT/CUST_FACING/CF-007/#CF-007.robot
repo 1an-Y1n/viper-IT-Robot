@@ -24,8 +24,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 7. Check that the applications and the libraries are listed
     [Tags]    CLI
     VAR    ${sc_log}    ${case_name}-1_version.log    scope=TEST
+
+    # Step 1. Run show version
     ${out}=    IT COMMON - Run Clish Command And Return    show version
     Log    ${out}
+
+    # Step 2. Read the six fields of the device information
     ${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type
     Should Not Be Empty    ${device_type}
     ${hardware}=    IT COMMON - Get Cli Field    ${out}    Hardware Version
@@ -34,6 +38,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Not Be Empty    ${part}
     ${software}=    IT COMMON - Get Cli Field    ${out}    Software Version
     Should Not Be Empty    ${software}
+
+    # Step 3. Check that the firmware version is a version and that the number of components is a number
     Should Match Regexp    ${software}    ^[0-9]+[.][0-9]+[.][0-9]+
     ${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components
     Should Not Be Empty    ${components}
@@ -41,20 +47,28 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     Should Be True    ${is_number}    msg=Number Of Components is ${components}, a number was expected.
     ${uptime}=    IT COMMON - Get Cli Field    ${out}    System Uptime
     Should Not Be Empty    ${uptime}
+
+    # Step 4. Run show version details
     ${out}=    IT COMMON - Run Clish Command And Return    show version details
     Log    ${out}
+
+    # Step 5. Check that the device information is in the answer as well
     Should Contain    ${out}    Device Details:
     Should Contain    ${out}    Component Details:
     ${device_type}=    IT COMMON - Get Cli Field    ${out}    Device Type
     Should Not Be Empty    ${device_type}
     ${components}=    IT COMMON - Get Cli Field    ${out}    Number Of Components
     Should Not Be Empty    ${components}
+
+    # Step 6. Check that every component of the device has a name, a model number and a serial number
     ${names}=    Evaluate    $out.count('Component Name')    modules=builtins
     Should Be Equal As Integers    ${names}    ${components}
     ${models}=    Evaluate    $out.count('Model Number')    modules=builtins
     Should Be Equal As Integers    ${models}    ${components}
     ${serials}=    Evaluate    $out.count('Serial Number')    modules=builtins
     Should Be Equal As Integers    ${serials}    ${components}
+
+    # Step 7. Check that the applications and the libraries are listed
     Should Contain    ${out}    Applications:
     Should Contain    ${out}    Libraries:
 *** Keywords ***

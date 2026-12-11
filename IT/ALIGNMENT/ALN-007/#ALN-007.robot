@@ -111,6 +111,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ...              came with.
     [Tags]    CLI    MANUAL_RLSP    robot:skip    FILE    WRITE    LOG    BENCH
     VAR    ${sc_log}    ${case_name}-ecm_tx_power.log    scope=TEST
+
+    # Step 1. Read the minimum and the maximum eCM TX power
     ${min}=    IT COMMON - Run Linux Command And Return    sc_cli get_min_ecm_tx_power
     ${max}=    IT COMMON - Run Linux Command And Return    sc_cli get_max_ecm_tx_power
     Log    ${min}
@@ -122,9 +124,13 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ${min_n}=    Evaluate    float($min_v)    modules=builtins
     ${max_n}=    Evaluate    float($max_v)    modules=builtins
     Log    The window of the eCM TX power is ${min_n} to ${max_n} dBmV
+
+    # Step 2. Check that the eCM is operational
     ${ecm_fields}=    Create List    eCM online=Yes
     ${ecm}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${ecm_fields}    timeout=600    interval=10
     Log    ${ecm}
+
+    # Step 3. Read /mnt/sc_factory/ecm_rfb_offset and keep the value, the suite puts it back at the end
     ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     Log    ${out}
     ${original}=    Evaluate    $out.strip()
@@ -133,7 +139,11 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     Should Be True    ${valid}    Invalid eCM offset: ${original}
     Set Suite Variable    ${ALN007_ORIGINAL_OFFSET}    ${original}
     Log    The file held ${original}, it is put back at the end of the suite
+
+    # Step 4. Set the offset to the default 15
     ${write}=    IT COMMON - Run Linux Command And Return Marked    echo 15 > /mnt/sc_factory/ecm_rfb_offset
+
+    # Step 5. Read it back
     ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     Log    ${out}
     ${base}=    Evaluate    float($out.strip())
@@ -143,6 +153,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
         Fail    The eCM offset was set to 15 but the file holds ${base}
     END
     Set Suite Variable    ${ALN007_CALIBRATION_LOG}    ${NONE}
+
+    # Step 6. Enter the alignment view
     ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     Log    The JXP tilt before the calibration is ${before}
     ${zero}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli set_legacy_up_jxp_tilt 0
@@ -150,13 +162,23 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     Should Contain    ${zero}    set_legacy_up_jxp_tilt...success
     ${enter}=    IT COMMON - Clish Enter View    configure alignment    alignment
     ${cursor}=    IT COMMON - Read Journal Cursor
+
+    # Step 7. Run sc_cli calib_us_legacy
     ${calib}=    IT COMMON - Run Clish View Command And Return    alignment    debug sc_cli calib_us_legacy    timeout=300
     Log    ${calib}
+
+    # Step 8. Check that the calibration ran the eCM method and not the fallback of the old method
     Should Contain    ${calib}    calib_us_legacy success
     Should Contain    ${calib}    by eCM Tx Power
     Should Not Contain    ${calib}    old method
+
+    # Step 11. Read the journal record captured during this suite's legacy calibration
     ${journal}=    IT COMMON - Read Legacy Calibration Journal    ${cursor}
+
+    # Step 10. Leave the view
     ${exit}=    IT COMMON - Clish Exit View    alignment
+
+    # Step 9. Read the JXP tilt of the RF board
     ${jxp}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_legacy_up_jxp_tilt
     Log    ${jxp}
     ${tilt}=    IT COMMON - Get Inline Field    ${jxp}    get_legacy_up_jxp_tilt
@@ -170,8 +192,12 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ${log}=    Get Variable Value    ${ALN007_CALIBRATION_LOG}    default=${NONE}
     Should Not Be Equal    ${log}    ${NONE}    msg=No journal record from this suite's successful legacy calibration.
     Log    ${log}
+
+    # Step 12. Check that the eCM was operational during the calibration
     ${cm}=    IT COMMON - Get Inline Field    ${log}    isCmOperational
     Should Be Equal    ${cm}    1    msg=eCM was not operational during legacy calibration: ${cm}
+
+    # Step 13. The TX power of the eCM has to be inside the window of the limits that the calibration used
     ${pwr1}=    IT COMMON - Get Inline Field    ${log}    ecmTxPwrF1
     ${pwr2}=    IT COMMON - Get Inline Field    ${log}    ecmTxPwrF2
     ${low}=    IT COMMON - Get Inline Field    ${log}    minEcmTxPower
@@ -185,10 +211,14 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     IF    "${in_window}" != "True"
         Fail    The US TX power of the eCM is ${pwr1_n} / ${pwr2_n} dBmV, the window is ${low_n} to ${high_n} dBmV
     END
+
+    # Step 14. Read the RLSP of the south port and the legacy RLSP
     ${rlsp}=    IT COMMON - Run Linux Command And Return    sc_cli get_rlsp_all south
     Log    ${rlsp}
     ${target}=    IT COMMON - Get Number After Colon    ${rlsp}    South Port rlsp
     ${measured}=    IT COMMON - Get Number After Colon    ${rlsp}    South Port legacy rlsp
+
+    # Step 15. The deviation is the target RLSP minus the measured RLSP
     ${dev}=    Evaluate    round($target - $measured, 3)    modules=builtins
     Log    The target RLSP is ${target} dBmV and the RLSP of the calibration is ${measured} dBmV, the deviation of the DUT is ${dev} dB
     ${manual}=    Get Variable Value    ${ALN007_MANUAL_DEVIATION}    default=${EMPTY}
@@ -202,6 +232,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     IF    "${manual}" == "${EMPTY}"
         Fail    The eCM offset needs the deviation of the RLSP that was measured on the bench. Measure the RLSP at SP_US_TP with the US running at about 100% of the utilization, take the target RLSP minus the measured RLSP, and run the suite with --variable ALN007_MANUAL_DEVIATION:<the deviation in dB>.
     END
+
+    # Step 16. The offset is the default 15 plus the deviation that was measured on the bench, e.g. 8.0 - 8.5 = -0.5 dB gives 14.5
     ${base}=    Get Variable Value    ${ALN007_BASE_OFFSET}    default=${NONE}
     ${dev}=    Evaluate    float($manual)    modules=builtins
     ${valid}=    Evaluate    math.isfinite($dev)    modules=math
@@ -210,6 +242,8 @@ ${ALN007_MANUAL_DEVIATION}    ${EMPTY}
     ${valid}=    Evaluate    math.isfinite($new)    modules=math
     Should Be True    ${valid}    Invalid eCM offset: ${new}
     Log    The eCM offset goes from ${base} to ${new}, the default ${base} plus the deviation ${dev}
+
+    # Step 17. Write the offset and read it back
     ${write}=    IT COMMON - Run Linux Command And Return Marked    echo ${new} > /mnt/sc_factory/ecm_rfb_offset
     ${out}=    IT COMMON - Run Linux Command And Return    cat /mnt/sc_factory/ecm_rfb_offset
     Log    ${out}

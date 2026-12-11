@@ -22,18 +22,26 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 5. Restore the signal and original operation mode
     [Tags]    CLI    WRITE    MANUAL_BENCH    robot:skip    BENCH
     VAR    ${sc_log}    ${case_name}-1_monitor.log    scope=TEST
+
+    # Step 1. Set the operation mode to Monitor
     ${config}=    IT COMMON - Run Linux Command And Return    sc_cli get_asc_config
     ${mode}=    IT COMMON - Get Cli Field    ${config}    operationMode
     ${interval}=    IT COMMON - Get Cli Field    ${config}    inputInterval
     VAR    ${external_attempted}    ${FALSE}
     TRY
         ${set}=    IT COMMON - Run Linux Command And Return    sc_cli set_asc_config operationMode 2
+
+        # Step 2. Read and record the current ATT0 attenuation value
         ${before}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${matches_before}=    Evaluate    re.findall(r'NP_DS_ATT_BETWEEN_LNAS \(actual value ([+-]?\d+(?:\.\d+)?) dB', $before)    modules=re
         Should Not Be Empty    ${matches_before}
         ${attenuation_before}=    Evaluate    $matches_before[0]
+
+        # Step 3. Change the north port input to trigger NP DS adjustment
         VAR    ${external_attempted}    ${TRUE}
         IT ASC EXTERNAL - Set North Port Input Delta    -3
+
+        # Step 4. After one input interval, read ATT0 and verify its value changed
         Sleep    ${interval}s
         ${after}=    IT COMMON - Run Linux Command And Return    sc_rfboard_cli get_attenuation 0
         ${matches_after}=    Evaluate    re.findall(r'NP_DS_ATT_BETWEEN_LNAS \(actual value ([+-]?\d+(?:\.\d+)?) dB', $after)    modules=re
@@ -41,6 +49,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
         ${attenuation_after}=    Evaluate    $matches_after[0]
         Should Not Be Equal As Numbers    ${attenuation_after}    ${attenuation_before}    msg=ATT0 attenuation did not change after the north port input changed
     FINALLY
+
+        # Step 5. Restore the signal and original operation mode
         IF    $external_attempted
             Run Keyword And Continue On Failure    IT ASC EXTERNAL - Restore North Port Signal
         END

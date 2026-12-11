@@ -22,6 +22,8 @@ ${restore}    ${EMPTY}
     [Tags]    GNMI    FILE    WRITE
     VAR    ${sc_log}    ${case_name}-1_set.log    scope=TEST
     VAR    @{updates}    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]/rlsp-dbmv:::float:::10
+
+    # Step 1. GET the us-profile of the south port
     ${before}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]
     ${before_value}=    IT COMMON - Gnmi Get Leaf Value    ${before}    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]
     ${before_port}=    Evaluate    $before_value.get('AMP_PORT_SOUTH', $before_value) if isinstance($before_value, dict) else $before_value    modules=builtins
@@ -30,17 +32,23 @@ ${restore}    ${EMPTY}
     ${before_rlsp}=    IT COMMON - Get Dict Field    ${before_port}    rlsp-dbmv
     ${restore}=    Create List    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]/rlsp-dbmv:::float:::${before_rlsp}
     VAR    ${restore}    ${restore}    scope=SUITE
+
+    # Step 2. SET the rlsp-dbmv
     ${set}=    IT COMMON - Gnmi Set And Return    ${updates}
     Log    ${set}
     Should Contain    ${set}    UPDATE
     Should Not Contain    ${set}    internal set failed
     Should Not Contain    ${set}    Invalid input param
     Should Contain    ${set}    us-port-configuration[port=AMP_PORT_SOUTH]/rlsp-dbmv
+
+    # Step 3. GET it again and check that it took
     ${after}=    IT COMMON - Gnmi Get And Return    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]
     ${after_value}=    IT COMMON - Gnmi Get Leaf Value    ${after}    /us-profile/us-port-configuration[port=AMP_PORT_SOUTH]
     ${after_port}=    Evaluate    $after_value.get('AMP_PORT_SOUTH', $after_value) if isinstance($after_value, dict) else $after_value    modules=builtins
     ${rlsp}=    IT COMMON - Get Dict Field    ${after_port}    rlsp-dbmv
     Should Be Equal As Numbers    ${rlsp}    10
+
+    # Step 4. Check the value in ampapp_data.json
     IT COMMON - Wait For Dut Command Contains    jq -Mr .south_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json    10    timeout=120
     ${saved}=    IT COMMON - Run Linux Command And Return    jq -Mr .south_port_configuration.target_receive_power_dbmv_per_6_4_mhz /mnt/sc_nonvol/ampapp_data.json
     Log    ${saved}

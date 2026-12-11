@@ -27,20 +27,40 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 10. Check that the calibration succeeded
     [Tags]    CLI    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-factory_reset.log    scope=TEST
+
+    # Step 1. Read the boot id of the DUT
     ${before}=    IT COMMON - Get DUT Boot ID
+
+    # Step 2. Restore the factory configuration; the DUT reboots itself
     Run Keyword And Ignore Error    IT COMMON - Run Clish Command And Return    restore factory config    timeout=30
+
+    # Step 3. Wait until the DUT really rebooted, the boot id has to be different
     ${after}=    IT COMMON - Wait For Dut To Have Rebooted    ${before}    timeout=1200    interval=10
+
+    # Step 4. Wait until the DUT answers again
     IT COMMON - Wait For Dut To Come Back    timeout=900    interval=10
+
+    # Step 5. Run sc_cli calib_nafe NAFE_BO1
     ${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe NAFE_BO1    timeout=120
     Log    ${out}
+
+    # Step 6. Check that the calibration succeeded
     Should Contain    ${out}    calib_nafe success    msg=the calibration of the NAFE block 1 did not end with the success marker
     Should Not Contain    ${out}    failed    msg=the calibration of the NAFE block 1 reported a failure
+
+    # Step 7. Run sc_cli calib_nafe NAFE_BO2
     ${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe NAFE_BO2    timeout=120
     Log    ${out}
+
+    # Step 8. Check that the calibration succeeded
     Should Contain    ${out}    calib_nafe success    msg=the calibration of the NAFE block 2 did not end with the success marker
     Should Not Contain    ${out}    failed    msg=the calibration of the NAFE block 2 reported a failure
+
+    # Step 9. Run sc_cli calib_nafe ALLNAFE
     ${out}=    IT COMMON - Run Linux Command And Return    sc_cli calib_nafe ALLNAFE    timeout=120
     Log    ${out}
+
+    # Step 10. Check that the calibration succeeded
     Should Contain    ${out}    calib_nafe success    msg=the calibration of both NAFE blocks did not end with the success marker
     Should Not Contain    ${out}    failed    msg=the calibration of both NAFE blocks reported a failure
 *** Keywords ***

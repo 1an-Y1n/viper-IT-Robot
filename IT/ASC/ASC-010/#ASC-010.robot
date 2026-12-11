@@ -21,6 +21,8 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     ...              Step 4. Run show again and check that the snapshot file is gone
     [Tags]    CLI    FILE    WRITE    BENCH
     VAR    ${sc_log}    ${case_name}-1_clear.log    scope=TEST
+
+    # Step 1. Run a full automatic calibration
     IT COMMON - Clish Enter View    configure calibration    calibration
     TRY
         ${start}=    IT COMMON - Run Clish View Command And Return    calibration    start-calibration auto    timeout=600
@@ -29,11 +31,17 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     FINALLY
         IT COMMON - Clish Exit View    calibration
     END
+
+    # Step 2. Run sc_cli asc_calib_snapshot show and confirm data
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${before}    ds_end_frequency_hz
     Should Be True    int($end_freq.split()[0]) > 0    msg=No calibration snapshot was saved
+
+    # Step 3. Run sc_cli asc_calib_snapshot clear
     ${clear}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot clear
     Should Contain    ${clear}    asc_calib_snapshot clear done
+
+    # Step 4. Run show again and check that the snapshot file is gone
     ${after}=    IT COMMON - Run Linux Command And Return    sc_cli asc_calib_snapshot show
     ${end_freq}=    IT COMMON - Get Cli Field    ${after}    ds_end_frequency_hz
     Should Be Equal    ${end_freq.split()[0]}    0

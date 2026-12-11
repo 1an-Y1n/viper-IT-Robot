@@ -20,8 +20,12 @@ ${case_name}    ${SUITE NAME.rsplit('#')[-1]}
     [Tags]    GNMI
     VAR    ${sc_log}    ${case_name}-1_capabilities.log    scope=TEST
     VAR    @{markers}    gNMI version    supported models    supported encodings    JSON
+
+    # Step 1. Run gnmic capabilities
     ${raw}=    IT COMMON - Gnmi Capabilities And Return
     Log    ${raw}
+
+    # Step 2. The answer has to name the version of gNMI, the models and the encodings of the server
     FOR    ${marker}    IN    @{markers}
         Should Contain    ${raw}    ${marker}
     END

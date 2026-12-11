@@ -27,16 +27,24 @@ ${disabled_payload}    {"mode": "DISABLED"}
     ...              Step 6. Put the mode that was in place before back
     [Tags]    GRPC    WRITE
     VAR    ${sc_log}    ${case_name}-1_get.log    scope=TEST
+
+    # Step 1. Call GetUsFdxDacPowerModeVolatile
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
+
+    # Step 2. The answer has to report the current mode
     Log    ${response}
     IT COMMON - Grpc Should Succeed    ${response}
     ${mode}=    Evaluate    $response.get('mode') or ($response.get('success') or {}).get('mode')    modules=builtins
     ${known}=    Evaluate    $mode is not None and (str($mode).endswith('ENABLED') or str($mode).endswith('DISABLED'))    modules=builtins
     Should Be True    ${known}    msg=The DAC power mode is "${mode}", expected ENABLED or DISABLED
+
+    # Step 3. GET the mode that is in place now
     ${before}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     ${original}=    Evaluate    $before.get('mode') or ($before.get('success') or {}).get('mode')    modules=builtins
     Log    The DAC power mode before the case is ${original}
     TRY
+
+        # Step 4. SET the mode to ENABLED and GET it again
         ${on}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${enabled_payload}
         Log    ${on}
         IT COMMON - Grpc Should Not Have Field    ${on}    failure
@@ -44,6 +52,8 @@ ${disabled_payload}    {"mode": "DISABLED"}
         ${mode_on}=    Evaluate    $after_on.get('mode') or ($after_on.get('success') or {}).get('mode')    modules=builtins
         ${is_enabled}=    Evaluate    str($mode_on).endswith('ENABLED')    modules=builtins
         Should Be True    ${is_enabled}        msg=The DAC power mode is "${mode_on}" after the SET ENABLED, expected ENABLED
+
+        # Step 5. SET the mode to DISABLED and GET it again
         ${off}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${disabled_payload}
         Log    ${off}
         IT COMMON - Grpc Should Not Have Field    ${off}    failure
@@ -52,6 +62,8 @@ ${disabled_payload}    {"mode": "DISABLED"}
         ${is_disabled}=    Evaluate    str($mode_off).endswith('DISABLED')    modules=builtins
         Should Be True    ${is_disabled}        msg=The DAC power mode is "${mode_off}" after the SET DISABLED, expected DISABLED
     FINALLY
+
+        # Step 6. Put the mode that was in place before back
         IF    $original is not None
             ${restore}=    Evaluate    json.dumps({'mode': $original})    modules=json
             ${back}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${set_method}    ${restore}
