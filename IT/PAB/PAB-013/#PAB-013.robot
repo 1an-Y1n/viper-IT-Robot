@@ -36,35 +36,53 @@ ${get_method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     VAR    ${start_payload}    {"pabCommand": {"currentCommand": "START"}}
     VAR    ${mode_suffix}    FREERUN
     VAR    ${cli_mode_suffix}    FREERUN
+
+    # Step 1. Stop the PAB, so that the command cannot land on a round that is still running
     ${stop}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}    ${stop_payload}
     IT COMMON - Grpc Should Succeed    ${stop}
     ${stopped}=    IT COMMON - Wait For Dut Cli Field    sc_cli get_pab_status    Running Mode    STOP    timeout=60    interval=1
     Log    ${stopped}
+
+    # Step 2. Call SetPabCommand with START
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}    ${payload}
+
+    # Step 3. Check that the call succeeded
     IT COMMON - Grpc Should Succeed    ${response}
     ${success}=    IT COMMON - Grpc Get Field    ${response}    success
     ${status}=    IT COMMON - Grpc Get Field    ${success}    status
     Should Be Equal    ${status}    SUCCESS
+
+    # Step 4. Wait until the PAB shows that the command took
     ${cli}=    IT COMMON - Wait For Dut Cli Field Different    sc_cli get_pab_status    Current Stage    IDLE    timeout=60    interval=1
+
+    # Step 6. Cross check the running mode with sc_cli get_pab_status
     ${cli_mode}=    IT COMMON - Get Cli Field    ${cli}    Running Mode
     Should Be Equal    ${cli_mode}    ${cli_mode_suffix}
     ${cli_stage}=    IT COMMON - Get Cli Field    ${cli}    Current Stage
     Should Not Be Equal    ${cli_stage}    IDLE
     ${cli_completed}=    IT COMMON - Get Cli Field    ${cli}    Completed
     Should Be Equal    ${cli_completed}    No
+
+    # Step 5. Check the running mode of the gRPC answer
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     IT COMMON - Grpc Should Succeed    ${response}
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
     ${mode}=    IT COMMON - Grpc Get Field    ${status}    runningMode
     Should Be Equal    ${mode}    ALIGN_PAB_MODE_${mode_suffix}
+
+    # Step 7. The template expects the stage to be STAGE1 right after the command, but the stage walks on by itself, so the stage is not pinned to one value here
     ${stage}=    IT COMMON - Grpc Get Field    ${status}    currentStage
     Should Not Be Equal    ${stage}    ALIGN_PAB_STAGE_IDLE
+
+    # Step 8. Wait until the round is completed and the stage is IDLE
     ${delay}=    IT COMMON - Wait For Dut Cli Field    sc_cli get_pab_status    Running Status    CONTINUE_DELAY    timeout=120    interval=1
     ${delay_status}=    IT COMMON - Get Cli Field    ${delay}    Running Status
     Should Be Equal    ${delay_status}    CONTINUE_DELAY
     ${fields}=    Create List    Running Mode=FREERUN    Completed=Yes    Current Stage=IDLE
     ${status}=    IT COMMON - Wait For Dut Cli Fields    sc_cli get_pab_status    ${fields}    timeout=300    interval=10
     Log    ${status}
+
+    # Step 9. Check the running status
     ${running}=    IT COMMON - Get Cli Field    ${status}    Running Status
     Should Be Equal    ${running}    DONE
 *** Keywords ***

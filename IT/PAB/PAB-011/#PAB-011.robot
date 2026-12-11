@@ -24,11 +24,18 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     ...              Step 6. Compare the mode, the stage and the running status of both answers
     [Tags]    GRPC    CLI
     VAR    ${sc_log}    ${case_name}-1_grpc.log    scope=TEST
+
+    # Step 1. Wait until the PAB has completed a round
+    # Step 2. Call GetPabStatus
     ${response}=    IT COMMON - Wait For Grpc Nested Field Value
     ...    ${proto}    ${method}
     ...    ${{['pabStatus', 'isCompleted']}}    True
     ...    timeout=180    interval=5
+
+    # Step 3. Check that the call succeeded
     IT COMMON - Grpc Should Succeed    ${response}
+
+    # Step 4. Check the fields of the pabStatus object
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
     IT COMMON - Grpc Field Should Exist    ${status}    enabled
     IT COMMON - Grpc Field Should Exist    ${status}    isCompleted
@@ -37,8 +44,12 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     IT COMMON - Grpc Field Should Exist    ${status}    runningMode
     IT COMMON - Grpc Field Should Exist    ${status}    currentStage
     IT COMMON - Grpc Field Should Exist    ${status}    runningStatus
+
+    # Step 5. GET the PAB status with sc_cli
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
+
+    # Step 6. Compare the mode, the stage and the running status of both answers
     ${cli_mode}=    IT COMMON - Get Cli Field    ${cli}    Running Mode
     ${grpc_mode}=    IT COMMON - Grpc Get Field    ${status}    runningMode
     IT COMMON - Grpc Enum Should Match Cli    ${grpc_mode}    ${cli_mode}

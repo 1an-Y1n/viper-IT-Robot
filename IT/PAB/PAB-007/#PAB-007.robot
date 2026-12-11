@@ -24,14 +24,19 @@ ${stage}    stage-5
     ...              Step 6. Check that the status of the stage is OK
     [Tags]    CLI    GNMI
     VAR    ${sc_log}    ${case_name}-1_cli_gnmi.log    scope=TEST
+
+    # Step 1. GET the PAB status with sc_cli get_pab_status
     FOR    ${attempt}    IN RANGE    3
         ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
+        # Step 2. Check Completed=Yes, eCM online=Yes and Running Mode=FREERUN
         ${completed}=    IT COMMON - Get Cli Field    ${status}    Completed
         ${ecm}=    IT COMMON - Get Cli Field    ${status}    eCM online
         ${mode}=    IT COMMON - Get Cli Field    ${status}    Running Mode
         IF    "${completed}" == "Yes" and "${ecm}" == "Yes" and "${mode}" == "FREERUN"
             BREAK
         END
+
+        # Step 3. If the PAB has not completed, restart FreeRun like PAB-001 and wait again, up to 3 times; more than that fails
         ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop
         Should Contain    ${stop}    Success
         ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run
@@ -46,9 +51,15 @@ ${stage}    stage-5
     IT COMMON - Cli Field Should Equal    ${final}    Completed    Yes
     IT COMMON - Cli Field Should Equal    ${final}    eCM online    Yes
     IT COMMON - Cli Field Should Equal    ${final}    Running Mode    FREERUN
+
+    # Step 4. GET pab-result with gnmic
     ${response}=    IT COMMON - Gnmi Get And Return    ${path}
     ${container}=    IT COMMON - Gnmi Get Leaf Value    ${response}    ${path}
+
+    # Step 5. Check that stage-5 is present
     IT COMMON - Gnmi Leaf Should Exist    ${container}    ${stage}
+
+    # Step 6. Check that the status of the stage is OK
     ${stage_value}=    IT COMMON - Get Dict Field    ${container}    ${stage}
     ${stage_status}=    IT COMMON - Get Dict Field    ${stage_value}    status
     Should Be Equal    ${stage_status}    OK

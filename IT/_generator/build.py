@@ -16,7 +16,8 @@ sys.path.insert(0, HERE)
 import writer  # noqa: E402
 
 SHEETS = [
-    ("PAB", "sheet_pab"),
+    # PAB was converted to handwritten suites on 2026-12-11 (step comments in
+    # the case bodies); it is no longer generated.
     ("ALIGNMENT", "sheet_alignment"),
     ("ASC", "sheet_asc"),
     ("CUST_FACING", "sheet_cust_facing"),

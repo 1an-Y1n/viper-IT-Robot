@@ -28,14 +28,24 @@ ${restore_payload}    ${EMPTY}
     [Tags]    GRPC    WRITE    CLI
     VAR    ${sc_log}    ${case_name}-1_grpc.log    scope=TEST
     VAR    ${payload}    {"pabConfig": {"rxAdcLnaGain": 2.74, "pabTargetTcp": 36.0, "checkEcmOnlineInterval": 60, "pabRetryInterval": 60, "rpdPwrdThreshold": -27.78, "outlierThreshold": 6.0}}
+
+    # Step 1. Read the configuration that is in place now
     ${before}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     ${original}=    IT COMMON - Grpc Get Field    ${before}    pabConfig
     VAR    ${original}    ${original}    scope=SUITE
+
+    # Step 2. SET the new configuration
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}    ${payload}
+
+    # Step 3. Check that the SET was successful
     IT COMMON - Grpc Should Succeed    ${response}
     ${restore}=    Evaluate    json.dumps({'pabConfig': $original})    modules=json
     VAR    ${restore_payload}    ${restore}    scope=SUITE
+
+    # Step 4. GET the PAB configuration
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
+
+    # Step 5. Compare the values with the ones that were SET
     IT COMMON - Grpc Should Succeed    ${response}
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rxAdcLnaGain']}}    2.74
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'pabTargetTcp']}}    36.00
@@ -43,6 +53,8 @@ ${restore_payload}    ${EMPTY}
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'pabRetryInterval']}}    60
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rpdPwrdThreshold']}}    -27.78
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'outlierThreshold']}}    6.00
+
+    # Step 6. Cross check with sc_cli get_pab_config
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config
     IT COMMON - Cli Number Should Equal    ${cli}    rx adc lna gain    2.74
     IT COMMON - Cli Number Should Equal    ${cli}    target tcp    36.00

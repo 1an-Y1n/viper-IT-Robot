@@ -23,8 +23,14 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabConfiguration
     ...              Step 5. Compare the values of both answers
     [Tags]    GRPC    CLI
     VAR    ${sc_log}    ${case_name}-1_grpc.log    scope=TEST
+
+    # Step 1. Call GetPabConfiguration
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}
+
+    # Step 2. Check that the call succeeded
     IT COMMON - Grpc Should Succeed    ${response}
+
+    # Step 3. Check the fields of the pabConfig object
     ${config}=    IT COMMON - Grpc Get Field    ${response}    pabConfig
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rxAdcLnaGain']}}    2.74
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'pabTargetTcp']}}    36.00
@@ -32,8 +38,12 @@ ${method}    gnoi.pab_config.v1.PabConfig/GetPabConfiguration
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'pabRetryInterval']}}    60
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'rpdPwrdThreshold']}}    -21.78
     IT COMMON - Grpc Number Should Equal    ${response}    ${{['pabConfig', 'outlierThreshold']}}    6.00
+
+    # Step 4. GET the PAB configuration with sc_cli
     ${config}=    IT COMMON - Grpc Get Field    ${response}    pabConfig
     ${cli}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config
+
+    # Step 5. Compare the values of both answers
     IT COMMON - Cli Number Should Equal    ${cli}    rx adc lna gain    ${{$config['rxAdcLnaGain']}}
     IT COMMON - Cli Number Should Equal    ${cli}    target tcp    ${{$config['pabTargetTcp']}}
     IT COMMON - Cli Number Should Equal    ${cli}    online interval    ${{$config['checkEcmOnlineInterval']}}

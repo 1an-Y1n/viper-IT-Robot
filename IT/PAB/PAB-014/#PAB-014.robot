@@ -36,25 +36,41 @@ ${get_method}    gnoi.pab_config.v1.PabConfig/GetPabStatus
     VAR    ${start_payload}    {"pabCommand": {"currentCommand": "START"}}
     VAR    ${mode_suffix}    STOP
     VAR    ${cli_mode_suffix}    STOP
+
+    # Step 1. Start a round, so that the STOP has something to stop
     ${start}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}    ${start_payload}
     IT COMMON - Grpc Should Succeed    ${start}
     ${running}=    IT COMMON - Wait For Dut Cli Field Different    sc_cli get_pab_status    Current Stage    IDLE    timeout=60    interval=1
+
+    # Step 2. Call SetPabCommand with STOP
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${method}    ${payload}
+
+    # Step 3. Check that the call succeeded
     IT COMMON - Grpc Should Succeed    ${response}
     ${success}=    IT COMMON - Grpc Get Field    ${response}    success
     ${status}=    IT COMMON - Grpc Get Field    ${success}    status
     Should Be Equal    ${status}    SUCCESS
+
+    # Step 4. Wait until the PAB shows that the command took
     ${cli}=    IT COMMON - Wait For Dut Cli Field    sc_cli get_pab_status    Running Mode    ${cli_mode_suffix}    timeout=120    interval=1
+
+    # Step 6. Cross check the running mode with sc_cli get_pab_status
     ${cli_mode}=    IT COMMON - Get Cli Field    ${cli}    Running Mode
     Should Be Equal    ${cli_mode}    ${cli_mode_suffix}
     ${cli_stage}=    IT COMMON - Get Cli Field    ${cli}    Current Stage
     Should Be Equal    ${cli_stage}    IDLE
+
+    # Step 5. Check the running mode of the gRPC answer
     ${response}=    IT COMMON - Grpcurl And Return Json    ${proto}    ${get_method}
     IT COMMON - Grpc Should Succeed    ${response}
     ${status}=    IT COMMON - Grpc Get Field    ${response}    pabStatus
     ${mode}=    IT COMMON - Grpc Get Field    ${status}    runningMode
     Should Be Equal    ${mode}    ALIGN_PAB_MODE_${mode_suffix}
+
+    # Step 8. GET the PAB status
     ${status}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_status
+
+    # Step 9. The stage has to be IDLE and the procedure has to be at rest
     ${stage}=    IT COMMON - Get Cli Field    ${status}    Current Stage
     Should Be Equal    ${stage}    IDLE
     ${running}=    IT COMMON - Get Cli Field    ${status}    Running Status

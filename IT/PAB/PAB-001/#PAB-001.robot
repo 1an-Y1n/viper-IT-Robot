@@ -32,6 +32,8 @@ ${pab_outlier_threshold}    6.00
     ...              | >           then check the terminal state (incl. eCM online)
     [Tags]    PAB    CLI    WRITE
     VAR    ${sc_log}    ${case_name}-1_sc_cli.log    scope=TEST
+
+    # Step 1. GET and SET PAB CONFIG
     ${before}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config    log_name=${sc_log}
     Log    ${before}
     ${set_cmd}=    Catenate
@@ -47,6 +49,8 @@ ${pab_outlier_threshold}    6.00
     ${set_out}=    IT COMMON - Run Linux Command And Return    ${set_cmd}    log_name=${sc_log}
     Log    ${set_out}
     Should Contain    ${set_out}    Success
+
+    # Step 2. GET the configuration back and check it took
     ${after}=    IT COMMON - Run Linux Command And Return    sc_cli get_pab_config    log_name=${sc_log}
     Log    ${after}
     # The read back has to carry the values that were just written, otherwise
@@ -58,12 +62,16 @@ ${pab_outlier_threshold}    6.00
     ${retry}=    IT COMMON - Cli Field Should Equal    ${after}    retry interval    ${pab_retry_interval} sec
     ${rpd}=    IT COMMON - Cli Field Should Equal    ${after}    RPD power threshold    ${pab_rpd_threshold} dBmV
     ${outlier}=    IT COMMON - Cli Field Should Equal    ${after}    outlier threshold    ${pab_outlier_threshold}
+
+    # Step 3. Stop PAB, then start it again in FreeRun
     ${stop}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control stop    log_name=${sc_log}
     Log    ${stop}
     Should Contain    ${stop}    Success
     ${run}=    IT COMMON - Run Linux Command And Return    sc_cli pab_control free_run    log_name=${sc_log}
     Log    ${run}
     Should Contain    ${run}    Success
+
+    # Step 4. Wait until Running Status = DONE and Current Stage = IDLE, then check the terminal state (incl. eCM online)
     # The DUT is reached through the eCM, and the FreeRun makes the eCM range
     # again, so the management path goes down with it. The commands that
     # follow have to wait for it to come back, otherwise they are written into
